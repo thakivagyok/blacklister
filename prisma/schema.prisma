@@ -1,0 +1,44 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../node_modules/.prisma/client" // Standard location
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL") // e.g., "file:./dev.db" or "file:../db/dev.db"
+}
+
+model BlacklistStatus {
+  ipAddress             String    @id @unique
+  isListed              Boolean   @default(false)
+  lastCheckedAt         DateTime  @updatedAt
+  firstDetectedListingAt DateTime? // When it was first seen as listed
+  lastSeenListedAt      DateTime? // When it was last confirmed as listed
+  // detailsJson        String?   // Optional: For a quick summary of current listings, if needed
+
+  // Relation to history (optional, if you want to navigate from current status to all its history)
+  // historyEntries     BlacklistHistory[] @relation("IpHistory")
+
+  @@map("blacklist_status")
+}
+
+model BlacklistHistory {
+  id           String   @id @default(cuid())
+  ipAddress    String   // The IP address that was checked
+  rblDomain    String   // The RBL domain that was queried
+  checkTimestamp DateTime @default(now())
+  status       String   // e.g., "listed", "not_listed", "error_resolver", "error_rbl_query"
+  aRecords     Json?    // Array of A record strings, e.g., ["127.0.0.2", "127.0.0.4"]
+  txtRecords   String?  // Content of TXT record if fetched and relevant
+  errorMessage String?  // To store any error message from the check
+
+  // Optional relation back to BlacklistStatus if you want to enforce referential integrity
+  // or easily query status from history (might not be needed if ipAddress is the main link)
+  // statusEntry  BlacklistStatus? @relation("IpHistory", fields: [ipAddress], references: [ipAddress])
+
+  @@index([ipAddress, checkTimestamp])
+  @@map("blacklist_history")
+}

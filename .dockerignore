@@ -1,0 +1,29 @@
+# Git
+.git
+.gitignore
+
+# Node
+node_modules
+npm-debug.log
+pnpm-debug.log
+yarn-error.log
+
+# Build artifacts (local ones, not from within Docker build stages)
+dist
+coverage
+
+# Docker specific files (if you don't want them in the image, though Dockerfile itself is fine)
+# Dockerfile
+# .dockerignore
+
+# OS specific
+.DS_Store
+Thumbs.db
+
+# Env files (should be managed via Docker secrets or environment variables for the container)
+.env
+*.env
+
+# IDE specific
+.vscode/
+.idea/
