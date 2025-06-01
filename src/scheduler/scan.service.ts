@@ -371,8 +371,8 @@ export class ScanService {
           // The 'as any' is used here because the type definitions for 'ip-address'
           // might not perfectly match the JavaScript reality for bigInt() returning a native BigInt.
           // The library's JavaScript implementation should return a native BigInt.
-          const firstIpBigInt = (startIp as any).bigInt();
-          const lastIpBigInt = (endIp as any).bigInt();
+          const firstIpBigInt = BigInt(startIp.bigInt());
+          const lastIpBigInt = BigInt(endIp.bigInt());
 
           if (
             typeof firstIpBigInt !== 'bigint' ||
@@ -390,11 +390,9 @@ export class ScanService {
             currentBigInt <= lastIpBigInt; // Direct comparison for native BigInts
             currentBigInt = currentBigInt + 1n // Increment native BigInt by 1n
           ) {
-            // Address4.fromBigInt is expected to take a native BigInt and return an Address4 instance.
-            // Again, 'as any' can be a safeguard if type definitions are imperfect.
-            expandedIps.add(
-              (Address4 as any).fromBigInt(currentBigInt).correctForm(),
-            );
+            // Convert BigInt to Address4 and get canonical string form
+            const addr = Address4.fromBigInt(currentBigInt);
+            expandedIps.add(addr.correctForm());
           }
         } else if (Address4.isValid(target)) {
           // Handle as a single valid IPv4 address

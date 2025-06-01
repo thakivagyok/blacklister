@@ -32,7 +32,6 @@ export class NotificationService implements OnModuleInit {
   onModuleInit() {
     if (
       this.notifmeConfig &&
-      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
       Object.keys(this.notifmeConfig.channels || {}).length > 0
     ) {
       // Type assertion as we've checked notifmeConfig and its channels
@@ -52,7 +51,7 @@ export class NotificationService implements OnModuleInit {
     this.logger.log(
       `Handling ip.newly_listed event for IP: ${event.ipAddress}`,
     );
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (!this.notifmeSdk || !this.notifmeConfig?.channels) {
       this.logger.warn(
         'Notifme SDK not initialized or no channels configured. Skipping notification.',
@@ -63,7 +62,7 @@ export class NotificationService implements OnModuleInit {
     const { ipAddress } = event;
 
     // Email Notification
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (this.notifmeConfig.channels.email) {
       const emailToAddresses = this.notifmeConfig.emailToAddresses;
       if (emailToAddresses && emailToAddresses.length > 0) {
@@ -107,12 +106,11 @@ export class NotificationService implements OnModuleInit {
     }
 
     // Slack Notification
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (this.notifmeConfig.channels.slack?.providers[0]?.webhookUrl) {
       try {
         const slackRequest: SendRequest = {
           slack: {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment
             to: this.notifmeConfig.channels.slack.providers[0].webhookUrl,
             text: `IP Newly Listed: ${ipAddress} on RBL ${event.listedRbls.length > 0 ? event.listedRbls[0].rblDomain : 'N/A'}`, // Fallback text
             blocks: [
@@ -179,7 +177,7 @@ export class NotificationService implements OnModuleInit {
   @OnEvent('ip.cleared')
   async handleIpCleared(event: IpClearedEvent) {
     this.logger.log(`Handling ip.cleared event for IP: ${event.ipAddress}`);
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (!this.notifmeSdk || !this.notifmeConfig?.channels) {
       this.logger.warn(
         'Notifme SDK not initialized or no channels configured. Skipping notification.',
@@ -189,7 +187,7 @@ export class NotificationService implements OnModuleInit {
     const { ipAddress } = event;
 
     // Email Notification
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (this.notifmeConfig.channels.email) {
       const emailToAddresses = this.notifmeConfig.emailToAddresses;
       if (emailToAddresses && emailToAddresses.length > 0) {
@@ -233,12 +231,11 @@ export class NotificationService implements OnModuleInit {
     }
 
     // Slack Notification
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (this.notifmeConfig.channels.slack?.providers[0]?.webhookUrl) {
       try {
         const slackRequest: SendRequest = {
           slack: {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment
             to: this.notifmeConfig.channels.slack.providers[0].webhookUrl,
             text: `IP Cleared: ${ipAddress}`, // Fallback text
             blocks: [
@@ -296,7 +293,7 @@ export class NotificationService implements OnModuleInit {
     this.logger.log(
       `Handling ip.listing_changed event for IP: ${event.ipAddress}`,
     );
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (!this.notifmeSdk || !this.notifmeConfig?.channels) {
       this.logger.warn(
         'Notifme SDK not initialized or no channels configured. Skipping notification.',
@@ -312,7 +309,7 @@ export class NotificationService implements OnModuleInit {
     } = event;
 
     // Email Notification
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (this.notifmeConfig.channels.email) {
       const emailToAddresses = this.notifmeConfig.emailToAddresses;
       if (emailToAddresses && emailToAddresses.length > 0) {
@@ -355,7 +352,7 @@ export class NotificationService implements OnModuleInit {
     }
 
     // Slack Notification
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+
     if (this.notifmeConfig.channels.slack?.providers[0]?.webhookUrl) {
       try {
         const newlyListedText = newlyListedOnRbls
@@ -436,7 +433,6 @@ export class NotificationService implements OnModuleInit {
 
         const slackRequest: SendRequest = {
           slack: {
-            // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-assignment
             to: this.notifmeConfig.channels.slack.providers[0].webhookUrl,
             text: fallbackText,
             blocks: blocks,
@@ -461,7 +457,7 @@ export class NotificationService implements OnModuleInit {
 
   private async _renderTemplate(
     templateName: string,
-    data: any, // eslint-disable-line @typescript-eslint/no-explicit-any
+    data: any,
   ): Promise<string> {
     // Construct path to templates. Assumes a 'templates/notifications' directory at the root of src.
     // Adjust path as needed.
