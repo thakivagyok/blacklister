@@ -24,6 +24,8 @@ Thumbs.db
 .env
 *.env
 
+*.db
+
 # IDE specific
 .vscode/
 .idea/

@@ -3,9 +3,28 @@ import { AppModule } from './app.module';
 import { ValidationPipe, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import helmet from 'helmet';
+import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger'; // Added imports
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+
+  // Swagger (OpenAPI) Setup
+  const swaggerConfig = new DocumentBuilder()
+    .setTitle('Blacklister API')
+    .setDescription(
+      'API for checking IP addresses against Real-time Blackhole Lists (RBLs).',
+    )
+    .setVersion('1.0')
+    .addTag('Blacklist', 'Operations related to IP blacklist checking')
+    .addApiKey(
+      { type: 'apiKey', name: 'X-API-KEY', in: 'header' },
+      'ApiKeyAuth',
+    ) // For documenting the API key
+    .build();
+  const document = SwaggerModule.createDocument(app, swaggerConfig);
+  SwaggerModule.setup('api/v1/docs', app, document, {
+    jsonDocumentUrl: '/api/v1/docs/json',
+  });
 
   // Check for API_KEY
   const configService = app.get(ConfigService);
