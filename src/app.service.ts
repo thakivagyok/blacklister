@@ -3,7 +3,7 @@ import { ScanService } from './scheduler/scan.service';
 
 @Injectable()
 export class AppService {
-  constructor(private readonly scanService: ScanService) {} // Added constructor
+  constructor(private readonly scanService: ScanService) {}
 
   getStatus(): {
     status: string;

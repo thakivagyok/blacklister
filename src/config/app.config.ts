@@ -10,11 +10,11 @@ export interface AppConfig {
   scanCronPattern: string;
   maxConcurrentIpChecks: number;
   delayBetweenRblQueriesMs: number;
+  throttlerWhitelistedIps?: string[]; // Optional array of whitelisted IPs
 }
 
-export default registerAs(
-  'app',
-  (): AppConfig => ({
+export default registerAs('app', (): AppConfig => {
+  return {
     port: process.env.PORT ? parseInt(process.env.PORT, 10) : 3000,
     apiKey: process.env.API_KEY as string, // API_KEY must be set in environment
     dnsServers: process.env.DNS_SERVERS
@@ -36,5 +36,10 @@ export default registerAs(
     delayBetweenRblQueriesMs: process.env.DELAY_BETWEEN_RBL_QUERIES_MS
       ? parseInt(process.env.DELAY_BETWEEN_RBL_QUERIES_MS, 10)
       : 50,
-  }),
-);
+    throttlerWhitelistedIps: process.env.THROTTLER_WHITELISTED_IPS
+      ? process.env.THROTTLER_WHITELISTED_IPS.split(',')
+          .map((ip) => ip.trim())
+          .filter((ip) => ip.length > 0)
+      : [], // Default to an empty array
+  };
+});

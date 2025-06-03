@@ -70,6 +70,7 @@ Configuration is primarily managed through environment variables and specific co
     - `SCAN_CRON_PATTERN`: Cron pattern for scheduled IP scans (default: `0 */4 * * *` - every 4 hours).
     - `MONITORED_IPS`: A comma-separated list of IP addresses or CIDR ranges (e.g., `1.2.3.4,192.168.0.0/24`). This variable is the **sole source** for IPs to be monitored by scheduled scans. If this variable is not set or is empty, no IPs will be monitored by the scheduler.
     - `RBL_DOMAINS_TO_USE`: (Optional) A comma-separated list of RBL domain names (e.g., `zen.spamhaus.org,b.barracudacentral.org`). If set, only these specified RBLs (which must have predefined profiles in `src/config/rbl-profiles.config.ts`) will be active. If not set or empty, all RBL profiles predefined in `src/config/rbl-profiles.config.ts` will be used.
+    - `THROTTLER_WHITELISTED_IPS`: (Optional) A comma-separated list of IP addresses (e.g., `127.0.0.1,::1,192.168.1.100`) that should bypass the API rate limiter. If not set or empty, no IPs are whitelisted.
     - `DATABASE_URL`: Connection string for the Prisma database (default: `file:./dev.db` for SQLite).
     - Notification settings (e.g., `NOTIFME_EMAIL_SMTP_HOST`, `NOTIFME_EMAIL_SMTP_USER`, etc.): Credentials for notification channels if used. Review [`.env.example`](../.env.example) for all available options.
 
