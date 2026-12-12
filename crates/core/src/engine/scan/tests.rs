@@ -30,7 +30,7 @@ use crate::{
         NewTarget, Notification, NotificationListFilter, OutboxRepo, PageRequest, Rbl, RblRepo,
         RblSource, ScanFilter, ScanRepo, ScanRun, ScanScope, StateRepo, TargetRepo, WriteBatch,
     },
-    testkit::TestDeps,
+    testkit::{Fault, TestDeps},
 };
 
 const ZONE_A: &str = "a.example.org";
@@ -1441,5 +1441,182 @@ async fn a_failed_scan_records_and_notifies_the_failure() {
         && matches!(n.payload.data, NotificationData::ScanFailed(_))));
     assert!(notifications.iter().any(|n| n.channel_id == digest.id
         && matches!(&n.payload.data, NotificationData::ScanDigest(d) if d.failure.is_some())));
+    h.shutdown().await;
+}
+
+// -------------------------------------------------------------------------------------------
+// Scheduler resilience
+// -------------------------------------------------------------------------------------------
+
+#[tokio::test(start_paused = true)]
+async fn a_transient_finalization_failure_is_retried() {
+    let (deps, epoch) = Harness::deps().await;
+    let rbl = add_rbl(&deps, simple(ZONE_A)).await;
+    add_target(&deps, "198.41.0.4", &[]).await;
+    deps.resolver
+        .list(ip("198.41.0.4"), &rbl.definition.zone, [code(2)]);
+    add_channel(&deps, true).await;
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+    h.deps.store.inject("finalize_run", Fault::Error, 2);
+
+    let run = h.scan().await;
+    assert_eq!(run.status, ScanStatus::Completed);
+    let notifications = h.notifications().await;
+    assert_eq!(notifications.len(), 1);
+    assert!(matches!(
+        notifications[0].payload.data,
+        NotificationData::ScanDigest(_)
+    ));
+    let status = h.handle.status();
+    assert!(status.current_scan.is_none());
+    assert_eq!(status.last_success_at, run.finished_at);
+    // Nothing is wedged: the next scan starts.
+    assert_eq!(h.scan().await.status, ScanStatus::Completed);
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_run_whose_finalization_kept_failing_is_recovered_by_the_next_start() {
+    let (deps, epoch) = Harness::deps().await;
+    let rbl = add_rbl(&deps, simple(ZONE_A)).await;
+    add_target(&deps, "198.41.0.4", &[]).await;
+    deps.resolver
+        .list(ip("198.41.0.4"), &rbl.definition.zone, [code(2)]);
+    add_channel(&deps, true).await;
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+    h.deps
+        .store
+        .inject("finalize_run", Fault::Error, usize::MAX);
+
+    let stuck = h.trigger().await;
+    // The scan ends, but every finalization attempt fails: the row stays `running`.
+    for _ in 0..1000 {
+        if h.handle.status().current_scan.is_none() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_secs(1)).await;
+    }
+    assert!(h.handle.status().current_scan.is_none());
+    assert_eq!(
+        h.deps.store.get_run(stuck).await.unwrap().status,
+        ScanStatus::Running
+    );
+    h.deps.store.inject("finalize_run", Fault::Error, 0);
+
+    // The next start recovers the orphan instead of failing with `AlreadyRunning`.
+    let next = h.trigger().await;
+    assert_ne!(next, stuck);
+    let recovered = h.wait_run(stuck).await;
+    assert_eq!(recovered.status, ScanStatus::Interrupted);
+    assert_eq!(h.wait_run(next).await.status, ScanStatus::Completed);
+    let digests = h
+        .notifications()
+        .await
+        .into_iter()
+        .filter_map(|n| match n.payload.data {
+            NotificationData::ScanDigest(digest) => Some(digest.scan.id),
+            _ => None,
+        })
+        .collect::<Vec<_>>();
+    // The listing the stuck run committed is reported in its digest.
+    assert_eq!(digests, [stuck]);
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_panicking_scan_is_finalized_as_failed_and_alerted() {
+    let (deps, epoch) = Harness::deps().await;
+    add_rbl(&deps, simple(ZONE_A)).await;
+    add_target(&deps, "198.41.0.4", &[]).await;
+    let per_event = add_channel(&deps, false).await;
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+    // `events_for_scan` runs inside the scan task, during finalization.
+    h.deps.store.inject("events_for_scan", Fault::Panic, 1);
+
+    let run = h.scan().await;
+    assert_eq!(run.status, ScanStatus::Failed);
+    assert!(run.error.as_deref().unwrap().contains("panic"), "{run:?}");
+    assert_eq!(kinds(&h.events(run.id).await), [EventType::ScanFailed]);
+    let notifications = h.notifications().await;
+    assert!(notifications.iter().any(|n| n.channel_id == per_event.id
+        && matches!(n.payload.data, NotificationData::ScanFailed(_))));
+    assert!(h.handle.status().current_scan.is_none());
+    // The live stream of the run was closed.
+    assert!(h.handle.subscribe(run.id).is_err());
+    assert_eq!(h.scan().await.status, ScanStatus::Completed);
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_scheduled_start_is_retried_soon() {
+    let (deps, epoch) = Harness::deps().await;
+    add_rbl(&deps, simple(ZONE_A)).await;
+    add_target(&deps, "198.41.0.4", &[]).await;
+    let h = Harness::start(
+        deps,
+        epoch,
+        EngineConfig {
+            schedule: Some(ScanSchedule::parse("*/5 * * * *", "UTC").unwrap()),
+            ..config()
+        },
+    );
+    h.lead();
+    h.deps.store.inject("start_run", Fault::Error, 1);
+
+    let run = h.wait_trigger(ScanTrigger::Schedule).await;
+    assert_eq!(run.status, ScanStatus::Completed);
+    let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+    assert!(
+        run.started_at > at("2026-12-12T00:05:00Z"),
+        "{}",
+        run.started_at
+    );
+    assert!(
+        run.started_at < at("2026-12-12T00:06:00Z"),
+        "{}",
+        run.started_at
+    );
+    assert_eq!(h.runs().await.len(), 1);
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_tick_missed_by_a_long_scan_runs_when_the_scan_ends() {
+    let (deps, epoch, _) = slow_setup().await;
+    let h = Harness::start(
+        deps,
+        epoch,
+        EngineConfig {
+            schedule: Some(ScanSchedule::parse("*/5 * * * *", "UTC").unwrap()),
+            ..config()
+        },
+    );
+    h.lead();
+    // A manual scan that is still running at the scheduled time 00:05.
+    tokio::time::sleep(Duration::from_secs(298)).await;
+    h.deps.resolver.set_latency(Duration::from_secs(1));
+    let manual = h.trigger().await;
+    let manual = h.wait_run(manual).await;
+    let at = |s: &str| s.parse::<jiff::Timestamp>().unwrap();
+    assert!(manual.finished_at.unwrap() > at("2026-12-12T00:05:00Z"));
+
+    // The missed tick runs as soon as the manual scan ended, not at 00:10.
+    let scheduled = h.wait_trigger(ScanTrigger::Schedule).await;
+    assert!(scheduled.started_at >= manual.finished_at.unwrap());
+    assert!(
+        scheduled.started_at < at("2026-12-12T00:06:00Z"),
+        "{}",
+        scheduled.started_at
+    );
+    assert_eq!(
+        h.handle.status().next_scheduled_at,
+        Some(at("2026-12-12T00:10:00Z"))
+    );
+    // Exactly one coalesced scheduled scan.
+    tokio::time::sleep(Duration::from_secs(60)).await;
+    assert_eq!(h.runs().await.len(), 2);
     h.shutdown().await;
 }

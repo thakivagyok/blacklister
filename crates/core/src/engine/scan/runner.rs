@@ -16,7 +16,10 @@
 //! - targeted re-checks of pending changes requested by the writer are scheduled after their
 //!   delay within the same run, so the confirmed transition belongs to this run's digest;
 //! - the run ends when every job and re-check has been committed, or promptly on
-//!   cancellation; the writer then drains, and the run is finalized.
+//!   cancellation; the writer then drains, and the run is finalized (transient failures are
+//!   retried);
+//! - [`supervise_scan`] runs all of this in its own task and finalizes the run as failed if
+//!   that task panics.
 
 use std::{
     cmp::Reverse,
@@ -36,10 +39,10 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    finalize::finalize,
+    finalize::finalize_with_retry,
     limits::{CircuitBreaker, RblLimiter},
     lookup::lookup,
-    metrics,
+    metrics::{self, ScanFault},
     prober::{probe_and_record, rbl_ref},
     writer::{Checked, Feedback, Writer, WriterEnd, sleep_until_opt},
 };
@@ -54,7 +57,8 @@ use crate::{
     },
     ports::Deps,
     storage::{
-        Channel, ChannelRepo, LeaseEpoch, Rbl, RblFilter, RblRepo, ScanRun, StoreError, TargetRepo,
+        Channel, ChannelRepo, LeaseEpoch, Rbl, RblFilter, RblRepo, ScanRepo, ScanRun, StoreError,
+        TargetRepo,
     },
 };
 
@@ -112,6 +116,57 @@ enum Execution {
     Abandoned(ScanCounters),
 }
 
+/// Runs [`run_scan`] in its own task and makes sure the run is finalized even if that task
+/// panics or is aborted: the run is then finalized as failed (which records a `scan.failed`
+/// event and alerts), and the stream is completed and unregistered.
+pub(crate) async fn supervise_scan<D: Deps>(
+    ctx: Arc<EngineContext<D>>,
+    epoch: LeaseEpoch,
+    run: ScanRun,
+    control: ScanControl,
+    stream: broadcast::Sender<ScanStreamEvent>,
+) -> ScanOutcome {
+    let task = ctx.tracker.spawn(run_scan(
+        Arc::clone(&ctx),
+        epoch,
+        run.clone(),
+        control.clone(),
+        stream.clone(),
+    ));
+    let failure = match task.await {
+        Ok(outcome) => return outcome,
+        Err(failure) => failure,
+    };
+    metrics::scan_fault(ScanFault::TaskFailed);
+    tracing::error!(scan = %run.id, error = %failure, "the scan task failed; finalizing the run as failed");
+    let status = ScanStatus::Failed;
+    // The last progress the run committed, if it can be read.
+    let counters = ctx
+        .deps
+        .store()
+        .get_run(run.id)
+        .await
+        .map_or(run.counters, |stored| stored.counters);
+    let error = format!("the scan task failed unexpectedly: {failure}");
+    let finalized = finalize_with_retry(
+        &ctx,
+        epoch,
+        &run,
+        status,
+        counters,
+        Some(error),
+        &control.term,
+    )
+    .await;
+    let _ = stream.send(ScanStreamEvent::Completed {
+        scan_id: run.id,
+        status,
+        counters,
+    });
+    ctx.remove_stream(run.id);
+    ScanOutcome { status, finalized }
+}
+
 /// Runs the scan `run` under `epoch` and finalizes it. Publishes
 /// [`ScanStreamEvent::Completed`] at the end and unregisters the stream.
 pub(crate) async fn run_scan<D: Deps>(
@@ -138,26 +193,11 @@ pub(crate) async fn run_scan<D: Deps>(
         Execution::Abandoned(counters) => (ScanStatus::Interrupted, counters, None, false),
     };
 
-    let mut finalized = None;
-    if write {
-        let finalizing = finalize(&ctx, epoch, &run, status, counters, error);
-        let result = if control.term.is_cancelled() {
-            tokio::time::timeout(ctx.config.shutdown.writer, finalizing)
-                .await
-                .ok()
-        } else {
-            Some(finalizing.await)
-        };
-        match result {
-            Some(Ok(run)) => finalized = Some(run),
-            Some(Err(error)) => {
-                tracing::error!(scan = %run.id, %error, "finalizing the scan failed; it will be recovered as interrupted");
-            }
-            None => {
-                tracing::error!(scan = %run.id, "finalizing the scan ran out of its shutdown budget");
-            }
-        }
-    }
+    let finalized = if write {
+        finalize_with_retry(&ctx, epoch, &run, status, counters, error, &control.term).await
+    } else {
+        None
+    };
     let _ = stream.send(ScanStreamEvent::Completed {
         scan_id: run.id,
         status,
