@@ -47,7 +47,7 @@ questions are in [clarifications](clarifications.md); what the system must do is
 | 7 | Check that `/docs` renders in a browser | P2 | `NOW` | ✅ | Checked: the page renders under its CSP and Test Request reaches the API. Scalar's AI agent and hosted-client link needed `api.scalar.com` and `client.scalar.com`, which the CSP blocks, so both are turned off (§41). |
 | 8 | Decide how metrics are exposed in compose | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Publishing the metrics port in compose). |
 | 9 | Align the channels API and delivery on plain-http internal receivers | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Plain-http webhooks to internal hosts). |
-| 10 | Classify DroneBL's testing class outside the health probe | P3 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (DroneBL's answer for the 127.0.0.2 test point). |
+| 10 | Classify DroneBL's testing class outside the health probe | P3 | `DECIDE-FIRST` | ✅ | Class 1 is an ignored code, so any lookup reads it as not listed; the health probe still accepts it (§12, decision [0013](decisions.md#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup)). |
 | 11 | Licensing note for Spamhaus | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Spamhaus licensing for commercial monitoring). |
 | 12 | Upgrade to axum 0.9 once released | P3 | `POST-RELEASE` | ⬜ | Decision [0001](decisions.md#0001-write-the-service-in-rust-on-plain-axum) keeps the `serve` wiring in one module for this. |
 | 13 | Give `blacklister check` an exit code that clap does not use | P2 | `NOW` | ✅ | `check` exits 3 when listed and 4 when nothing is listed but a lookup failed; 1 stays the generic error and 2 clap's usage error (§69). |

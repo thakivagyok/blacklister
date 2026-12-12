@@ -1,7 +1,7 @@
 # Pending clarifications
 
 Questions waiting on a person: the owner's answer, or an artifact only someone outside this
-repository can produce. **5 are open.**
+repository can produce. **4 are open.**
 
 | The blocker is | Lives in |
 |---|---|
@@ -24,7 +24,9 @@ repository can produce. **5 are open.**
 
 ## Current status
 
-No question has been closed yet.
+- 2026-12-12: *DroneBL's answer for the 127.0.0.2 test point* closed. Answer: report it as
+  "not listed" on every lookup. Recorded as decision
+  [0013](decisions.md#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup).
 
 ## Open questions
 
@@ -93,29 +95,6 @@ set from inside the repository.
 squash-merge setting in place?
 
 **What answering it unblocks:** The first release pull request and the first signed image.
-
-**Answer:**
-
-### [2026-12-12] DroneBL's answer for the 127.0.0.2 test point
-
-**Context:** DroneBL answers `127.0.0.1` (class 1, "testing") for the RFC 5782 test address
-`127.0.0.2`. The health probe accepts that answer through DroneBL's `extra_positive_codes`
-override, and the catalog deliberately does not count class 1 as a listing
-([`domain/catalog.rs`](../crates/core/src/domain/catalog.rs), test
-`domain::catalog::tests::quirks_are_encoded`). Lookups outside the probe, such as
-`blacklister check 127.0.0.2`, therefore classify the answer as an unrecognised code and
-report DroneBL as an error. Monitored targets cannot be loopback addresses, so scans never
-see it.
-
-**Options:**
-
-1. Add class 1 to DroneBL's ignored codes, so any lookup reports "not listed" for it.
-2. Leave it: an error on a test address is harmless and keeps class 1 visible.
-
-**Question for the owner:** Should `blacklister check` report DroneBL's testing class as
-"not listed" or as an error?
-
-**What answering it unblocks:** The DroneBL catalog entry and its golden test.
 
 **Answer:**
 

@@ -164,8 +164,8 @@ rounds take it down after two rounds in a row.
      blacklister check 127.0.0.2 --rbl zen.spamhaus.org
    ```
 
-   A healthy zone reports `listed`. `dnsbl.dronebl.org` reports an error for `127.0.0.2`
-   outside the health probe; that is expected.
+   A healthy zone reports `listed`. `dnsbl.dronebl.org` reports `not listed`: it answers
+   the test address with its testing class, which is not a listing.
 5. Check the resolver:
 
    ```sh

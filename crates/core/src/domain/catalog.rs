@@ -165,7 +165,8 @@ fn dronebl() -> Result<CatalogEntry, ZoneError> {
 
     let mut entry = simple("dnsbl.dronebl.org", "DroneBL", High, Families::BOTH, true)?;
     // DroneBL encodes the listing class in the last octet. Class 1 ("testing") is what the
-    // RFC 5782 test point answers with; it is not a listing.
+    // RFC 5782 test point answers with: an ignored code, so any lookup reads it as not listed,
+    // and a positive answer for the health probe.
     entry.definition.listed_codes = listed(&[
         (CodePattern::low(3), "IRC spam drone", High),
         (CodePattern::low(5), "bottler", High),
@@ -193,6 +194,7 @@ fn dronebl() -> Result<CatalogEntry, ZoneError> {
         (CodePattern::low(19), "abused VPN service", High),
         (CodePattern::low(255), "uncategorized threat class", High),
     ]);
+    entry.definition.ignored_codes.insert(CodePattern::low(1));
     entry
         .definition
         .health_overrides
@@ -432,6 +434,10 @@ mod tests {
         assert!(
             dronebl.listed_code(code(1)).is_none(),
             "the testing class is not a listing"
+        );
+        assert!(
+            dronebl.is_ignored_code(code(1)),
+            "the testing class is not an error either"
         );
         assert!(dronebl.listed_code(code(3)).is_some());
         assert!(dronebl.families.ipv6);

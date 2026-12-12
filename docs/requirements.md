@@ -154,13 +154,16 @@ in-memory store, SQLite and Postgres.
 12. **Known zone quirks are encoded so that a correctly answering zone is never reported as
     down or as an error: Spamhaus ZEN skips the TEST-NET wildcard probe (its PBL lists
     documentation space; the `127.0.0.1` negative probe is still sent), and DroneBL's
-    testing-class answer `127.0.0.1` is accepted for its positive test point.**
-    *Partly built*: see the DroneBL limitation below.
+    testing-class answer `127.0.0.1` is accepted for its positive test point and reads as
+    not listed on any other lookup.** *Built*.
 
-    Held by `health_overrides` in [`domain/catalog.rs`](../crates/core/src/domain/catalog.rs).
-    Tests: `domain::health::tests::zen_policy_listings_of_documentation_space_keep_it_up`,
+    Held by `health_overrides` and DroneBL's ignored codes in
+    [`domain/catalog.rs`](../crates/core/src/domain/catalog.rs). Tests:
+    `domain::health::tests::zen_policy_listings_of_documentation_space_keep_it_up`,
     `domain::health::tests::dronebl_quirk_test_point_answers_testing_class`,
-    `domain::catalog::tests::quirks_are_encoded`.
+    `domain::observation::tests::dronebl_testing_class_is_not_a_listing`,
+    `domain::catalog::tests::quirks_are_encoded`. Decision
+    [0013](decisions.md#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup).
 
 13. **A zone that is not `up` is left out of the scan and all its checks count as errors;
     every health change except `unknown` to `up` emits an `rbl.health_changed` event that
@@ -934,14 +937,6 @@ in-memory store, SQLite and Postgres.
 
 ## Current known limitations
 
-- **DroneBL's answer for the test address is an unrecognized-code error outside health
-  probes.** Falls short of §12. Health probes accept DroneBL's `127.0.0.1` answer for
-  `127.0.0.2`, but a lookup of the test address itself (an on-demand check or
-  `blacklister check` with private targets allowed) classifies the same answer as
-  `unknown_code`, because `127.0.0.1` is not one of DroneBL's listing codes. Holding it would
-  take an ignored-code entry or a test-address rule, depending on the owner's answer:
-  *clarification [2026-12-12](clarifications.md) (DroneBL's answer for the 127.0.0.2 test
-  point)*.
 - **Spamhaus ZEN is enabled by default on the public mirrors.** May fall short of §8 for
   commercial deployments: without `dns.spamhaus_dqs_key` the catalog queries
   `zen.spamhaus.org`, whose free use is limited by Spamhaus's terms. Whether ZEN stays

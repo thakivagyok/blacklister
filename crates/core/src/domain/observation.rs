@@ -625,9 +625,10 @@ mod tests {
             .find(|e| e.definition.zone.as_str() == "dnsbl.dronebl.org")
             .unwrap()
             .definition;
+        // The testing class (the answer for the 127.0.0.2 test point) is an ignored code.
         assert_eq!(
             classify_answer(dronebl, &answers([lo(1)])),
-            error(ObservationError::UnknownCode { codes: vec![lo(1)] })
+            not_listed(NotListedReason::IgnoredCodes)
         );
         assert_eq!(
             classify_answer(dronebl, &answers([lo(8)])),
@@ -635,7 +636,7 @@ mod tests {
         );
         assert_eq!(
             classify_answer(dronebl, &answers([lo(1), lo(8)])),
-            listed(&[lo(8)], &[lo(1)])
+            listed(&[lo(8)], &[])
         );
     }
 

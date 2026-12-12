@@ -35,6 +35,7 @@ are not proposed again as new ideas. What the system must do today is in
 | [0010](#0010-enforce-conventional-commits-and-forbid-co-authored-by-trailers) | Enforce Conventional Commits and forbid Co-authored-by trailers | Accepted, built |
 | [0011](#0011-the-http-api-is-generic-over-deps) | The HTTP API is generic over Deps | Accepted, built |
 | [0012](#0012-project-knowledge-lives-in-a-decision-log-requirements-clarifications-and-a-work-list) | Project knowledge lives in a decision log, requirements, clarifications and a work list | Accepted, built |
+| [0013](#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup) | DroneBL's testing class reads as not listed on every lookup | Accepted, built |
 
 ---
 
@@ -600,3 +601,40 @@ ideas.
 
 If the project gains enough contributors that per-decision files and review threads are
 worth it.
+
+---
+
+## 0013. DroneBL's testing class reads as not listed on every lookup
+
+**Status:** Accepted, built · **Date:** 2026-12-12 · **Decided by:** thakivagyok
+
+### Context
+
+DroneBL answers `127.0.0.1` (class 1, "testing") for the RFC 5782 test address `127.0.0.2`.
+The health probe accepted that answer through an `extra_positive_codes` override, but every
+other lookup classified it as an unrecognised code, so `blacklister check 127.0.0.2`, the
+usual smoke test after an install, reported DroneBL as an error although it was answering as
+designed. Raised as *clarification [2026-12-12] (DroneBL's answer for the 127.0.0.2 test
+point)*.
+
+### Decision
+
+Class 1 is one of DroneBL's ignored codes in the built-in catalog. Any lookup that gets only
+`127.0.0.1` from DroneBL reports "not listed"; the health probe keeps accepting it as the
+positive test point's answer.
+
+### Rejected: leave class 1 as an error outside the probe
+
+It kept the testing class visible, but only on a test address, where the error reads as a
+broken resolver and is noise.
+
+### Consequences
+
+- `blacklister check 127.0.0.2` comes out clean for DroneBL.
+- A `127.0.0.1` answer on a probe that must be clean (the negative or wildcard test point)
+  now reads as not listed and leaves the zone up, as any ignored code does. A listing code
+  there still takes it down.
+
+### When to revisit
+
+If DroneBL starts using class 1 for real listings.

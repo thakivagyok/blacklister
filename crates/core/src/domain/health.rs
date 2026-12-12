@@ -866,11 +866,19 @@ mod tests {
         strict.health_overrides.extra_positive_codes.clear();
         let report = judge(&strict, &healthy(&strict, lo(1)));
         assert_eq!(report.status, RblHealthStatus::Down);
-        // The override never makes 127.0.0.1 acceptable for probes that must be clean.
+        // The testing class is an ignored code, so on a probe that must be clean it reads as
+        // not listed...
         let results = with_outcome(
             healthy(&dronebl, lo(1)),
             ProbeKind::Wildcard,
             DnsOutcome::answers([lo(1)]),
+        );
+        assert_eq!(judge(&dronebl, &results).status, RblHealthStatus::Up);
+        // ...while a listing code there still takes the zone down.
+        let results = with_outcome(
+            healthy(&dronebl, lo(1)),
+            ProbeKind::Wildcard,
+            DnsOutcome::answers([lo(3)]),
         );
         assert_eq!(judge(&dronebl, &results).status, RblHealthStatus::Down);
     }
