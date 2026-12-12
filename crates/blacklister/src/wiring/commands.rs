@@ -89,14 +89,9 @@ async fn check_definitions(
 ) -> anyhow::Result<Vec<RblDefinition>> {
     let stored = stored_catalog(config).await;
     let builtin = builtin_catalog(&CatalogOptions {
-        spamhaus_dqs_key: config
-            .dns
-            .spamhaus_dqs_key
-            .as_ref()
-            .map(|key| key.expose().to_owned()),
-        abusix_key: None,
+        spamhaus_dqs: config.dns.spamhaus_dqs_key.is_some(),
     })
-    .context("invalid dns.spamhaus_dqs_key")?;
+    .context("invalid built-in RBL catalog")?;
 
     if requested.is_empty() {
         return Ok(match stored {

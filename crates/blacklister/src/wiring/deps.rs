@@ -99,6 +99,7 @@ pub(crate) fn resolver_config(dns: &DnsSettings) -> dns::DnsConfig {
         attempts: NonZeroU32::from(dns.attempts),
         cache_max_ttl: dns.cache_max_ttl,
         cache_max_negative_ttl: dns.cache_max_negative_ttl,
+        spamhaus_dqs_key: dns.spamhaus_dqs_key.clone(),
         ..dns::DnsConfig::new(dns.resolvers.iter().copied())
     }
 }

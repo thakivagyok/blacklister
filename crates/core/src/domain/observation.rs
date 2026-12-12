@@ -234,7 +234,7 @@ impl Observation {
 /// use std::net::Ipv4Addr;
 /// use blacklister_core::domain::{DnsOutcome, Observation, classify_answer, spamhaus_zen};
 ///
-/// let zen = spamhaus_zen(None).unwrap();
+/// let zen = spamhaus_zen(false).unwrap();
 ///
 /// let listed = classify_answer(&zen, &DnsOutcome::answers([Ipv4Addr::new(127, 0, 0, 2)]));
 /// assert!(matches!(listed, Observation::Listed { .. }));
@@ -323,7 +323,7 @@ fn classify_addresses(rbl: &RblDefinition, addresses: &[Ipv4Addr]) -> Observatio
 ///     DnsOutcome, Observation, ObservationError, RblHealthStatus, classify, spamhaus_zen,
 /// };
 ///
-/// let zen = spamhaus_zen(None).unwrap();
+/// let zen = spamhaus_zen(false).unwrap();
 /// let up = classify(&zen, RblHealthStatus::Up, &DnsOutcome::NxDomain);
 /// assert!(matches!(up, Observation::NotListed { .. }));
 ///
@@ -410,7 +410,7 @@ mod tests {
         reason = "one row per rule of the precedence table"
     )]
     fn precedence_table() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let rep = reputation_zone();
         let hijack = Ipv4Addr::new(203, 0, 113, 10);
 
@@ -577,7 +577,7 @@ mod tests {
 
     #[test]
     fn every_spamhaus_code() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         for last in [2, 3, 4, 5, 6, 7, 9, 10, 11, 30] {
             assert_eq!(
                 classify_answer(&zen, &answers([lo(last)])),
@@ -686,7 +686,7 @@ mod tests {
     #[test]
     fn health_gate() {
         use RblHealthStatus::{Down, Unknown, Up};
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let unhealthy = error(ObservationError::RblUnhealthy);
         let listed_answer = answers([lo(2)]);
 

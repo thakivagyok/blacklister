@@ -2,6 +2,8 @@
 
 use std::{net::SocketAddr, num::NonZeroU32, time::Duration};
 
+use crate::config::SecretString;
+
 /// Default timeout of one query attempt.
 pub(crate) const DEFAULT_TIMEOUT: Duration = Duration::from_secs(2);
 /// Default number of attempts per lookup.
@@ -42,6 +44,9 @@ pub(crate) struct DnsConfig {
     pub(crate) cache_max_negative_ttl: Duration,
     /// Maximum number of cached responses.
     pub(crate) cache_size: u64,
+    /// Spamhaus DQS key, inserted into the query names of zones under `dq.spamhaus.net`.
+    /// Without it those lookups fail instead of being sent.
+    pub(crate) spamhaus_dqs_key: Option<SecretString>,
 }
 
 impl DnsConfig {
@@ -55,6 +60,7 @@ impl DnsConfig {
             cache_max_ttl: DEFAULT_CACHE_MAX_TTL,
             cache_max_negative_ttl: DEFAULT_CACHE_MAX_NEGATIVE_TTL,
             cache_size: DEFAULT_CACHE_SIZE,
+            spamhaus_dqs_key: None,
         }
     }
 

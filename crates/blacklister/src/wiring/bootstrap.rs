@@ -16,8 +16,8 @@ pub(crate) enum BootstrapError {
     /// Migrating failed.
     #[error("database migration failed: {0}")]
     Migrate(#[source] StoreError),
-    /// The configured Spamhaus DQS key does not form a valid zone.
-    #[error("invalid dns.spamhaus_dqs_key: {0}")]
+    /// A zone of the built-in catalog is invalid.
+    #[error("invalid built-in RBL catalog: {0}")]
     Catalog(#[from] ZoneError),
     /// Seeding the built-in catalog failed (for example: the schema is missing because
     /// migrations were skipped).
@@ -54,18 +54,14 @@ pub(crate) async fn prepare_store(
 }
 
 /// Seeds the built-in catalog without touching existing rows, and returns
-/// how many zones were added. With a Spamhaus DQS key the DQS zone is seeded instead of the
-/// public ZEN mirror.
+/// how many zones were added. With a Spamhaus DQS key the DQS zone (`zen.dq.spamhaus.net`,
+/// without the key) is seeded instead of the public ZEN mirror.
 pub(crate) async fn seed_catalog(
     store: &impl RblRepo,
     dns: &DnsSettings,
 ) -> Result<u64, BootstrapError> {
     let options = CatalogOptions {
-        spamhaus_dqs_key: dns
-            .spamhaus_dqs_key
-            .as_ref()
-            .map(|key| key.expose().to_owned()),
-        abusix_key: None,
+        spamhaus_dqs: dns.spamhaus_dqs_key.is_some(),
     };
     let entries = builtin_catalog(&options)?
         .into_iter()

@@ -18,6 +18,15 @@ use hickory_resolver::{
 };
 
 use super::config::{DnsConfig, DnsConfigError};
+use crate::config::SecretString;
+
+/// Query-name suffix of the Spamhaus DQS zones (see [`SPAMHAUS_DQS_PARENT`]).
+///
+/// [`SPAMHAUS_DQS_PARENT`]: blacklister_core::domain::SPAMHAUS_DQS_PARENT
+const DQS_SUFFIX: &str = ".dq.spamhaus.net.";
+
+/// Stands in for the DQS key in error messages.
+const REDACTED_KEY: &str = "<dqs-key>";
 
 /// [`Resolver`] backed by a hickory stub resolver that forwards to the configured recursive
 /// resolvers.
@@ -30,11 +39,16 @@ use super::config::{DnsConfig, DnsConfigError};
 ///   attempt is bounded by [`DnsConfig::timeout`], and only timeouts, SERVFAIL and transport
 ///   failures start another attempt.
 /// - Every lookup is for a fully qualified name, so no search domain is ever appended.
+/// - A query name in a Spamhaus DQS zone gets the configured key inserted in front of the
+///   list label (`<reversed ip>.<key>.zen.dq.spamhaus.net.`). Zones, query names and
+///   everything derived from them (events, logs, metric labels) never contain the key, and it
+///   is redacted from error messages. Without a key such a lookup fails without a query.
 #[derive(Debug, Clone)]
 pub(crate) struct HickoryResolver {
     inner: TokioResolver,
     timeout: Duration,
     attempts: NonZeroU32,
+    dqs_key: Option<SecretString>,
 }
 
 impl HickoryResolver {
@@ -84,15 +98,47 @@ impl HickoryResolver {
             inner,
             timeout: config.timeout,
             attempts: config.attempts,
+            dqs_key: config.spamhaus_dqs_key.clone(),
         })
     }
 
-    /// Looks up `record_type` records of `name`, retrying retryable failures.
-    async fn lookup(&self, name: &QueryName, record_type: RecordType) -> Result<Lookup, NetError> {
-        let mut name = Name::from_ascii(name.as_str())?;
+    /// The name sent to the resolvers for `name`: `name` itself, or for a Spamhaus DQS zone
+    /// `name` with the DQS key in front of the list label. The error is a description
+    /// without the key.
+    fn wire_name(&self, name: &QueryName) -> Result<Name, String> {
+        let parsed = match name.as_str().strip_suffix(DQS_SUFFIX) {
+            Some(prefix) => {
+                let Some(key) = &self.dqs_key else {
+                    return Err(format!(
+                        "{name} is in a Spamhaus DQS zone, but dns.spamhaus_dqs_key is not set"
+                    ));
+                };
+                // `RblZone` allows exactly one label (the list) in front of the DQS parent,
+                // and a query name has the reversed address in front of the zone.
+                let Some((address, list)) = prefix.rsplit_once('.') else {
+                    return Err(format!("{name} has no address labels"));
+                };
+                Name::from_ascii(format!(
+                    "{address}.{key}.{list}{DQS_SUFFIX}",
+                    key = key.expose()
+                ))
+            }
+            None => Name::from_ascii(name.as_str()),
+        };
+        let mut wire = parsed.map_err(|error| self.redact(error.to_string()))?;
         // `QueryName` always ends in a dot; make sure hickory never appends a search domain.
-        name.set_fqdn(true);
-        self.lookup_name(name, record_type).await
+        wire.set_fqdn(true);
+        Ok(wire)
+    }
+
+    /// `message` with the DQS key replaced, in case a resolver error quotes the query name.
+    fn redact(&self, message: String) -> String {
+        match &self.dqs_key {
+            Some(key) if message.contains(key.expose()) => {
+                message.replace(key.expose(), REDACTED_KEY)
+            }
+            _ => message,
+        }
     }
 
     /// The IPv4 and IPv6 addresses of a host name, through the configured resolvers only (no
@@ -152,18 +198,26 @@ impl HickoryResolver {
 
 impl Resolver for HickoryResolver {
     async fn lookup_a(&self, name: &QueryName) -> DnsOutcome {
-        match self.lookup(name, RecordType::A).await {
+        let name = match self.wire_name(name) {
+            Ok(name) => name,
+            Err(message) => return DnsOutcome::transport(message),
+        };
+        match self.lookup_name(name, RecordType::A).await {
             Ok(lookup) => outcome_from_lookup(&lookup),
-            Err(error) => outcome_from_error(&error),
+            Err(error) => match outcome_from_error(&error) {
+                DnsOutcome::Transport { message } => DnsOutcome::transport(self.redact(message)),
+                outcome => outcome,
+            },
         }
     }
 
     async fn lookup_txt(&self, name: &QueryName) -> Result<Vec<String>, TxtLookupError> {
-        match self.lookup(name, RecordType::TXT).await {
+        let name = self.wire_name(name).map_err(TxtLookupError)?;
+        match self.lookup_name(name, RecordType::TXT).await {
             Ok(lookup) => Ok(txt_strings(&lookup)),
             // NODATA or NXDOMAIN: the listing simply has no explanation.
             Err(NetError::Dns(DnsError::NoRecordsFound(_))) => Ok(Vec::new()),
-            Err(error) => Err(TxtLookupError(describe(&error))),
+            Err(error) => Err(TxtLookupError(self.redact(describe(&error)))),
         }
     }
 }
@@ -248,6 +302,19 @@ mod tests {
     use hickory_resolver::proto::op::Query;
 
     use super::*;
+
+    #[test]
+    fn the_dqs_key_is_redacted_from_errors() {
+        let resolver = HickoryResolver::new(&DnsConfig {
+            spamhaus_dqs_key: Some(SecretString::new("abc123".to_owned())),
+            ..DnsConfig::new(["192.0.2.53:53".parse().unwrap()])
+        })
+        .unwrap();
+        assert_eq!(
+            resolver.redact("bad name 1.abc123.zen.dq.spamhaus.net.".to_owned()),
+            "bad name 1.<dqs-key>.zen.dq.spamhaus.net."
+        );
+    }
 
     fn no_records(code: ResponseCode) -> NetError {
         NoRecords::new(Query::query(Name::root(), RecordType::A), code).into()

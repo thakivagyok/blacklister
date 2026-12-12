@@ -156,7 +156,7 @@ pub struct Step {
 /// };
 /// use jiff::Timestamp;
 ///
-/// let zen = spamhaus_zen(None).unwrap();
+/// let zen = spamhaus_zen(false).unwrap();
 /// let config = DampingConfig::for_rbl(&zen, Duration::from_hours(1));
 /// let listed = classify_answer(&zen, &DnsOutcome::answers(["127.0.0.2".parse().unwrap()]));
 /// let clean = classify_answer(&zen, &DnsOutcome::NxDomain);
@@ -771,7 +771,7 @@ mod tests {
 
     #[test]
     fn damping_config_is_derived_from_the_rbl() {
-        let mut rbl = crate::domain::spamhaus_zen(None).unwrap();
+        let mut rbl = crate::domain::spamhaus_zen(false).unwrap();
         rbl.confirm_cleared = NonZeroU8::new(4).unwrap();
         let cfg = DampingConfig::for_rbl(&rbl, Duration::from_mins(30));
         assert_eq!(cfg.confirm_listed.get(), 1);

@@ -237,7 +237,8 @@ that.
    ```
 
 5. At start, blacklister adds the catalog entry `Spamhaus ZEN (DQS)` with the zone
-   `<key>.zen.dq.spamhaus.net`. Seeding never changes existing entries, so on a database that
+   `zen.dq.spamhaus.net`. The key is added to each query on the wire; zone names, events,
+   logs and metric labels never contain it. Seeding never changes existing entries, so on a database that
    already has `zen.spamhaus.org`, both are enabled now. Disable the public one (`admin`):
 
    ```sh

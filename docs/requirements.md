@@ -9,8 +9,9 @@ questions: what must be true now, and why it is that and not something else.
 
 ## How to read a requirement
 
-- Requirements are cited as `§N`. A number, once used, belongs to that requirement. New
-  requirements are appended; nothing is renumbered.
+- Requirements are cited as `§N`. A number, once used, belongs to that requirement. A new
+  requirement takes the next free number and goes in its area, so numbers are not in order
+  across the file; nothing is renumbered.
 - Every requirement carries a state:
 
   | State | Meaning |
@@ -112,7 +113,7 @@ in-memory store, SQLite and Postgres.
    Held by [`domain/catalog.rs`](../crates/core/src/domain/catalog.rs) and
    [`wiring/bootstrap.rs`](../crates/blacklister/src/wiring/bootstrap.rs). Tests:
    `domain::catalog::tests::catalog_is_valid_and_has_unique_zones`,
-   `domain::catalog::tests::keys_select_dqs_and_abusix_zones`, storage contract test
+   `domain::catalog::tests::a_dqs_key_selects_the_dqs_zone_without_the_key`, storage contract test
    `rbls_seed_is_idempotent`, `api::resources::rbls::tests::builtin_rbls_cannot_be_deleted`.
 
 ## RBL health
@@ -658,6 +659,17 @@ in-memory store, SQLite and Postgres.
     `crypto::keyring::tests::debug_never_prints_key_material`,
     `crypto::keyring::tests::key_material_is_checked`,
     `crypto::keyring::tests::keyring_requires_its_active_key`.
+
+76. **The Spamhaus DQS key never appears in a zone name: the DQS zone is stored as
+    `zen.dq.spamhaus.net`, the DNS adapter inserts the key into each query on the wire and
+    redacts it from resolver errors, a zone with the key written into it is rejected, and a
+    DQS lookup without a configured key fails instead of being sent.** *Built*.
+
+    Held by [`domain/zone.rs`](../crates/core/src/domain/zone.rs) and
+    [`dns/resolver.rs`](../crates/blacklister/src/dns/resolver.rs). Tests:
+    `domain::zone::tests::dqs_zones_are_written_without_the_key`,
+    `dns::tests::the_dqs_key_is_added_on_the_wire_only`,
+    `dns::resolver::tests::the_dqs_key_is_redacted_from_errors`.
 
 ## Storage and migrations
 

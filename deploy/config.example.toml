@@ -49,8 +49,9 @@ attempts = 2
 # Upper bounds for the in-process cache so rechecks are real queries.
 cache_max_ttl_secs = 60
 cache_max_negative_ttl_secs = 30
-# Optional Spamhaus DQS key. When set, the catalog uses <key>.zen.dq.spamhaus.net, which
-# works from cloud egress ranges where the public mirrors answer error codes.
+# Optional Spamhaus DQS key. When set, the catalog uses zen.dq.spamhaus.net, which works
+# from cloud egress ranges where the public mirrors answer error codes. The key is added to
+# each query on the wire only; zone names, events, logs and metrics never contain it.
 # spamhaus_dqs_key = ""
 # spamhaus_dqs_key_file = "/run/secrets/spamhaus_dqs_key"
 

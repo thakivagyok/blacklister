@@ -5,7 +5,8 @@
 #
 # 1. Every relative link and #fragment in the tracked Markdown files resolves (lychee,
 #    offline: external URLs are not fetched).
-# 2. docs/requirements.md numbers its requirements 1..N, each once.
+# 2. docs/requirements.md numbers its requirements 1..N, each once (in any order: a new
+#    requirement takes the next number and sits in its area).
 # 3. Every `§N` cited anywhere in the repository names an existing requirement.
 # 4. Every alert in deploy/prometheus/alerts.yml has a runbook_url whose fragment is a
 #    heading of docs/operations/runbooks.md.
@@ -30,7 +31,7 @@ git ls-files -z --cached --others --exclude-standard '*.md' |
     xargs -0 lychee --offline --include-fragments --no-progress || failed=1
 
 # 2. Requirement numbering: list items that start with "N. **".
-numbers=$(grep -E '^[0-9]+\. \*\*' "$requirements" | sed -E 's/^([0-9]+)\..*/\1/')
+numbers=$(grep -E '^[0-9]+\. \*\*' "$requirements" | sed -E 's/^([0-9]+)\..*/\1/' | sort -n)
 expected=1
 for n in $numbers; do
     if [ "$n" -ne "$expected" ]; then

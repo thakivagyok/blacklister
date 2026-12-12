@@ -19,6 +19,7 @@ use super::{
     DnsConfig, DnsConfigError, HickoryResolver, public_resolver,
     testing::{DnsScript, FakeDns, LoggedQuery, TEST_POINT_TXT, Transport},
 };
+use crate::config::SecretString;
 
 fn zone() -> RblZone {
     "bl.test".parse().unwrap()
@@ -485,4 +486,45 @@ async fn live_zone_lists_its_test_point() {
         .lookup_a(&query_name(IpAddr::V4(NEGATIVE_TEST_V4), &zone))
         .await;
     assert_eq!(negative, DnsOutcome::NxDomain, "127.0.0.1 in {zone}");
+}
+
+#[tokio::test]
+async fn the_dqs_key_is_added_on_the_wire_only() {
+    let zen: RblZone = "zen.dq.spamhaus.net".parse().unwrap();
+    let listed = query_name(ip("192.0.2.99"), &zen);
+    let dns = DnsScript::new()
+        .a("99.2.0.192.abc123.zen.dq.spamhaus.net.", [code(2)])
+        .txt("99.2.0.192.abc123.zen.dq.spamhaus.net.", ["listed"])
+        .start()
+        .await
+        .unwrap();
+    let keyed = HickoryResolver::new(&DnsConfig {
+        spamhaus_dqs_key: Some(SecretString::new("abc123".to_owned())),
+        ..dns.resolver_config()
+    })
+    .unwrap();
+
+    assert_eq!(listed.as_str(), "99.2.0.192.zen.dq.spamhaus.net.");
+    assert_eq!(
+        keyed.lookup_a(&listed).await,
+        DnsOutcome::answers([code(2)])
+    );
+    assert_eq!(keyed.lookup_txt(&listed).await.unwrap(), ["listed"]);
+    assert_eq!(dns.query_count("99.2.0.192.abc123.zen.dq.spamhaus.net."), 2);
+
+    // Other zones are queried unchanged.
+    assert_eq!(
+        keyed.lookup_a(&name("192.0.2.1")).await,
+        DnsOutcome::NxDomain
+    );
+
+    // Without a key nothing is sent: an unkeyed DQS query would read as "not listed".
+    dns.clear_queries();
+    let unkeyed = dns.resolver().unwrap();
+    let DnsOutcome::Transport { message } = unkeyed.lookup_a(&listed).await else {
+        panic!("a DQS lookup without a key must fail");
+    };
+    assert!(message.contains("dns.spamhaus_dqs_key"), "{message}");
+    assert!(unkeyed.lookup_txt(&listed).await.is_err());
+    assert_eq!(dns.queries(), Vec::<LoggedQuery>::new());
 }

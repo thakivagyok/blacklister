@@ -80,8 +80,8 @@ interface, so nothing outside the container can scrape it, and
 - Histograms are exported as Prometheus summaries: one series per quantile (`0`, `0.5`, `0.9`,
   `0.95`, `0.99`, `0.999`, `1`) plus `_sum` and `_count`. There are no `_bucket` series.
 - The exporter writes `# TYPE` lines but no `# HELP` lines.
-- No metric carries an IP address label. The `rbl` label holds the DNS zone of an RBL. With a
-  Spamhaus DQS key, that zone contains the key (`<key>.zen.dq.spamhaus.net`).
+- No metric carries an IP address label. The `rbl` label holds the DNS zone of an RBL. A
+  Spamhaus DQS zone is labelled without the key (`zen.dq.spamhaus.net`).
 
 ## Metric reference
 

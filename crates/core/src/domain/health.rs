@@ -258,7 +258,7 @@ pub fn wildcard_probe_address(family: IpFamily, random: u32) -> IpAddr {
 /// use blacklister_core::domain::{ProbeKind, probe_plan, spamhaus_zen};
 ///
 /// // ZEN lists documentation space (PBL), so the catalog skips its wildcard probe.
-/// let zen = spamhaus_zen(None).unwrap();
+/// let zen = spamhaus_zen(false).unwrap();
 /// let kinds = |ipv6| probe_plan(&zen, 7, ipv6).iter().map(|p| p.kind).collect::<Vec<_>>();
 /// assert_eq!(kinds(true), [
 ///     ProbeKind::PositiveV4, ProbeKind::NegativeV4,
@@ -359,7 +359,7 @@ pub fn evaluate_probe(
 /// };
 ///
 /// // A resolver that answers NXDOMAIN for everything (8.8.8.8 with Spamhaus).
-/// let zen = spamhaus_zen(None).unwrap();
+/// let zen = spamhaus_zen(false).unwrap();
 /// let plan = probe_plan(&zen, 1, false);
 /// let results: Vec<_> = plan
 ///     .iter()
@@ -511,7 +511,7 @@ impl FamilyHealth {
 ///     family_health, probe_plan, spamhaus_zen,
 /// };
 ///
-/// let zen = spamhaus_zen(None).unwrap();
+/// let zen = spamhaus_zen(false).unwrap();
 /// let plan = probe_plan(&zen, 1, true);
 /// // Healthy IPv4 test points, but the zone does not list the IPv6 test point.
 /// let results: Vec<_> = plan
@@ -683,7 +683,7 @@ mod tests {
 
     #[test]
     fn healthy_zone_is_up() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let report = judge(&zen, &healthy(&zen, lo(2)));
         assert_eq!(
             report,
@@ -697,7 +697,7 @@ mod tests {
 
     #[test]
     fn missing_results_fail_inconclusively() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let report = judge(&zen, &[]);
         assert_eq!(report.status, RblHealthStatus::Down);
         assert_eq!(report.failures.len(), probe_plan(&zen, 42, true).len());
@@ -721,7 +721,7 @@ mod tests {
     #[test]
     fn filtered_resolver_is_down() {
         // 8.8.8.8 answers NXDOMAIN for every Spamhaus name, including the test point.
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let results = with_outcome(
             healthy(&zen, lo(2)),
             ProbeKind::PositiveV4,
@@ -737,7 +737,7 @@ mod tests {
     #[test]
     fn refusal_codes_mark_the_zone_down() {
         // Spamhaus answers .254 to public resolvers and .255 when rate limiting.
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         for last in [254, 255] {
             let refused = DnsOutcome::answers([Ipv4Addr::new(127, 255, 255, last)]);
             let results = with_outcome(healthy(&zen, lo(2)), ProbeKind::PositiveV4, refused);
@@ -785,7 +785,7 @@ mod tests {
     #[test]
     fn zen_policy_listings_of_documentation_space_keep_it_up() {
         // Live ZEN answers 127.0.0.11 (PBL) for 203.0.113.154: no wildcard probe is sent.
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         assert!(zen.health_overrides.skip_wildcard);
         let plan = probe_plan(&zen, 0x9902, true);
         assert!(plan.iter().all(|probe| probe.kind != ProbeKind::Wildcard));
@@ -826,7 +826,7 @@ mod tests {
 
     #[test]
     fn nodata_is_accepted_for_negative_probes() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let results = with_outcome(
             healthy(&zen, lo(2)),
             ProbeKind::NegativeV4,
@@ -837,7 +837,7 @@ mod tests {
 
     #[test]
     fn ipv6_test_points_are_checked() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let results = with_outcome(
             healthy(&zen, lo(2)),
             ProbeKind::PositiveV6,
@@ -902,7 +902,7 @@ mod tests {
 
     #[test]
     fn evaluate_probe_directly() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         assert_eq!(
             evaluate_probe(&zen, ProbeKind::PositiveV4, &DnsOutcome::answers([lo(2)])),
             Ok(())
@@ -953,7 +953,7 @@ mod tests {
     #[test]
     fn next_health_needs_two_inconclusive_rounds_but_one_definitive() {
         use RblHealthStatus::{Down, Unknown, Up};
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let clean = judge(&zen, &healthy(&zen, lo(2)));
         let timeout = judge(
             &zen,

@@ -628,7 +628,7 @@ mod tests {
     async fn healthy_zone_passes_the_health_check_for_every_catalog_entry() {
         let mut catalog = builtin_catalog(&CatalogOptions::default()).unwrap();
         catalog.push(crate::domain::CatalogEntry {
-            definition: spamhaus_zen(Some("key")).unwrap(),
+            definition: spamhaus_zen(true).unwrap(),
             enabled: true,
         });
         for entry in catalog {

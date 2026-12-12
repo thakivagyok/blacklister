@@ -8,6 +8,13 @@ use serde::{Deserialize, Serialize};
 /// (32 nibbles and 32 dots) needs 64 of them.
 const MAX_ZONE_LEN: usize = 253 - 64;
 
+/// Parent of the Spamhaus Data Query Service zones, such as `zen.dq.spamhaus.net`.
+///
+/// A DQS query name carries the account key as an extra label
+/// (`<reversed ip>.<key>.zen.dq.spamhaus.net`). The key is a secret, so zones are stored
+/// without it and the DNS adapter inserts it when it sends the query.
+pub const SPAMHAUS_DQS_PARENT: &str = "dq.spamhaus.net";
+
 /// Reasons a string is rejected as an RBL zone.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum ZoneError {
@@ -29,6 +36,13 @@ pub enum ZoneError {
         /// The offending label.
         label: String,
     },
+    /// A zone under [`SPAMHAUS_DQS_PARENT`] has more than one label in front of it, which
+    /// usually means the DQS key was written into the zone.
+    #[error(
+        "zone `{0}` has more than one label before `dq.spamhaus.net`; write the zone without \
+         the key, such as `zen.dq.spamhaus.net`, and set `dns.spamhaus_dqs_key`"
+    )]
+    DqsKeyInZone(String),
 }
 
 /// The DNS zone of an RBL, such as `zen.spamhaus.org`.
@@ -42,6 +56,9 @@ pub enum ZoneError {
 /// let zone: RblZone = "Zen.Spamhaus.Org.".parse().unwrap();
 /// assert_eq!(zone.as_str(), "zen.spamhaus.org");
 /// assert!("not a zone".parse::<RblZone>().is_err());
+/// // A Spamhaus DQS zone is written without the key.
+/// assert!("zen.dq.spamhaus.net".parse::<RblZone>().is_ok());
+/// assert!("mykey.zen.dq.spamhaus.net".parse::<RblZone>().is_err());
 /// ```
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
@@ -66,7 +83,27 @@ impl RblZone {
                 zone,
             });
         }
+        if let Some(list) = zone.strip_suffix(SPAMHAUS_DQS_PARENT)
+            && let Some(list) = list.strip_suffix('.')
+            && list.contains('.')
+        {
+            return Err(ZoneError::DqsKeyInZone(zone));
+        }
         Ok(Self(zone))
+    }
+
+    /// Whether this is a Spamhaus DQS zone, whose queries need the DQS key.
+    ///
+    /// ```
+    /// use blacklister_core::domain::RblZone;
+    ///
+    /// assert!(RblZone::new("zen.dq.spamhaus.net").unwrap().is_spamhaus_dqs());
+    /// assert!(!RblZone::new("zen.spamhaus.org").unwrap().is_spamhaus_dqs());
+    /// ```
+    pub fn is_spamhaus_dqs(&self) -> bool {
+        self.0
+            .strip_suffix(SPAMHAUS_DQS_PARENT)
+            .is_some_and(|list| list.ends_with('.'))
     }
 
     /// The normalized zone, lowercase and without a trailing dot.
@@ -126,10 +163,21 @@ mod tests {
             "bl.spamcop.net"
         );
         assert_eq!(
-            RblZone::new("key_1.zen.dq.spamhaus.net")
-                .unwrap()
-                .to_string(),
-            "key_1.zen.dq.spamhaus.net"
+            RblZone::new("Under_Score.example.org").unwrap().to_string(),
+            "under_score.example.org"
+        );
+    }
+
+    #[test]
+    fn dqs_zones_are_written_without_the_key() {
+        let zen = RblZone::new("ZEN.dq.spamhaus.net.").unwrap();
+        assert_eq!(zen.as_str(), "zen.dq.spamhaus.net");
+        assert!(zen.is_spamhaus_dqs());
+        assert!(!RblZone::new("dq.spamhaus.net").unwrap().is_spamhaus_dqs());
+        assert!(!RblZone::new("xdq.spamhaus.net").unwrap().is_spamhaus_dqs());
+        assert_matches!(
+            RblZone::new("abc123.zen.dq.spamhaus.net"),
+            Err(ZoneError::DqsKeyInZone(_))
         );
     }
 

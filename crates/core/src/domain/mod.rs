@@ -67,5 +67,5 @@ pub use self::{
         DEFAULT_RECHECK_DELAY, DampingConfig, ImmediateRecheck, ListingDetail, ListingStatus,
         PairState, PendingChange, Step, Transition, listing_changed, overall_status, step,
     },
-    zone::{RblZone, ZoneError},
+    zone::{RblZone, SPAMHAUS_DQS_PARENT, ZoneError},
 };

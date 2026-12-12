@@ -732,7 +732,7 @@ async fn first_seen_listing_alerts_in_a_normal_scan() {
 #[tokio::test(start_paused = true)]
 async fn worsening_listing_is_reported_as_changed_to_severity_filtered_channels() {
     let (deps, epoch) = Harness::deps().await;
-    let zen = add_rbl(&deps, spamhaus_zen(None).unwrap()).await;
+    let zen = add_rbl(&deps, spamhaus_zen(false).unwrap()).await;
     let zone = zen.definition.zone.clone();
     let target = ip("198.41.0.4");
     add_target(&deps, "198.41.0.4", &["mail"]).await;
@@ -826,7 +826,7 @@ async fn worsening_listing_is_reported_as_changed_to_severity_filtered_channels(
 #[tokio::test(start_paused = true)]
 async fn listing_changes_are_part_of_the_digest() {
     let (deps, epoch) = Harness::deps().await;
-    let zen = add_rbl(&deps, spamhaus_zen(None).unwrap()).await;
+    let zen = add_rbl(&deps, spamhaus_zen(false).unwrap()).await;
     let target = ip("198.41.0.4");
     add_target(&deps, "198.41.0.4", &[]).await;
     set_listed(&deps, epoch, target, &zen).await;
@@ -1043,7 +1043,7 @@ async fn genuine_mass_clear_is_committed_after_a_healthy_reprobe() {
 #[tokio::test(start_paused = true)]
 async fn spamhaus_refusal_is_an_error_and_marks_zen_down() {
     let (deps, epoch) = Harness::deps().await;
-    let zen = add_rbl(&deps, spamhaus_zen(None).unwrap()).await;
+    let zen = add_rbl(&deps, spamhaus_zen(false).unwrap()).await;
     let target = ip("198.41.0.4");
     add_target(&deps, "198.41.0.4", &[]).await;
     // A public resolver gets 127.255.255.254 for every Spamhaus query, test points included.

@@ -30,8 +30,8 @@ Choose by what the thing is, not by how big it is:
   entry to match reality; add a new one that supersedes it, or a dated note under it.
 - Something that must be true of the system: a numbered entry in
   [docs/requirements.md](docs/requirements.md), with its build state, the code that holds it,
-  the test that fails if it stops holding, and the decision that settled it. Append; never
-  renumber. A shortfall goes in that file's known-limitations list. Cite requirements as `§N`.
+  the test that fails if it stops holding, and the decision that settled it. A new one takes
+  the next free number and goes in its area; never renumber. A shortfall goes in that file's known-limitations list. Cite requirements as `§N`.
 - A question nobody in the repository can answer: [docs/clarifications.md](docs/clarifications.md),
   with the answer left blank. Do not answer it on the owner's behalf. If the blocker is effort
   rather than an answer, it is work, not a question.

@@ -14,11 +14,11 @@ use super::{
 /// Deployment-specific inputs for the catalog.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CatalogOptions {
-    /// Spamhaus Data Query Service key. When set, `<key>.zen.dq.spamhaus.net` replaces the
-    /// public `zen.spamhaus.org` mirror (required from cloud and hosting networks).
-    pub spamhaus_dqs_key: Option<String>,
-    /// Abusix Mail Intelligence key. When set, `<key>.combined.mail.abusix.zone` is added.
-    pub abusix_key: Option<String>,
+    /// Whether a Spamhaus Data Query Service key is configured. If so, `zen.dq.spamhaus.net`
+    /// replaces the public `zen.spamhaus.org` mirror (required from cloud and hosting
+    /// networks). The key itself never enters the catalog: the DNS adapter adds it to each
+    /// query.
+    pub spamhaus_dqs: bool,
 }
 
 /// One built-in zone and whether it is enabled when first seeded.
@@ -53,7 +53,7 @@ fn simple(
     })
 }
 
-/// The Spamhaus ZEN zone: the public mirror, or the DQS zone when a key is given.
+/// The Spamhaus ZEN zone: the public mirror, or the DQS zone when `dqs` is set.
 ///
 /// Listed codes: SBL `.2`, CSS `.3`, XBL `.4`–`.7` and DROP `.9` are critical, BCL `.30` is
 /// high and PBL `.10`/`.11` informational. Answers in `127.255.255.0/24` are refusals:
@@ -63,19 +63,16 @@ fn simple(
 /// ```
 /// use blacklister_core::domain::spamhaus_zen;
 ///
-/// assert_eq!(spamhaus_zen(None).unwrap().zone.as_str(), "zen.spamhaus.org");
-/// let dqs = spamhaus_zen(Some("abc123")).unwrap();
-/// assert_eq!(dqs.zone.as_str(), "abc123.zen.dq.spamhaus.net");
+/// assert_eq!(spamhaus_zen(false).unwrap().zone.as_str(), "zen.spamhaus.org");
+/// assert_eq!(spamhaus_zen(true).unwrap().zone.as_str(), "zen.dq.spamhaus.net");
 /// ```
-pub fn spamhaus_zen(dqs_key: Option<&str>) -> Result<RblDefinition, ZoneError> {
+pub fn spamhaus_zen(dqs: bool) -> Result<RblDefinition, ZoneError> {
     use Severity::{Critical, High, Info};
 
-    let (zone, name) = match dqs_key {
-        Some(key) => (
-            RblZone::new(&format!("{}.zen.dq.spamhaus.net", key.trim()))?,
-            "Spamhaus ZEN (DQS)",
-        ),
-        None => (RblZone::new("zen.spamhaus.org")?, "Spamhaus ZEN"),
+    let (zone, name) = if dqs {
+        (RblZone::new("zen.dq.spamhaus.net")?, "Spamhaus ZEN (DQS)")
+    } else {
+        (RblZone::new("zen.spamhaus.org")?, "Spamhaus ZEN")
     };
     let mut definition = RblDefinition::simple(zone, name, Critical);
     definition.families = Families::BOTH;
@@ -221,7 +218,7 @@ fn mailspike() -> Result<CatalogEntry, ZoneError> {
 
 /// Builds the built-in catalog.
 ///
-/// Fails only if a configured key does not form a valid zone label.
+/// Fails only if a built-in zone name is invalid, which the tests rule out.
 ///
 /// ```
 /// use blacklister_core::domain::{CatalogOptions, builtin_catalog};
@@ -234,9 +231,9 @@ pub fn builtin_catalog(options: &CatalogOptions) -> Result<Vec<CatalogEntry>, Zo
     use Severity::{High, Info, Low, Medium};
 
     let (v4, both) = (Families::V4, Families::BOTH);
-    let mut catalog = vec![
+    let catalog = vec![
         CatalogEntry {
-            definition: spamhaus_zen(options.spamhaus_dqs_key.as_deref())?,
+            definition: spamhaus_zen(options.spamhaus_dqs)?,
             enabled: true,
         },
         simple(
@@ -299,16 +296,6 @@ pub fn builtin_catalog(options: &CatalogOptions) -> Result<Vec<CatalogEntry>, Zo
         simple("bl.nordspam.com", "NordSpam", Low, v4, false)?,
         simple("dnsbl.justspam.org", "JustSpam", Low, v4, false)?,
     ];
-    if let Some(key) = options.abusix_key.as_deref() {
-        let zone = format!("{}.combined.mail.abusix.zone", key.trim());
-        catalog.push(simple(
-            &zone,
-            "Abusix Mail Intelligence (combined)",
-            High,
-            both,
-            true,
-        )?);
-    }
     Ok(catalog)
 }
 
@@ -381,7 +368,7 @@ mod tests {
 
     #[test]
     fn spamhaus_codes_and_severities() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = spamhaus_zen(false).unwrap();
         let expect = [
             (2, Severity::Critical),
             (3, Severity::Critical),
@@ -415,29 +402,20 @@ mod tests {
     }
 
     #[test]
-    fn keys_select_dqs_and_abusix_zones() {
-        let options = CatalogOptions {
-            spamhaus_dqs_key: Some(" MyKey123 ".into()),
-            abusix_key: Some("abusixkey".into()),
-        };
-        let catalog = builtin_catalog(&options).unwrap();
+    fn a_dqs_key_selects_the_dqs_zone_without_the_key() {
+        let catalog = builtin_catalog(&CatalogOptions { spamhaus_dqs: true }).unwrap();
         assert!(
             catalog
                 .iter()
                 .all(|e| e.definition.zone.as_str() != "zen.spamhaus.org")
         );
-        let dqs = entry(&catalog, "mykey123.zen.dq.spamhaus.net");
+        let dqs = entry(&catalog, "zen.dq.spamhaus.net");
+        assert!(dqs.enabled);
+        assert!(dqs.definition.zone.is_spamhaus_dqs());
         assert_eq!(
             dqs.definition.listed_codes,
-            spamhaus_zen(None).unwrap().listed_codes
+            spamhaus_zen(false).unwrap().listed_codes
         );
-        assert!(entry(&catalog, "abusixkey.combined.mail.abusix.zone").enabled);
-
-        let bad = CatalogOptions {
-            spamhaus_dqs_key: Some("not a key".into()),
-            abusix_key: None,
-        };
-        assert!(builtin_catalog(&bad).is_err());
     }
 
     #[test]

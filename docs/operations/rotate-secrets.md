@@ -227,31 +227,21 @@ container; it needs access to the database and the active pepper, not to the API
 
 ## Rotate the Spamhaus DQS key
 
-The DQS key is part of the zone name (`<key>.zen.dq.spamhaus.net`), so a new key is a new zone.
+The key is not part of the zone: the catalog entry is `zen.dq.spamhaus.net`, and blacklister
+adds the key to each query when it sends it. A new key keeps the same zone, its listing state
+and its history.
 
 1. Write the new key to `deploy/secrets/spamhaus_dqs_key` (or wherever
    `dns.spamhaus_dqs_key_file` points).
-2. Validate and recreate. At start, blacklister adds a catalog entry for the new zone. The entry
-   of the old key stays, enabled.
-3. Disable the old entry (`admin`). Built-in entries cannot be deleted.
+2. Validate and recreate the container. blacklister reads the key at start only.
 
    ```sh
-   curl -s -H "Authorization: Bearer $BLK" "http://127.0.0.1:3000/api/v1/rbls?source=builtin"
-   curl -s -X PATCH -H "Authorization: Bearer $BLK" -H 'Content-Type: application/json' \
-     -d '{"enabled":false}' http://127.0.0.1:3000/api/v1/rbls/<id-of-the-old-zone>
+   docker compose -f deploy/compose.yaml run --rm --no-deps blacklister config check
+   docker compose -f deploy/compose.yaml up -d --force-recreate blacklister
    ```
 
-4. The new zone starts without listing state, so its first scan reports every address that is
-   listed there as `listing.listed`, also those already reported under the old key. To record
-   the current state without notifying, run a baseline scan of the new zone first (`admin`):
-
-   ```sh
-   curl -s -H "Authorization: Bearer $BLK" -H 'Content-Type: application/json' \
-     -d '{"baseline":true,"rbl_ids":["<id-of-the-new-zone>"]}' \
-     http://127.0.0.1:3000/api/v1/scans
-   ```
-
-   A baseline also absorbs listings that are new, so use it only right after the switch.
+3. Revoke the old key at Spamhaus once `GET /api/v1/rbls/{id}/health` of `zen.dq.spamhaus.net`
+   is `up` after the next probe round.
 
 ## Rotate the SMTP password
 
