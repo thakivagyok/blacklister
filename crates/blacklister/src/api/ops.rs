@@ -85,12 +85,16 @@ pub(crate) struct Readiness {
     /// Expiry of the leader lease, if one exists.
     #[schema(value_type = Option<String>, format = DateTime)]
     pub(crate) lease_expires_at: Option<Timestamp>,
+    /// This process is shutting down: it finishes in-flight requests but should receive no
+    /// new ones.
+    pub(crate) shutting_down: bool,
 }
 
 /// Readiness probe.
 ///
 /// Ready when the database answers and the shared leader lease is fresh, that is some
-/// replica (not necessarily this one) is running the scheduler.
+/// replica (not necessarily this one) is running the scheduler. Answers `503` as soon as
+/// graceful shutdown begins, while in-flight requests are still being served.
 #[utoipa::path(
     get,
     path = "/readyz",
@@ -127,7 +131,9 @@ pub(crate) async fn readyz<D: Deps>(State(state): State<AppState<D>>) -> Respons
             (LeaseFreshness::Unknown, None)
         }
     };
-    let ready = database == CheckStatus::Ok && leader_lease == LeaseFreshness::Fresh;
+    let shutting_down = state.draining().is_cancelled();
+    let ready =
+        !shutting_down && database == CheckStatus::Ok && leader_lease == LeaseFreshness::Fresh;
     let status = if ready {
         StatusCode::OK
     } else {
@@ -140,6 +146,7 @@ pub(crate) async fn readyz<D: Deps>(State(state): State<AppState<D>>) -> Respons
             database,
             leader_lease,
             lease_expires_at,
+            shutting_down,
         }),
     )
         .into_response();

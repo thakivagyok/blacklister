@@ -42,6 +42,8 @@ migrate_on_start = true
 # allow_public_resolvers is set, because DNSBL operators refuse or blind them.
 resolvers = ["172.28.53.53"]
 allow_public_resolvers = false
+# Timeout of one query attempt, and attempts per lookup (timeouts, SERVFAIL and transport
+# errors are retried). A lookup is abandoned after timeout_ms × attempts.
 timeout_ms = 3000
 attempts = 2
 # Upper bounds for the in-process cache so rechecks are real queries.

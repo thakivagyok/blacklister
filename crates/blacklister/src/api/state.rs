@@ -194,6 +194,7 @@ struct Inner<D: Deps> {
     limiters: RateLimiters,
     key_usage: KeyUsage,
     started: Instant,
+    draining: CancellationToken,
 }
 
 /// Everything handlers and middleware share. Cheap to clone.
@@ -264,6 +265,7 @@ impl<D: Deps> AppState<D> {
                 sealer,
                 key_usage: KeyUsage::default(),
                 started: Instant::now(),
+                draining: CancellationToken::new(),
             }),
         }
     }
@@ -319,6 +321,18 @@ impl<D: Deps> AppState<D> {
     /// Time since the state was created (the legacy status endpoint reports it as uptime).
     pub(crate) fn uptime(&self) -> Duration {
         self.inner.started.elapsed()
+    }
+
+    /// Marks the process as shutting down, before the listener stops accepting connections:
+    /// `/readyz` answers `503` from now on and open scan event streams end, so that load
+    /// balancers stop routing here and the HTTP drain is not held up by SSE clients.
+    pub(crate) fn begin_draining(&self) {
+        self.inner.draining.cancel();
+    }
+
+    /// Fires once [`begin_draining`](Self::begin_draining) was called.
+    pub(crate) fn draining(&self) -> &CancellationToken {
+        &self.inner.draining
     }
 
     /// One maintenance pass: prunes idle rate limit buckets and flushes key usage.
