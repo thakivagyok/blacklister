@@ -7,10 +7,12 @@
 //! - [`store`]: `AnyStore`, the enum over the storage backends;
 //! - [`deps`]: `ProdDeps` and how resolver and notifier are built from the configuration;
 //! - [`bootstrap`]: migrations and the built-in catalog;
-//! - [`serve`]: the server lifecycle and the seam where the HTTP API plugs in;
+//! - [`serve`]: the server lifecycle;
+//! - [`api`]: the HTTP API settings, secrets and secret sealer taken from the configuration;
 //! - [`telemetry`]: logging, metrics and the TLS provider;
 //! - [`check`]: the one-shot `check` command.
 
+pub(crate) mod api;
 pub(crate) mod bootstrap;
 pub(crate) mod check;
 pub(crate) mod commands;

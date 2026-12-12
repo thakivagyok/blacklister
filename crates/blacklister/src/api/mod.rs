@@ -11,14 +11,6 @@
 //! [`state::run_maintenance`] and [`ops::metrics_router`] for the separate metrics
 //! listener.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the API is started by `blacklister serve`, which the wiring milestone adds"
-    )
-)]
-
 mod auth;
 mod client_ip;
 mod error;

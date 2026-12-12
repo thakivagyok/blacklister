@@ -7,23 +7,20 @@ use std::{future::Future, time::Duration};
 #[cfg(feature = "sqlite")]
 use tokio::time::Instant;
 
-#[cfg(feature = "sqlite")]
-use crate::config::{Config, Sources};
-use crate::config::{DatabaseConfig, DatabaseUrl, SecretString};
+use crate::config::{Config, DatabaseConfig, DatabaseUrl, SecretString, Sources};
 
 #[cfg(all(feature = "sqlite", feature = "test-dns"))]
 mod end_to_end;
 #[cfg(feature = "sqlite")]
 mod shutdown;
 
-#[cfg(feature = "sqlite")]
 /// Loads a configuration from `toml` in an isolated environment (no `BLACKLISTER_*`
 /// variables of the test process leak in).
 #[expect(
     clippy::result_large_err,
     reason = "`figment::Jail` closures must return `figment::Result`"
 )]
-fn load_config(toml: &str) -> Config {
+pub(super) fn load_config(toml: &str) -> Config {
     let mut config = None;
     figment::Jail::expect_with(|jail| {
         jail.clear_env();
@@ -38,9 +35,8 @@ fn load_config(toml: &str) -> Config {
     config.unwrap()
 }
 
-#[cfg(feature = "sqlite")]
 /// The `[security]` section with one pepper and one encryption key.
-fn keyrings_toml() -> String {
+pub(super) fn keyrings_toml() -> String {
     use base64::{Engine as _, engine::general_purpose::STANDARD};
     format!(
         "[security]\nactive_pepper = \"p1\"\nactive_encryption_key = \"k1\"\n\

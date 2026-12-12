@@ -134,7 +134,8 @@ pub(crate) enum ProblemType {
 }
 
 impl ProblemType {
-    /// Every problem type, for documentation and tests.
+    /// Every problem type.
+    #[cfg(test)]
     pub(crate) const ALL: [Self; 19] = [
         Self::BadRequest,
         Self::ValidationFailed,

@@ -60,14 +60,23 @@ async fn serve_answers_ops_endpoints_and_shuts_down_within_its_budget() {
     ));
 
     let client = reqwest::Client::new();
+    // Ready means the database answers and the leader lease is fresh.
     let readyz = format!("http://{api_addr}/readyz");
     wait_until("readiness", Duration::from_secs(20), || async {
         get(&client, &readyz).await == Some(200)
     })
     .await;
     assert_eq!(
-        get(&client, &format!("http://{api_addr}/healthz")).await,
+        get(&client, &format!("http://{api_addr}/livez")).await,
         Some(200)
+    );
+    assert_eq!(
+        get(&client, &format!("http://{api_addr}/api/v1/openapi.json")).await,
+        Some(200)
+    );
+    assert_eq!(
+        get(&client, &format!("http://{api_addr}/api/v1/targets")).await,
+        Some(401)
     );
     assert_eq!(
         get(&client, &format!("http://{metrics_addr}/metrics")).await,

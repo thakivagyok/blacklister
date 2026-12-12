@@ -3,103 +3,39 @@
 //!
 //! Shutdown, once SIGTERM or SIGINT arrives (all of it within `server.shutdown_timeout`):
 //!
-//! 1. the `draining` token fires: `/readyz` answers 503, the API stops accepting connections
-//!    and drains in-flight requests for at most [`HTTP_DRAIN_BUDGET`];
+//! 1. the API stops accepting connections and drains in-flight requests for at most
+//!    [`HTTP_DRAIN_BUDGET`]; the API maintenance task then flushes key usage once more;
 //! 2. the engine is cancelled and awaited: scans stop, the state writer commits and
 //!    finalizes a running scan as `interrupted`, the dispatcher releases its outbox claims,
 //!    and the lease loop releases the leader lease last;
 //! 3. the metrics listener stops and the connection pools are closed.
 
-use std::{
-    convert::Infallible, future::IntoFuture as _, net::SocketAddr, sync::Arc, time::Duration,
-};
+use std::{convert::Infallible, sync::Arc, time::Duration};
 
 use anyhow::Context as _;
-use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
-use blacklister_core::{
-    engine::{Engine, EngineHandle},
-    ports::Deps as _,
-    storage::MaintenanceRepo as _,
-};
-use serde_json::json;
+use blacklister_core::engine::Engine;
+use metrics_exporter_prometheus::PrometheusHandle;
 use tokio::{net::TcpListener, time::Instant};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use super::{
-    bootstrap::prepare_store, commands::ServeOptions, deps::ProdDeps, store::open_store, telemetry,
+    api::{api_config, api_sealer, api_secrets},
+    bootstrap::prepare_store,
+    commands::ServeOptions,
+    deps::ProdDeps,
+    store::open_store,
+    telemetry,
 };
-use crate::config::Config;
+use crate::{
+    api::{self, state::AppState},
+    config::Config,
+};
 
 /// Longest time in-flight HTTP requests get to finish once shutdown begins.
 pub(crate) const HTTP_DRAIN_BUDGET: Duration = Duration::from_secs(5);
 
-/// How long `/readyz` waits for the database before it reports 503.
-const READINESS_PING_TIMEOUT: Duration = Duration::from_secs(2);
-
 /// How often the Prometheus recorder runs its upkeep (histogram maintenance).
 const METRICS_UPKEEP_INTERVAL: Duration = Duration::from_secs(5);
-
-/// What the HTTP API is built from: the dependency bundle, the engine handle and the
-/// lifecycle signals of the process.
-#[derive(Debug, Clone)]
-pub(crate) struct ServeState {
-    /// Store, resolver, notifier and clock.
-    pub(crate) deps: Arc<ProdDeps>,
-    /// Scans, on-demand checks and engine status.
-    pub(crate) engine: EngineHandle<ProdDeps>,
-    /// Fires when shutdown begins: readiness turns 503 and long-lived streams should end.
-    pub(crate) draining: CancellationToken,
-    /// Fires when the engine is told to stop.
-    pub(crate) engine_stopped: CancellationToken,
-}
-
-/// The HTTP application served on `server.listen`.
-///
-/// For now only the unauthenticated ops endpoints: `/healthz` and `/livez` (the process is
-/// alive) and `/readyz` (200 while the database answers and the engine runs, 503 otherwise).
-//
-// TODO(api-merge): replace with crate::api::router(state)
-pub(crate) fn api_router(state: ServeState) -> Router {
-    Router::new()
-        .route("/healthz", get(live))
-        .route("/livez", get(live))
-        .route("/readyz", get(ready))
-        .with_state(state)
-}
-
-/// Liveness: answering at all is the signal.
-async fn live() -> StatusCode {
-    StatusCode::OK
-}
-
-/// Readiness: not draining, engine running, database reachable.
-async fn ready(State(state): State<ServeState>) -> (StatusCode, Json<serde_json::Value>) {
-    let unavailable = |reason: &str| {
-        (
-            StatusCode::SERVICE_UNAVAILABLE,
-            Json(json!({ "status": "unavailable", "reason": reason })),
-        )
-    };
-    if state.draining.is_cancelled() {
-        return unavailable("shutting down");
-    }
-    if state.engine_stopped.is_cancelled() {
-        return unavailable("engine stopped");
-    }
-    match tokio::time::timeout(READINESS_PING_TIMEOUT, state.deps.store().ping()).await {
-        Ok(Ok(())) => {}
-        Ok(Err(error)) => {
-            tracing::warn!(%error, "readiness: database ping failed");
-            return unavailable("database unreachable");
-        }
-        Err(_) => return unavailable("database timeout"),
-    }
-    let status = state.engine.status();
-    (
-        StatusCode::OK,
-        Json(json!({ "status": "ready", "leader": status.is_leader })),
-    )
-}
 
 /// `blacklister serve`: logging, TLS provider, then [`run`] until SIGTERM or SIGINT.
 pub(crate) async fn serve(config: Config, options: ServeOptions) -> anyhow::Result<()> {
@@ -172,25 +108,31 @@ pub(crate) async fn run_with(
     let servers = TaskTracker::new();
     let metrics = telemetry::metrics_handle();
     servers.spawn(run_metrics_upkeep(metrics, shutdown.clone()));
-    servers.spawn(serve_metrics(listeners.metrics, metrics, shutdown.clone()));
+    servers.spawn(serve_metrics(
+        listeners.metrics,
+        metrics.clone(),
+        shutdown.clone(),
+    ));
 
-    let state = ServeState {
+    let state = AppState::new(
         deps,
         engine,
-        draining: shutdown.clone(),
-        engine_stopped: engine_stopped.clone(),
-    };
+        api_config(&config),
+        api_secrets(&config),
+        api_sealer(&config),
+    );
+    let maintenance = CancellationToken::new();
+    servers.spawn(api::state::run_maintenance(
+        state.clone(),
+        maintenance.clone(),
+    ));
     tracing::info!(
         listen = %config.server.listen,
         metrics = %config.observability.metrics_listen,
+        docs = api::DOCS_PATH,
         "blacklister is serving"
     );
-    let api = axum::serve(
-        listeners.api,
-        api_router(state).into_make_service_with_connect_info::<SocketAddr>(),
-    )
-    .with_graceful_shutdown(shutdown.clone().cancelled_owned())
-    .into_future();
+    let api = api::serve(listeners.api, api::router(state), shutdown.clone());
     let mut api = std::pin::pin!(api);
 
     // Run until a shutdown is requested or the API server fails on its own.
@@ -202,7 +144,6 @@ pub(crate) async fn run_with(
     let deadline = started + config.server.shutdown_timeout;
     tracing::info!(budget = ?config.server.shutdown_timeout, "shutting down");
     shutdown.cancel();
-    let mut overran = false;
 
     // 1. Drain HTTP.
     let api_result = if let Some(result) = api_failure {
@@ -219,37 +160,21 @@ pub(crate) async fn run_with(
         )
     };
 
+    maintenance.cancel();
+
     // 2. Stop the engine: scans, writer, dispatcher, then the lease.
     engine_stopped.cancel();
     engine_tasks.close();
-    if tokio::time::timeout_at(deadline, engine_tasks.wait())
-        .await
-        .is_err()
-    {
-        tracing::error!("the engine did not stop within the shutdown budget");
-        overran = true;
-    }
+    let mut in_time = finish_by(deadline, "the engine", engine_tasks.wait()).await;
 
-    // 3. Metrics listener and connection pools.
+    // 3. Maintenance, metrics listener and connection pools.
     servers.close();
-    if tokio::time::timeout_at(deadline, servers.wait())
-        .await
-        .is_err()
-    {
-        tracing::error!("the metrics listener did not stop within the shutdown budget");
-        overran = true;
-    }
-    if tokio::time::timeout_at(deadline, store.close())
-        .await
-        .is_err()
-    {
-        tracing::error!("database connections did not close within the shutdown budget");
-        overran = true;
-    }
+    in_time &= finish_by(deadline, "the metrics listener", servers.wait()).await;
+    in_time &= finish_by(deadline, "the database pool", store.close()).await;
 
     api_result?;
     anyhow::ensure!(
-        !overran,
+        in_time,
         "graceful shutdown exceeded server.shutdown_timeout ({:?})",
         config.server.shutdown_timeout
     );
@@ -257,13 +182,23 @@ pub(crate) async fn run_with(
     Ok(())
 }
 
+/// Awaits `task` until `deadline`. Returns `false`, after logging, if it does not finish in
+/// time.
+async fn finish_by(deadline: Instant, what: &str, task: impl Future<Output = ()>) -> bool {
+    let finished = tokio::time::timeout_at(deadline, task).await.is_ok();
+    if !finished {
+        tracing::error!("{what} did not stop within the shutdown budget");
+    }
+    finished
+}
+
 /// Serves `GET /metrics` until `shutdown` fires.
 async fn serve_metrics(
     listener: TcpListener,
-    handle: &'static metrics_exporter_prometheus::PrometheusHandle,
+    handle: PrometheusHandle,
     shutdown: CancellationToken,
 ) {
-    let result = axum::serve(listener, telemetry::metrics_router(handle))
+    let result = axum::serve(listener, api::ops::metrics_router(handle))
         .with_graceful_shutdown(shutdown.cancelled_owned())
         .await;
     if let Err(error) = result {
@@ -272,10 +207,7 @@ async fn serve_metrics(
 }
 
 /// Runs the recorder's periodic upkeep until `shutdown` fires.
-async fn run_metrics_upkeep(
-    handle: &'static metrics_exporter_prometheus::PrometheusHandle,
-    shutdown: CancellationToken,
-) {
+async fn run_metrics_upkeep(handle: &'static PrometheusHandle, shutdown: CancellationToken) {
     let mut interval = tokio::time::interval(METRICS_UPKEEP_INTERVAL);
     loop {
         tokio::select! {

@@ -6,7 +6,6 @@
 
 use std::sync::OnceLock;
 
-use axum::{Router, http::header, response::IntoResponse, routing::get};
 use metrics_exporter_prometheus::{PrometheusBuilder, PrometheusHandle};
 use tracing_subscriber::{EnvFilter, fmt};
 
@@ -54,23 +53,6 @@ pub(crate) fn metrics_handle() -> &'static PrometheusHandle {
         }
         handle
     })
-}
-
-/// The router of the metrics listener: `GET /metrics` in the Prometheus text format.
-pub(crate) fn metrics_router(handle: &'static PrometheusHandle) -> Router {
-    Router::new().route(
-        "/metrics",
-        get(move || async move {
-            (
-                [(
-                    header::CONTENT_TYPE,
-                    "text/plain; version=0.0.4; charset=utf-8",
-                )],
-                handle.render(),
-            )
-                .into_response()
-        }),
-    )
 }
 
 /// Installs ring as the process-wide rustls crypto provider (once; later calls are no-ops).
