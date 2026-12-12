@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "SELECT status, attempts FROM notifications WHERE id = ?1",
+  "query": "SELECT status, attempts, claim_seq FROM notifications WHERE id = ?1",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "attempts"
           }
         }
+      },
+      {
+        "name": "claim_seq",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "claim_seq"
+          }
+        }
       }
     ],
     "parameters": {
@@ -31,8 +42,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "0c8cfbe955f65cb0d6f74a5a3d9b559566e8e7a3619ac8861a97af4d967a3fff"
+  "hash": "6313762fecb2d6f857ec5ebebb10a07d966a2d31917e90abeca68c2f29346319"
 }

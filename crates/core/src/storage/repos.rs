@@ -36,11 +36,12 @@ use super::{
     page::{Page, PageRequest},
     types::{
         ApiKey, ApiKeyPatch, AttemptRecord, AuditEntry, AuditFilter, BatchOutcome, Channel,
-        ChannelPatch, EventFilter, FinalizeRun, ImportOutcome, Lease, ListingFilter, ListingState,
-        ListingStats, NewApiKey, NewAuditEntry, NewChannel, NewNotification, NewRbl, NewScanRun,
-        NewTarget, Notification, NotificationDetail, NotificationListFilter, OutboxCounts,
-        ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblUpdate, RetentionPolicy, RetentionReport,
-        ScanFilter, ScanRun, Target, TargetFilter, TargetPatch, WriteBatch,
+        ChannelPatch, ClaimedNotification, EventFilter, FinalizeRun, ImportOutcome, Lease,
+        ListingFilter, ListingState, ListingStats, MarkOutcome, NewApiKey, NewAuditEntry,
+        NewChannel, NewNotification, NewRbl, NewScanRun, NewTarget, Notification,
+        NotificationClaim, NotificationDetail, NotificationListFilter, OutboxCounts, ProbeRecord,
+        Rbl, RblFilter, RblHealthUpdate, RblUpdate, RetentionPolicy, RetentionReport, ScanFilter,
+        ScanRun, Target, TargetFilter, TargetPatch, WriteBatch,
     },
 };
 use crate::domain::{
@@ -306,6 +307,13 @@ pub trait EventRepo: Send + Sync + 'static {
 ///
 /// State machine of a row: `pending -> sending -> delivered`, `sending -> pending` (retry or
 /// release), `sending -> dead`, `dead -> pending` (revive). `suppressed` rows never move.
+///
+/// Every claim of a row carries a [`ClaimToken`](super::ClaimToken). The methods that finish
+/// a claim (`mark_*`, `release_notifications`) take the
+/// [`NotificationClaim`](super::NotificationClaim) the dispatcher was given and only act on a
+/// row that is still `sending` under that claim; anything else is a stale claim (the send
+/// outlived its claim and the row was reclaimed, or the row has finished since) and is left
+/// alone.
 pub trait OutboxRepo: Send + Sync + 'static {
     /// Enqueues one notification outside a scan batch. Returns `false` if a row with the same
     /// `(channel_id, dedupe_key)` already exists. [`StoreError::NotFound`] if the channel
@@ -318,54 +326,57 @@ pub trait OutboxRepo: Send + Sync + 'static {
 
     /// Claims up to `limit` rows for delivery: rows that are `pending` with
     /// `next_attempt_at <= now`, or `sending` with `locked_until <= now` (a crashed
-    /// dispatcher). Claimed rows become `sending` with `locked_until = now + lease` and
-    /// `attempts + 1`, and are returned in that state, oldest `next_attempt_at` first.
-    /// Concurrent claims never return the same row. Fenced.
+    /// dispatcher, or a send that outlived its claim). Claimed rows become `sending` with
+    /// `locked_until = now + lease`, `attempts + 1` and a new claim token, and are returned in
+    /// that state, oldest `next_attempt_at` first. Concurrent claims never return the same
+    /// row. Fenced.
     fn claim_notifications(
         &self,
         epoch: LeaseEpoch,
         limit: u32,
         now: Timestamp,
         lease: Duration,
-    ) -> impl Future<Output = Result<Vec<Notification>, StoreError>> + Send;
+    ) -> impl Future<Output = Result<Vec<ClaimedNotification>, StoreError>> + Send;
 
-    /// Marks a claimed row `delivered` and records the attempt. [`StoreError::Conflict`] if
-    /// the row is not `sending`. Fenced.
+    /// Marks a claimed row `delivered` and records the attempt. [`MarkOutcome::Stale`] (and
+    /// nothing written) if the row is not `sending` under `claim`; [`StoreError::NotFound`]
+    /// if the row does not exist. Fenced.
     fn mark_delivered(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
         now: Timestamp,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    ) -> impl Future<Output = Result<MarkOutcome, StoreError>> + Send;
 
     /// Puts a claimed row back to `pending` for a retry at `next_attempt_at`, stores the
-    /// error and HTTP status, and records the attempt. [`StoreError::Conflict`] if the row is
-    /// not `sending`. Fenced.
+    /// error and HTTP status, and records the attempt. Stale claims and missing rows as for
+    /// [`mark_delivered`](Self::mark_delivered). Fenced.
     fn mark_retry(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         next_attempt_at: Timestamp,
         attempt: AttemptRecord,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    ) -> impl Future<Output = Result<MarkOutcome, StoreError>> + Send;
 
     /// Marks a claimed row `dead`, stores the error and HTTP status, and records the attempt.
-    /// [`StoreError::Conflict`] if the row is not `sending`. Fenced.
+    /// Stale claims and missing rows as for [`mark_delivered`](Self::mark_delivered). Fenced.
     fn mark_dead(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
-    ) -> impl Future<Output = Result<(), StoreError>> + Send;
+    ) -> impl Future<Output = Result<MarkOutcome, StoreError>> + Send;
 
     /// Gives claimed rows back without consuming an attempt (graceful shutdown): rows that
-    /// are `sending` become `pending` with `attempts - 1`; others are left alone. Returns the
-    /// number of rows released. Fenced.
+    /// are still `sending` under the given claim become `pending` with `attempts - 1`; others
+    /// (stale claims, missing rows) are left alone. Returns the number of rows released.
+    /// Fenced.
     fn release_notifications(
         &self,
         epoch: LeaseEpoch,
-        ids: &[NotificationId],
+        claims: &[NotificationClaim],
     ) -> impl Future<Output = Result<u64, StoreError>> + Send;
 
     /// Revives a `dead` row: `pending`, zero attempts, due at `now`, error cleared.

@@ -5,7 +5,8 @@ use std::time::Duration;
 use blacklister_core::{
     domain::NotificationId,
     storage::{
-        AttemptOutcome, AttemptRecord, DeliveryAttempt, LeaseEpoch, NewNotification, Notification,
+        AttemptOutcome, AttemptRecord, ClaimToken, ClaimedNotification, DeliveryAttempt,
+        LeaseEpoch, MarkOutcome, NewNotification, Notification, NotificationClaim,
         NotificationDetail, NotificationListFilter, NotificationStatus, OutboxCounts, OutboxRepo,
         Page, PageRequest, StoreError,
     },
@@ -54,6 +55,49 @@ impl TryFrom<NotificationRow> for Notification {
             last_http_status: row.last_http_status.map(uint).transpose()?,
             created_at: row.created_at.into(),
             delivered_at: from_ts_opt(row.delivered_at),
+        })
+    }
+}
+
+/// A row returned by a claim: the outbox row and its new claim token.
+struct ClaimedRow {
+    id: String,
+    channel_id: String,
+    dedupe_key: String,
+    payload: String,
+    status: String,
+    attempts: i64,
+    next_attempt_at: Ts,
+    locked_until: Option<Ts>,
+    last_error: Option<String>,
+    last_http_status: Option<i64>,
+    created_at: Ts,
+    delivered_at: Option<Ts>,
+    claim_seq: i64,
+}
+
+impl TryFrom<ClaimedRow> for ClaimedNotification {
+    type Error = StoreError;
+
+    fn try_from(row: ClaimedRow) -> Result<Self, StoreError> {
+        let token = ClaimToken(uint(row.claim_seq)?);
+        let notification = Notification::try_from(NotificationRow {
+            id: row.id,
+            channel_id: row.channel_id,
+            dedupe_key: row.dedupe_key,
+            payload: row.payload,
+            status: row.status,
+            attempts: row.attempts,
+            next_attempt_at: row.next_attempt_at,
+            locked_until: row.locked_until,
+            last_error: row.last_error,
+            last_http_status: row.last_http_status,
+            created_at: row.created_at,
+            delivered_at: row.delivered_at,
+        })?;
+        Ok(Self {
+            notification,
+            token,
         })
     }
 }
@@ -112,30 +156,29 @@ impl TryFrom<AttemptRow> for DeliveryAttempt {
     }
 }
 
-/// Fences, checks that the row is `sending`, records the attempt and stores its error and
-/// HTTP status on the row. The caller then moves the row to its next status in the same
-/// transaction.
+/// Fences and checks that the row is `sending` under `claim`; [`MarkOutcome::Stale`] (nothing
+/// written) if not. Then records the attempt and stores its error and HTTP status on the row;
+/// the caller moves the row to its next status in the same transaction.
 async fn finish_attempt(
     conn: &mut SqliteConnection,
     epoch: LeaseEpoch,
-    id: NotificationId,
+    claim: NotificationClaim,
     attempt: &AttemptRecord,
     outcome: AttemptOutcome,
-) -> Result<(), StoreError> {
+) -> Result<MarkOutcome, StoreError> {
     fence(conn, epoch).await?;
+    let id = claim.id;
     let key = id.to_string();
     let row = sqlx::query!(
-        "SELECT status, attempts FROM notifications WHERE id = ?1",
+        "SELECT status, attempts, claim_seq FROM notifications WHERE id = ?1",
         key
     )
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?
     .ok_or_else(|| StoreError::not_found("notification", id))?;
-    if row.status != "sending" {
-        return Err(StoreError::Conflict(format!(
-            "notification {id} is not being sent"
-        )));
+    if row.status != "sending" || uint::<u64>(row.claim_seq)? != claim.token.0 {
+        return Ok(MarkOutcome::Stale);
     }
     let started_at = Ts(attempt.started_at);
     let duration_ms = i64::try_from(attempt.duration.as_millis()).unwrap_or(i64::MAX);
@@ -166,7 +209,7 @@ async fn finish_attempt(
     .execute(&mut *conn)
     .await
     .map_err(db)?;
-    Ok(())
+    Ok(MarkOutcome::Recorded)
 }
 
 impl OutboxRepo for SqliteStore {
@@ -220,7 +263,7 @@ impl OutboxRepo for SqliteStore {
         limit: u32,
         now: Timestamp,
         lease: Duration,
-    ) -> Result<Vec<Notification>, StoreError> {
+    ) -> Result<Vec<ClaimedNotification>, StoreError> {
         let locked_until = Ts(plus(now, lease));
         let now = Ts(now);
         let limit = i64::from(limit);
@@ -229,9 +272,10 @@ impl OutboxRepo for SqliteStore {
         // A lease `UPDATE ... RETURNING`: due pending rows, and sending rows whose claim
         // expired (a crashed dispatcher). The write lock serializes concurrent claims.
         let rows = sqlx::query_as!(
-            NotificationRow,
+            ClaimedRow,
             r#"UPDATE notifications
-               SET status = 'sending', locked_until = ?2, attempts = attempts + 1
+               SET status = 'sending', locked_until = ?2, attempts = attempts + 1,
+                   claim_seq = claim_seq + 1
                WHERE id IN (
                    SELECT id FROM notifications
                    WHERE (status = 'pending' AND next_attempt_at <= ?1)
@@ -242,7 +286,8 @@ impl OutboxRepo for SqliteStore {
                          payload AS "payload!", status AS "status!", attempts AS "attempts!",
                          next_attempt_at AS "next_attempt_at!: Ts",
                          locked_until AS "locked_until: Ts", last_error, last_http_status,
-                         created_at AS "created_at!: Ts", delivered_at AS "delivered_at: Ts""#,
+                         created_at AS "created_at!: Ts", delivered_at AS "delivered_at: Ts",
+                         claim_seq AS "claim_seq!""#,
             now,
             locked_until,
             limit,
@@ -253,24 +298,28 @@ impl OutboxRepo for SqliteStore {
         tx.commit().await.map_err(db)?;
         let mut claimed = rows
             .into_iter()
-            .map(Notification::try_from)
+            .map(ClaimedNotification::try_from)
             .collect::<Result<Vec<_>, _>>()?;
         // `RETURNING` does not keep the order of the subquery.
-        claimed.sort_by_key(|row| (row.next_attempt_at, row.id));
+        claimed.sort_by_key(|row| (row.notification.next_attempt_at, row.notification.id));
         Ok(claimed)
     }
 
     async fn mark_delivered(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
         now: Timestamp,
-    ) -> Result<(), StoreError> {
-        let key = id.to_string();
+    ) -> Result<MarkOutcome, StoreError> {
+        let key = claim.id.to_string();
         let now = Ts(now);
         let mut tx = self.write().await?;
-        finish_attempt(&mut tx, epoch, id, &attempt, AttemptOutcome::Delivered).await?;
+        let finished =
+            finish_attempt(&mut tx, epoch, claim, &attempt, AttemptOutcome::Delivered).await?;
+        if finished == MarkOutcome::Stale {
+            return Ok(finished);
+        }
         sqlx::query!(
             "UPDATE notifications SET status = 'delivered', delivered_at = ?2 WHERE id = ?1",
             key,
@@ -279,20 +328,25 @@ impl OutboxRepo for SqliteStore {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn mark_retry(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         next_attempt_at: Timestamp,
         attempt: AttemptRecord,
-    ) -> Result<(), StoreError> {
-        let key = id.to_string();
+    ) -> Result<MarkOutcome, StoreError> {
+        let key = claim.id.to_string();
         let next_attempt_at = Ts(next_attempt_at);
         let mut tx = self.write().await?;
-        finish_attempt(&mut tx, epoch, id, &attempt, AttemptOutcome::Retryable).await?;
+        let finished =
+            finish_attempt(&mut tx, epoch, claim, &attempt, AttemptOutcome::Retryable).await?;
+        if finished == MarkOutcome::Stale {
+            return Ok(finished);
+        }
         sqlx::query!(
             "UPDATE notifications SET status = 'pending', next_attempt_at = ?2 WHERE id = ?1",
             key,
@@ -301,18 +355,23 @@ impl OutboxRepo for SqliteStore {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn mark_dead(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
-    ) -> Result<(), StoreError> {
-        let key = id.to_string();
+    ) -> Result<MarkOutcome, StoreError> {
+        let key = claim.id.to_string();
         let mut tx = self.write().await?;
-        finish_attempt(&mut tx, epoch, id, &attempt, AttemptOutcome::Permanent).await?;
+        let finished =
+            finish_attempt(&mut tx, epoch, claim, &attempt, AttemptOutcome::Permanent).await?;
+        if finished == MarkOutcome::Stale {
+            return Ok(finished);
+        }
         sqlx::query!(
             "UPDATE notifications SET status = 'dead' WHERE id = ?1",
             key
@@ -320,24 +379,30 @@ impl OutboxRepo for SqliteStore {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn release_notifications(
         &self,
         epoch: LeaseEpoch,
-        ids: &[NotificationId],
+        claims: &[NotificationClaim],
     ) -> Result<u64, StoreError> {
         let mut tx = self.write().await?;
         fence(&mut tx, epoch).await?;
         let mut released = 0;
-        for id in ids {
-            let key = id.to_string();
+        for claim in claims {
+            // A token beyond the column's range was never handed out.
+            let Ok(token) = i64::try_from(claim.token.0) else {
+                continue;
+            };
+            let key = claim.id.to_string();
             released += sqlx::query!(
                 "UPDATE notifications
                  SET status = 'pending', locked_until = NULL, attempts = max(attempts - 1, 0)
-                 WHERE id = ?1 AND status = 'sending'",
-                key
+                 WHERE id = ?1 AND status = 'sending' AND claim_seq = ?2",
+                key,
+                token
             )
             .execute(&mut *tx)
             .await

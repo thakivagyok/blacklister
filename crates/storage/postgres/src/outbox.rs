@@ -5,10 +5,11 @@ use std::{collections::HashSet, time::Duration};
 use blacklister_core::{
     domain::{ChannelId, NotificationId},
     storage::{
-        AttemptOutcome, AttemptRecord, Channel, ChannelPatch, ChannelRepo, DeliveryAttempt,
-        LeaseEpoch, NewChannel, NewNotification, Notification, NotificationDetail,
-        NotificationListFilter, NotificationStatus, OutboxCounts, OutboxRepo, Page, PageRequest,
-        SecretEnvelope, StoreError,
+        AttemptOutcome, AttemptRecord, Channel, ChannelPatch, ChannelRepo, ClaimToken,
+        ClaimedNotification, DeliveryAttempt, LeaseEpoch, MarkOutcome, NewChannel, NewNotification,
+        Notification, NotificationClaim, NotificationDetail, NotificationListFilter,
+        NotificationStatus, OutboxCounts, OutboxRepo, Page, PageRequest, SecretEnvelope,
+        StoreError,
     },
 };
 use jiff::Timestamp;
@@ -327,28 +328,30 @@ pub(crate) async fn insert_notifications(
     Ok(result.rows_affected())
 }
 
-/// Fences, checks that the row is `sending` and records the attempt. The caller then moves the
-/// row to its next status in the same transaction.
+/// Fences and checks that the row is `sending` under `claim`; [`MarkOutcome::Stale`] (nothing
+/// written) if not. Then records the attempt; the caller moves the row to its next status in
+/// the same transaction.
 async fn finish_attempt(
     conn: &mut PgConnection,
     epoch: LeaseEpoch,
-    id: NotificationId,
+    claim: NotificationClaim,
     attempt: &AttemptRecord,
     outcome: AttemptOutcome,
-) -> Result<(), StoreError> {
+) -> Result<MarkOutcome, StoreError> {
     fence(conn, epoch).await?;
+    let id = claim.id;
     let row = sqlx::query!(
-        "SELECT status, attempts FROM notifications WHERE id = $1 FOR UPDATE",
+        "SELECT status, attempts, claim_seq FROM notifications WHERE id = $1 FOR UPDATE",
         id.as_uuid(),
     )
     .fetch_optional(&mut *conn)
     .await
     .map_err(db)?
     .ok_or_else(|| StoreError::not_found("notification", id))?;
-    if row.status != enum_name(&NotificationStatus::Sending)? {
-        return Err(StoreError::Conflict(format!(
-            "notification {id} is not being sent"
-        )));
+    if row.status != enum_name(&NotificationStatus::Sending)?
+        || to_u64(row.claim_seq)? != claim.token.0
+    {
+        return Ok(MarkOutcome::Stale);
     }
     let duration_ms = u64::try_from(attempt.duration.as_millis()).unwrap_or(u64::MAX);
     sqlx::query!(
@@ -366,7 +369,7 @@ async fn finish_attempt(
     .execute(conn)
     .await
     .map_err(db)?;
-    Ok(())
+    Ok(MarkOutcome::Recorded)
 }
 
 impl OutboxRepo for PgStore {
@@ -409,14 +412,13 @@ impl OutboxRepo for PgStore {
         limit: u32,
         now: Timestamp,
         lease: Duration,
-    ) -> Result<Vec<Notification>, StoreError> {
+    ) -> Result<Vec<ClaimedNotification>, StoreError> {
         let mut tx = self.pool.begin().await.map_err(db)?;
         fence(&mut tx, epoch).await?;
         // `SKIP LOCKED`: a row another transaction is claiming right now is left to it. Once
         // that claim commits the row is `sending` with a future `locked_until` and no longer
         // matches, so concurrent claims never return the same row.
-        let rows = sqlx::query_as!(
-            NotificationRow,
+        let rows = sqlx::query!(
             "WITH due AS (
                  SELECT id FROM notifications
                  WHERE (status = 'pending' AND next_attempt_at <= $1)
@@ -426,12 +428,13 @@ impl OutboxRepo for PgStore {
                  FOR UPDATE SKIP LOCKED
              )
              UPDATE notifications AS n
-             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1
+             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1,
+                 claim_seq = n.claim_seq + 1
              FROM due
              WHERE n.id = due.id
              RETURNING n.id, n.channel_id, n.dedupe_key, n.payload, n.status, n.attempts,
                        n.next_attempt_at, n.locked_until, n.last_error, n.last_http_status,
-                       n.created_at, n.delivered_at",
+                       n.created_at, n.delivered_at, n.claim_seq",
             ts(now),
             i64::from(limit),
             ts(plus(now, lease)),
@@ -440,20 +443,46 @@ impl OutboxRepo for PgStore {
         .await
         .map_err(db)?;
         tx.commit().await.map_err(db)?;
-        let mut claimed = into_notifications(rows)?;
-        claimed.sort_by_key(|row| (row.next_attempt_at, row.id));
+        let mut claimed = Vec::with_capacity(rows.len());
+        for row in rows {
+            let token = ClaimToken(to_u64(row.claim_seq)?);
+            let notification = Notification::try_from(NotificationRow {
+                id: row.id,
+                channel_id: row.channel_id,
+                dedupe_key: row.dedupe_key,
+                payload: row.payload,
+                status: row.status,
+                attempts: row.attempts,
+                next_attempt_at: row.next_attempt_at,
+                locked_until: row.locked_until,
+                last_error: row.last_error,
+                last_http_status: row.last_http_status,
+                created_at: row.created_at,
+                delivered_at: row.delivered_at,
+            })?;
+            claimed.push(ClaimedNotification {
+                notification,
+                token,
+            });
+        }
+        claimed.sort_by_key(|row| (row.notification.next_attempt_at, row.notification.id));
         Ok(claimed)
     }
 
     async fn mark_delivered(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
         now: Timestamp,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MarkOutcome, StoreError> {
+        let id = claim.id;
         let mut tx = self.pool.begin().await.map_err(db)?;
-        finish_attempt(&mut tx, epoch, id, &attempt, AttemptOutcome::Delivered).await?;
+        let finished =
+            finish_attempt(&mut tx, epoch, claim, &attempt, AttemptOutcome::Delivered).await?;
+        if finished == MarkOutcome::Stale {
+            return Ok(finished);
+        }
         sqlx::query!(
             "UPDATE notifications
              SET status = 'delivered', locked_until = NULL, last_http_status = $2,
@@ -467,18 +496,24 @@ impl OutboxRepo for PgStore {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn mark_retry(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         next_attempt_at: Timestamp,
         attempt: AttemptRecord,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MarkOutcome, StoreError> {
+        let id = claim.id;
         let mut tx = self.pool.begin().await.map_err(db)?;
-        finish_attempt(&mut tx, epoch, id, &attempt, AttemptOutcome::Retryable).await?;
+        let finished =
+            finish_attempt(&mut tx, epoch, claim, &attempt, AttemptOutcome::Retryable).await?;
+        if finished == MarkOutcome::Stale {
+            return Ok(finished);
+        }
         sqlx::query!(
             "UPDATE notifications
              SET status = 'pending', locked_until = NULL, last_http_status = $2,
@@ -492,17 +527,23 @@ impl OutboxRepo for PgStore {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn mark_dead(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MarkOutcome, StoreError> {
+        let id = claim.id;
         let mut tx = self.pool.begin().await.map_err(db)?;
-        finish_attempt(&mut tx, epoch, id, &attempt, AttemptOutcome::Permanent).await?;
+        let finished =
+            finish_attempt(&mut tx, epoch, claim, &attempt, AttemptOutcome::Permanent).await?;
+        if finished == MarkOutcome::Stale {
+            return Ok(finished);
+        }
         sqlx::query!(
             "UPDATE notifications
              SET status = 'dead', locked_until = NULL, last_http_status = $2, last_error = $3
@@ -514,22 +555,29 @@ impl OutboxRepo for PgStore {
         .execute(&mut *tx)
         .await
         .map_err(db)?;
-        tx.commit().await.map_err(db)
+        tx.commit().await.map_err(db)?;
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn release_notifications(
         &self,
         epoch: LeaseEpoch,
-        ids: &[NotificationId],
+        claims: &[NotificationClaim],
     ) -> Result<u64, StoreError> {
-        let ids: Vec<Uuid> = ids.iter().map(NotificationId::as_uuid).collect();
+        // A token beyond the column's range was never handed out.
+        let (ids, tokens): (Vec<Uuid>, Vec<i64>) = claims
+            .iter()
+            .filter_map(|claim| Some((claim.id.as_uuid(), i64::try_from(claim.token.0).ok()?)))
+            .unzip();
         let mut tx = self.pool.begin().await.map_err(db)?;
         fence(&mut tx, epoch).await?;
         let result = sqlx::query!(
-            "UPDATE notifications
-             SET status = 'pending', locked_until = NULL, attempts = GREATEST(attempts - 1, 0)
-             WHERE id = ANY ($1) AND status = 'sending'",
+            "UPDATE notifications AS n
+             SET status = 'pending', locked_until = NULL, attempts = GREATEST(n.attempts - 1, 0)
+             FROM UNNEST($1::uuid[], $2::bigint[]) AS claim (id, token)
+             WHERE n.id = claim.id AND n.claim_seq = claim.token AND n.status = 'sending'",
             &ids,
+            &tokens,
         )
         .execute(&mut *tx)
         .await

@@ -11,7 +11,7 @@ use crate::{
     domain::{ListingStatus, RblHealthStatus, RblId, RblZone, TargetId},
     storage::{
         ApiKeyPatch, AuditFilter, ChannelConfig, ChannelPatch, Cursor, EventFilter, ImportOutcome,
-        ListingFilter, ListingSort, NewAuditEntry, NewChannel, NewRbl, NewTarget,
+        ListingFilter, ListingSort, MarkOutcome, NewAuditEntry, NewChannel, NewRbl, NewTarget,
         NotificationListFilter, NotificationStatus, PageRequest, RblFilter, RblHealthUpdate,
         RblSource, RblUpdate, ScanFilter, Scope, SecretEnvelope, Store, StoreError, Target,
         TargetFilter, TargetPatch,
@@ -959,10 +959,19 @@ pub async fn channels_delete_cascades<S: Store>(store: &S) {
         .await
         .unwrap();
     assert_eq!(claimed.len(), 1);
-    store
-        .mark_retry(epoch, tried.id, at(60), attempt(at(2), Some("boom")))
-        .await
-        .unwrap();
+    assert_eq!(claimed[0].notification.id, tried.id);
+    assert_eq!(
+        store
+            .mark_retry(
+                epoch,
+                claimed[0].claim(),
+                at(60),
+                attempt(at(2), Some("boom"))
+            )
+            .await
+            .unwrap(),
+        MarkOutcome::Recorded
+    );
 
     store.delete_channel(doomed).await.unwrap();
 

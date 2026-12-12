@@ -8,31 +8,33 @@ use super::{MemoryStore, State, count, paginate, plus};
 use crate::{
     domain::NotificationId,
     storage::{
-        AttemptOutcome, AttemptRecord, DeliveryAttempt, LeaseEpoch, NewNotification, Notification,
+        AttemptOutcome, AttemptRecord, ClaimToken, ClaimedNotification, DeliveryAttempt,
+        LeaseEpoch, MarkOutcome, NewNotification, Notification, NotificationClaim,
         NotificationDetail, NotificationListFilter, NotificationStatus, OutboxCounts, OutboxRepo,
         Page, PageRequest, StoreError,
     },
 };
 
 impl State {
-    /// Fences, checks that the row is `sending`, records the attempt and returns the row for
-    /// the caller to move to its next status.
+    /// Fences and checks that the row is `sending` under `claim`. Then records the attempt,
+    /// stores its error and HTTP status on the row and returns the row for the caller to move
+    /// to its next status; `None` for a stale claim (nothing written).
     fn finish_attempt(
         &mut self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
         outcome: AttemptOutcome,
-    ) -> Result<&mut Notification, StoreError> {
+    ) -> Result<Option<&mut Notification>, StoreError> {
         self.fence(epoch)?;
+        let id = claim.id;
+        let current = self.claims.get(&id).copied();
         let row = self
             .notifications
             .get_mut(&id)
             .ok_or_else(|| StoreError::not_found("notification", id))?;
-        if row.status != NotificationStatus::Sending {
-            return Err(StoreError::Conflict(format!(
-                "notification {id} is not being sent"
-            )));
+        if row.status != NotificationStatus::Sending || current != Some(claim.token) {
+            return Ok(None);
         }
         row.locked_until = None;
         row.last_http_status = attempt.http_status;
@@ -46,7 +48,7 @@ impl State {
             http_status: attempt.http_status,
             error: attempt.error,
         });
-        Ok(row)
+        Ok(Some(row))
     }
 }
 
@@ -84,9 +86,10 @@ impl OutboxRepo for MemoryStore {
         limit: u32,
         now: Timestamp,
         lease: Duration,
-    ) -> Result<Vec<Notification>, StoreError> {
+    ) -> Result<Vec<ClaimedNotification>, StoreError> {
         let mut state = self.enter()?;
         state.fence(epoch)?;
+        let state = &mut *state;
         let mut due: Vec<&mut Notification> = state
             .notifications
             .values_mut()
@@ -94,68 +97,86 @@ impl OutboxRepo for MemoryStore {
             .collect();
         due.sort_by_key(|row| (row.next_attempt_at, row.id));
         let locked_until = plus(now, lease);
-        let claimed = due
+        let mut claimed = Vec::new();
+        for row in due
             .into_iter()
             .take(usize::try_from(limit).unwrap_or(usize::MAX))
-            .map(|row| {
-                row.status = NotificationStatus::Sending;
-                row.locked_until = Some(locked_until);
-                row.attempts = row.attempts.saturating_add(1);
-                row.clone()
+        {
+            row.status = NotificationStatus::Sending;
+            row.locked_until = Some(locked_until);
+            row.attempts = row.attempts.saturating_add(1);
+            state.seq += 1;
+            let token = ClaimToken(state.seq);
+            state.claims.insert(row.id, token);
+            claimed.push(ClaimedNotification {
+                notification: row.clone(),
+                token,
             });
-        Ok(claimed.collect())
+        }
+        Ok(claimed)
     }
 
     async fn mark_delivered(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
         now: Timestamp,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MarkOutcome, StoreError> {
         let mut state = self.enter()?;
-        let row = state.finish_attempt(epoch, id, attempt, AttemptOutcome::Delivered)?;
+        let Some(row) = state.finish_attempt(epoch, claim, attempt, AttemptOutcome::Delivered)?
+        else {
+            return Ok(MarkOutcome::Stale);
+        };
         row.status = NotificationStatus::Delivered;
         row.delivered_at = Some(now);
-        Ok(())
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn mark_retry(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         next_attempt_at: Timestamp,
         attempt: AttemptRecord,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MarkOutcome, StoreError> {
         let mut state = self.enter()?;
-        let row = state.finish_attempt(epoch, id, attempt, AttemptOutcome::Retryable)?;
+        let Some(row) = state.finish_attempt(epoch, claim, attempt, AttemptOutcome::Retryable)?
+        else {
+            return Ok(MarkOutcome::Stale);
+        };
         row.status = NotificationStatus::Pending;
         row.next_attempt_at = next_attempt_at;
-        Ok(())
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn mark_dead(
         &self,
         epoch: LeaseEpoch,
-        id: NotificationId,
+        claim: NotificationClaim,
         attempt: AttemptRecord,
-    ) -> Result<(), StoreError> {
+    ) -> Result<MarkOutcome, StoreError> {
         let mut state = self.enter()?;
-        let row = state.finish_attempt(epoch, id, attempt, AttemptOutcome::Permanent)?;
+        let Some(row) = state.finish_attempt(epoch, claim, attempt, AttemptOutcome::Permanent)?
+        else {
+            return Ok(MarkOutcome::Stale);
+        };
         row.status = NotificationStatus::Dead;
-        Ok(())
+        Ok(MarkOutcome::Recorded)
     }
 
     async fn release_notifications(
         &self,
         epoch: LeaseEpoch,
-        ids: &[NotificationId],
+        claims: &[NotificationClaim],
     ) -> Result<u64, StoreError> {
         let mut state = self.enter()?;
         state.fence(epoch)?;
+        let state = &mut *state;
         let mut released = 0;
-        for id in ids {
-            if let Some(row) = state.notifications.get_mut(id)
+        for claim in claims {
+            if state.claims.get(&claim.id) == Some(&claim.token)
+                && let Some(row) = state.notifications.get_mut(&claim.id)
                 && row.status == NotificationStatus::Sending
             {
                 row.status = NotificationStatus::Pending;

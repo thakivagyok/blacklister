@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications AS n\n             SET status = 'pending', locked_until = NULL, attempts = GREATEST(n.attempts - 1, 0)\n             FROM UNNEST($1::uuid[], $2::bigint[]) AS claim (id, token)\n             WHERE n.id = claim.id AND n.claim_seq = claim.token AND n.status = 'sending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a0426579adeb354af32ab06bd0a4726c66d136ae363e59bd82e3e8e41fedaf6b"
+}

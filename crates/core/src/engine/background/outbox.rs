@@ -15,6 +15,12 @@
 //! - permanent failure, exhausted attempts ([`BackoffPolicy::max_attempts`]), or a missing or
 //!   disabled channel: `mark_dead`.
 //!
+//! Every result is recorded under the [`NotificationClaim`] of the claim it belongs to. A send
+//! can outlive its claim ([`OutboxConfig::claim_lease`]), after which the row is reclaimed and
+//! sent again; the late result of the first send is then stale: the store writes nothing, and
+//! the dispatcher logs it and counts it in `blacklister_outbox_stale_results_total{kind}`
+//! instead of overwriting the outcome of the newer attempt.
+//!
 //! Delivery is at least once. When the session ends (lease lost, shutdown) in-flight sends
 //! are aborted and their claims given back with `release_notifications` within
 //! [`ShutdownConfig::outbox`](crate::engine::ShutdownConfig::outbox). A fenced write means
@@ -34,14 +40,15 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    domain::{BackoffPolicy, NotificationId, RetryDecision, retry_decision},
+    domain::{BackoffPolicy, RetryDecision, retry_decision},
     engine::{
         config::OutboxConfig,
         context::{EngineContext, LeaderSession},
     },
     ports::{Clock, DeliveryOutcome, Deps, Notifier},
     storage::{
-        AttemptRecord, ChannelKind, ChannelRepo, LeaseEpoch, Notification, OutboxRepo, StoreError,
+        AttemptRecord, ChannelKind, ChannelRepo, ClaimedNotification, LeaseEpoch, MarkOutcome,
+        NotificationClaim, OutboxRepo, StoreError,
     },
 };
 
@@ -88,6 +95,15 @@ pub(crate) fn disposition(
     }
 }
 
+/// What became of the result of one delivery task.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Recorded {
+    /// The row moved on as the disposition says.
+    Applied(Disposition),
+    /// The claim was no longer current: nothing was written.
+    Stale(Disposition),
+}
+
 /// How a dispatching session ended.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum End {
@@ -100,12 +116,12 @@ enum End {
 /// The result of one delivery task.
 #[derive(Debug)]
 struct Finished {
-    /// The row.
-    id: NotificationId,
+    /// The claim the task worked under.
+    claim: NotificationClaim,
     /// Kind of its channel, if the channel exists.
     kind: Option<ChannelKind>,
     /// What was recorded, or why recording failed.
-    result: Result<Disposition, StoreError>,
+    result: Result<Recorded, StoreError>,
 }
 
 /// Runs the outbox dispatcher until `cancel` fires or the lease loop goes away.
@@ -140,8 +156,9 @@ struct Dispatcher<D: Deps> {
     session: LeaderSession,
     /// Delivery tasks in flight.
     in_flight: JoinSet<Finished>,
-    /// Rows claimed and not yet finished; released on stop.
-    claimed: HashSet<NotificationId>,
+    /// Claims taken and not yet finished; released on stop. The same row can appear twice
+    /// (under different tokens) when a send outlived its claim and the row was reclaimed.
+    claimed: HashSet<NotificationClaim>,
     /// The last claim returned less than asked for: claim again only on a wake-up or tick.
     drained: bool,
 }
@@ -228,7 +245,7 @@ impl<D: Deps> Dispatcher<D> {
         };
         self.drained = rows.len() < usize::try_from(limit).unwrap_or(usize::MAX);
         for row in rows {
-            self.claimed.insert(row.id);
+            self.claimed.insert(row.claim());
             self.in_flight
                 .spawn(deliver(Arc::clone(&self.ctx), self.session.epoch, row));
         }
@@ -247,10 +264,11 @@ impl<D: Deps> Dispatcher<D> {
                 return Ok(());
             }
         };
-        self.claimed.remove(&finished.id);
+        let claim = finished.claim;
+        self.claimed.remove(&claim);
         let kind = finished.kind.map_or("unknown", kind_label);
         match finished.result {
-            Ok(disposition) => {
+            Ok(Recorded::Applied(disposition)) => {
                 metrics::counter!(
                     "blacklister_notifications_total",
                     "kind" => kind,
@@ -259,12 +277,25 @@ impl<D: Deps> Dispatcher<D> {
                 .increment(1);
                 Ok(())
             }
+            Ok(Recorded::Stale(disposition)) => {
+                // Not an error: the row was reclaimed (its newer attempt owns the outcome)
+                // or has finished since. Nothing to retry.
+                tracing::warn!(
+                    id = %claim.id,
+                    token = %claim.token,
+                    result = disposition.label(),
+                    "a delivery result arrived after its claim was taken over; discarded"
+                );
+                metrics::counter!("blacklister_outbox_stale_results_total", "kind" => kind)
+                    .increment(1);
+                Ok(())
+            }
             Err(error @ StoreError::Fenced { .. }) => {
-                tracing::warn!(id = %finished.id, %error, "recording a delivery was fenced; stepping back");
+                tracing::warn!(id = %claim.id, %error, "recording a delivery was fenced; stepping back");
                 Err(End::Fenced)
             }
             Err(error) => {
-                tracing::warn!(id = %finished.id, %error, "recording a delivery failed");
+                tracing::warn!(id = %claim.id, %error, "recording a delivery failed");
                 Ok(())
             }
         }
@@ -275,27 +306,27 @@ impl<D: Deps> Dispatcher<D> {
         self.in_flight.abort_all();
         while let Some(joined) = self.in_flight.join_next().await {
             if let Ok(finished) = joined {
-                self.claimed.remove(&finished.id);
+                self.claimed.remove(&finished.claim);
             }
         }
         if self.claimed.is_empty() {
             return;
         }
-        let ids: Vec<NotificationId> = self.claimed.drain().collect();
+        let claims: Vec<NotificationClaim> = self.claimed.drain().collect();
         let release = self
             .ctx
             .deps
             .store()
-            .release_notifications(self.session.epoch, &ids);
+            .release_notifications(self.session.epoch, &claims);
         match tokio::time::timeout(self.ctx.config.shutdown.outbox, release).await {
             Ok(Ok(released)) => tracing::info!(released, "released outbox claims"),
             Ok(Err(error)) => tracing::warn!(
                 %error,
-                claims = ids.len(),
+                claims = claims.len(),
                 "releasing outbox claims failed; they are retried once they expire"
             ),
             Err(_elapsed) => tracing::warn!(
-                claims = ids.len(),
+                claims = claims.len(),
                 "releasing outbox claims timed out; they are retried once they expire"
             ),
         }
@@ -318,8 +349,10 @@ impl<D: Deps> Dispatcher<D> {
 async fn deliver<D: Deps>(
     ctx: Arc<EngineContext<D>>,
     epoch: LeaseEpoch,
-    row: Notification,
+    claimed: ClaimedNotification,
 ) -> Finished {
+    let claim = claimed.claim();
+    let row = claimed.notification;
     let deps = &ctx.deps;
     let started_at = deps.clock().now();
     let start = Instant::now();
@@ -328,15 +361,15 @@ async fn deliver<D: Deps>(
         Err(error) if error.is_not_found() => {
             let attempt = failed_attempt(started_at, start, "channel not found");
             return Finished {
-                id: row.id,
+                claim,
                 kind: None,
-                result: record_dead(&ctx, epoch, row.id, attempt).await,
+                result: record_dead(&ctx, epoch, claim, attempt).await,
             };
         }
         Err(error) => {
             // The row stays claimed and is retried once its claim expires.
             return Finished {
-                id: row.id,
+                claim,
                 kind: None,
                 result: Err(error),
             };
@@ -346,9 +379,9 @@ async fn deliver<D: Deps>(
     if !channel.enabled {
         let attempt = failed_attempt(started_at, start, "channel disabled");
         return Finished {
-            id: row.id,
+            claim,
             kind,
-            result: record_dead(&ctx, epoch, row.id, attempt).await,
+            result: record_dead(&ctx, epoch, claim, attempt).await,
         };
     }
 
@@ -369,23 +402,29 @@ async fn deliver<D: Deps>(
     let recorded = match disposition {
         Disposition::Delivered => {
             store
-                .mark_delivered(epoch, row.id, attempt, deps.clock().now())
+                .mark_delivered(epoch, claim, attempt, deps.clock().now())
                 .await
         }
         Disposition::Retry(delay) => {
             let next = plus(deps.clock().now(), delay);
             tracing::debug!(id = %row.id, attempts = row.attempts, %next, "delivery failed; retrying");
-            store.mark_retry(epoch, row.id, next, attempt).await
+            store.mark_retry(epoch, claim, next, attempt).await
         }
-        Disposition::Dead => {
-            tracing::warn!(id = %row.id, attempts = row.attempts, error = ?outcome.error(), "notification is dead");
-            store.mark_dead(epoch, row.id, attempt).await
-        }
+        Disposition::Dead => store.mark_dead(epoch, claim, attempt).await,
     };
+    let result = recorded.map(|recorded| match recorded {
+        MarkOutcome::Recorded => {
+            if disposition == Disposition::Dead {
+                tracing::warn!(id = %row.id, attempts = row.attempts, error = ?outcome.error(), "notification is dead");
+            }
+            Recorded::Applied(disposition)
+        }
+        MarkOutcome::Stale => Recorded::Stale(disposition),
+    });
     Finished {
-        id: row.id,
+        claim,
         kind,
-        result: recorded.map(|()| disposition),
+        result,
     }
 }
 
@@ -393,14 +432,18 @@ async fn deliver<D: Deps>(
 async fn record_dead<D: Deps>(
     ctx: &EngineContext<D>,
     epoch: LeaseEpoch,
-    id: NotificationId,
+    claim: NotificationClaim,
     attempt: AttemptRecord,
-) -> Result<Disposition, StoreError> {
-    tracing::warn!(%id, error = ?attempt.error, "notification is dead");
-    match ctx.deps.store().mark_dead(epoch, id, attempt).await {
-        Ok(()) => Ok(Disposition::Dead),
+) -> Result<Recorded, StoreError> {
+    let error = attempt.error.clone();
+    match ctx.deps.store().mark_dead(epoch, claim, attempt).await {
+        Ok(MarkOutcome::Recorded) => {
+            tracing::warn!(id = %claim.id, ?error, "notification is dead");
+            Ok(Recorded::Applied(Disposition::Dead))
+        }
+        Ok(MarkOutcome::Stale) => Ok(Recorded::Stale(Disposition::Dead)),
         // The channel was deleted together with its notifications.
-        Err(error) if error.is_not_found() => Ok(Disposition::Dead),
+        Err(error) if error.is_not_found() => Ok(Recorded::Applied(Disposition::Dead)),
         Err(error) => Err(error),
     }
 }

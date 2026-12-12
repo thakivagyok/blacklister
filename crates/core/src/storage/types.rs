@@ -678,6 +678,63 @@ pub struct Notification {
     pub delivered_at: Option<Timestamp>,
 }
 
+/// Identifies one claim of an outbox row.
+///
+/// Every [`OutboxRepo::claim_notifications`](super::OutboxRepo::claim_notifications) of a row
+/// draws a new token from a per-row counter that never decreases (not on retry, release or
+/// revive). The `mark_*` methods and `release_notifications` only act on a row that is still
+/// `sending` under the token they present, so the late result of a send that outlived its
+/// claim cannot overwrite the outcome of the newer attempt that reclaimed the row.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ClaimToken(pub u64);
+
+impl fmt::Display for ClaimToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
+/// One claim of one outbox row: what the dispatcher presents to record its result.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct NotificationClaim {
+    /// The row.
+    pub id: NotificationId,
+    /// The claim.
+    pub token: ClaimToken,
+}
+
+/// A row returned by
+/// [`OutboxRepo::claim_notifications`](super::OutboxRepo::claim_notifications), in its
+/// claimed (`sending`) state, with the token of this claim.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClaimedNotification {
+    /// The row.
+    pub notification: Notification,
+    /// The token of this claim.
+    pub token: ClaimToken,
+}
+
+impl ClaimedNotification {
+    /// The claim to present when recording the result.
+    pub const fn claim(&self) -> NotificationClaim {
+        NotificationClaim {
+            id: self.notification.id,
+            token: self.token,
+        }
+    }
+}
+
+/// What a `mark_*` method of [`OutboxRepo`](super::OutboxRepo) did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[must_use]
+pub enum MarkOutcome {
+    /// The row moved to its next status and the attempt was recorded.
+    Recorded,
+    /// The claim is no longer current (the row was reclaimed, or already finished): nothing
+    /// was written.
+    Stale,
+}
+
 /// Input for enqueueing a notification.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewNotification {

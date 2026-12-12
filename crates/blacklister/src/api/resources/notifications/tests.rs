@@ -10,7 +10,7 @@ use blacklister_core::{
     },
     storage::{
         AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelRepo, LEADER_LEASE, LeaseRepo,
-        NewChannel, NewNotification, OutboxRepo, PageRequest,
+        MarkOutcome, NewChannel, NewNotification, OutboxRepo, PageRequest,
     },
 };
 use serde_json::json;
@@ -80,10 +80,11 @@ async fn kill_due(app: &TestApp) {
         .await
         .unwrap();
     for notification in claimed {
-        app.store()
+        let recorded = app
+            .store()
             .mark_dead(
                 lease.epoch,
-                notification.id,
+                notification.claim(),
                 AttemptRecord {
                     started_at: now,
                     duration: Duration::from_millis(120),
@@ -93,6 +94,7 @@ async fn kill_due(app: &TestApp) {
             )
             .await
             .unwrap();
+        assert_eq!(recorded, MarkOutcome::Recorded);
     }
 }
 

@@ -10,10 +10,10 @@ use super::{
 use crate::{
     domain::{ChannelId, ListingStatus, NotificationId, ScanCounters, ScanStatus, ScanTrigger},
     storage::{
-        AttemptOutcome, AuditFilter, DeliveryAttempt, EventFilter, FinalizeRun, LEADER_LEASE,
-        Lease, LeaseEpoch, NewAuditEntry, NewNotification, Notification, NotificationListFilter,
-        NotificationStatus, OutboxCounts, PageRequest, RetentionPolicy, RetentionReport,
-        ScanFilter, Store, StoreError, TargetFilter,
+        AttemptOutcome, AuditFilter, ClaimToken, ClaimedNotification, DeliveryAttempt, EventFilter,
+        FinalizeRun, LEADER_LEASE, Lease, LeaseEpoch, MarkOutcome, NewAuditEntry, NewNotification,
+        Notification, NotificationClaim, NotificationListFilter, NotificationStatus, OutboxCounts,
+        PageRequest, RetentionPolicy, RetentionReport, ScanFilter, Store, StoreError, TargetFilter,
     },
 };
 
@@ -22,6 +22,32 @@ const LOCK: Duration = Duration::from_secs(60);
 
 fn ids(rows: &[Notification]) -> Vec<NotificationId> {
     rows.iter().map(|row| row.id).collect()
+}
+
+fn ids_of(rows: &[NewNotification]) -> Vec<NotificationId> {
+    rows.iter().map(|row| row.id).collect()
+}
+
+fn claimed_ids(rows: &[ClaimedNotification]) -> Vec<NotificationId> {
+    rows.iter().map(|row| row.notification.id).collect()
+}
+
+/// A claim token no backend hands out to a fresh row.
+fn foreign(id: NotificationId) -> NotificationClaim {
+    NotificationClaim {
+        id,
+        token: ClaimToken(u64::MAX),
+    }
+}
+
+#[track_caller]
+fn recorded(result: Result<MarkOutcome, StoreError>) {
+    assert_eq!(result.unwrap(), MarkOutcome::Recorded);
+}
+
+#[track_caller]
+fn stale(result: Result<MarkOutcome, StoreError>) {
+    assert_eq!(result.unwrap(), MarkOutcome::Stale);
 }
 
 /// Creates a channel and enqueues one pending row per entry of `created_at`, with dedupe
@@ -45,7 +71,12 @@ async fn row<S: Store>(store: &S, id: NotificationId) -> Notification {
     store.get_notification(id).await.unwrap().notification
 }
 
-async fn claim<S: Store>(store: &S, epoch: LeaseEpoch, limit: u32, now: i64) -> Vec<Notification> {
+async fn claim<S: Store>(
+    store: &S,
+    epoch: LeaseEpoch,
+    limit: u32,
+    now: i64,
+) -> Vec<ClaimedNotification> {
     store
         .claim_notifications(epoch, limit, at(now), LOCK)
         .await
@@ -139,7 +170,10 @@ pub async fn outbox_claim_due_and_order<S: Store>(store: &S) {
 
     assert_empty(claim(store, epoch, 10, 9).await);
     let claimed = claim(store, epoch, 10, 50).await;
-    assert_eq!(ids(&claimed), vec![rows[1].id, rows[2].id, rows[0].id]);
+    assert_eq!(
+        claimed_ids(&claimed),
+        vec![rows[1].id, rows[2].id, rows[0].id]
+    );
     assert_eq!(
         row(store, rows[3].id).await.status,
         NotificationStatus::Pending
@@ -147,7 +181,10 @@ pub async fn outbox_claim_due_and_order<S: Store>(store: &S) {
 
     // A row is due at exactly `next_attempt_at`.
     assert_empty(claim(store, epoch, 10, 99).await);
-    assert_eq!(ids(&claim(store, epoch, 10, 100).await), vec![rows[3].id]);
+    assert_eq!(
+        claimed_ids(&claim(store, epoch, 10, 100).await),
+        vec![rows[3].id]
+    );
 }
 
 /// Claimed rows become `sending`, locked and counted, and are not handed out twice.
@@ -156,8 +193,12 @@ pub async fn outbox_claim_locks<S: Store>(store: &S) {
     let (_, rows) = enqueue_all(store, &[1, 2, 3]).await;
 
     let claimed = claim(store, epoch, 2, 10).await;
-    assert_eq!(ids(&claimed), vec![rows[0].id, rows[1].id]);
-    for sending in &claimed {
+    assert_eq!(claimed_ids(&claimed), vec![rows[0].id, rows[1].id]);
+    for ClaimedNotification {
+        notification: sending,
+        ..
+    } in &claimed
+    {
         assert_eq!(sending.status, NotificationStatus::Sending);
         assert_eq!(sending.attempts, 1);
         assert_eq!(sending.locked_until, Some(at(70)));
@@ -169,7 +210,10 @@ pub async fn outbox_claim_locks<S: Store>(store: &S) {
         (NotificationStatus::Pending, 0)
     );
 
-    assert_eq!(ids(&claim(store, epoch, 10, 11).await), vec![rows[2].id]);
+    assert_eq!(
+        claimed_ids(&claim(store, epoch, 10, 11).await),
+        vec![rows[2].id]
+    );
     assert_empty(claim(store, epoch, 10, 12).await);
 }
 
@@ -177,15 +221,21 @@ pub async fn outbox_claim_locks<S: Store>(store: &S) {
 pub async fn outbox_expired_lock_reclaimed<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let (_, rows) = enqueue_all(store, &[1]).await;
-    assert_eq!(claim(store, epoch, 10, 10).await.len(), 1);
+    let first = claim(store, epoch, 10, 10).await;
+    assert_eq!(first.len(), 1);
 
     assert_empty(claim(store, epoch, 10, 69).await);
     // The lock ends at exactly `locked_until`.
     let reclaimed = claim(store, epoch, 10, 70).await;
-    assert_eq!(ids(&reclaimed), vec![rows[0].id]);
-    assert_eq!(reclaimed[0].status, NotificationStatus::Sending);
-    assert_eq!(reclaimed[0].attempts, 2);
-    assert_eq!(reclaimed[0].locked_until, Some(at(130)));
+    assert_eq!(claimed_ids(&reclaimed), vec![rows[0].id]);
+    let row = &reclaimed[0].notification;
+    assert_eq!(row.status, NotificationStatus::Sending);
+    assert_eq!(row.attempts, 2);
+    assert_eq!(row.locked_until, Some(at(130)));
+    assert_ne!(
+        reclaimed[0].token, first[0].token,
+        "a reclaim is a new claim"
+    );
     assert_empty(claim(store, epoch, 10, 71).await);
 }
 
@@ -194,12 +244,13 @@ pub async fn outbox_mark_delivered<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let (_, rows) = enqueue_all(store, &[1]).await;
     let id = rows[0].id;
-    claim(store, epoch, 10, 10).await;
+    let claimed = claim(store, epoch, 10, 10).await[0].claim();
 
-    store
-        .mark_delivered(epoch, id, attempt(at(10), None), at(11))
-        .await
-        .unwrap();
+    recorded(
+        store
+            .mark_delivered(epoch, claimed, attempt(at(10), None), at(11))
+            .await,
+    );
     let detail = store.get_notification(id).await.unwrap();
     let delivered = detail.notification;
     assert_eq!(delivered.status, NotificationStatus::Delivered);
@@ -226,12 +277,13 @@ pub async fn outbox_mark_retry<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let (_, rows) = enqueue_all(store, &[1]).await;
     let id = rows[0].id;
-    claim(store, epoch, 10, 10).await;
+    let first = claim(store, epoch, 10, 10).await[0].claim();
 
-    store
-        .mark_retry(epoch, id, at(100), attempt(at(10), Some("boom")))
-        .await
-        .unwrap();
+    recorded(
+        store
+            .mark_retry(epoch, first, at(100), attempt(at(10), Some("boom")))
+            .await,
+    );
     let retrying = row(store, id).await;
     assert_eq!(retrying.status, NotificationStatus::Pending);
     assert_eq!(retrying.next_attempt_at, at(100));
@@ -242,12 +294,18 @@ pub async fn outbox_mark_retry<S: Store>(store: &S) {
 
     assert_empty(claim(store, epoch, 10, 99).await);
     let again = claim(store, epoch, 10, 100).await;
-    assert_eq!(ids(&again), vec![id]);
-    assert_eq!(again[0].attempts, 2);
-    store
-        .mark_retry(epoch, id, at(300), attempt(at(100), Some("still down")))
-        .await
-        .unwrap();
+    assert_eq!(claimed_ids(&again), vec![id]);
+    assert_eq!(again[0].notification.attempts, 2);
+    recorded(
+        store
+            .mark_retry(
+                epoch,
+                again[0].claim(),
+                at(300),
+                attempt(at(100), Some("still down")),
+            )
+            .await,
+    );
 
     let detail = store.get_notification(id).await.unwrap();
     assert_eq!(
@@ -293,12 +351,13 @@ pub async fn outbox_mark_dead_and_revive<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let (_, rows) = enqueue_all(store, &[1, 500]).await;
     let (id, pending) = (rows[0].id, rows[1].id);
-    claim(store, epoch, 10, 10).await;
+    let claimed = claim(store, epoch, 10, 10).await[0].claim();
 
-    store
-        .mark_dead(epoch, id, attempt(at(10), Some("gone")))
-        .await
-        .unwrap();
+    recorded(
+        store
+            .mark_dead(epoch, claimed, attempt(at(10), Some("gone")))
+            .await,
+    );
     let detail = store.get_notification(id).await.unwrap();
     let dead = detail.notification;
     assert_eq!(dead.status, NotificationStatus::Dead);
@@ -330,8 +389,8 @@ pub async fn outbox_mark_dead_and_revive<S: Store>(store: &S) {
         Err(StoreError::Conflict(_))
     );
     let claimed = claim(store, epoch, 10, 200).await;
-    assert_eq!(ids(&claimed), vec![id]);
-    assert_eq!(claimed[0].attempts, 1);
+    assert_eq!(claimed_ids(&claimed), vec![id]);
+    assert_eq!(claimed[0].notification.attempts, 1);
     assert_matches!(
         store.revive_notification(id, at(201)).await,
         Err(StoreError::Conflict(_))
@@ -344,47 +403,147 @@ pub async fn outbox_mark_dead_and_revive<S: Store>(store: &S) {
     );
 }
 
-/// The `mark_*` methods only accept rows that are `sending`.
-pub async fn outbox_mark_requires_sending<S: Store>(store: &S) {
+/// The `mark_*` methods only act on a row that is `sending` under the presented claim; any
+/// other claim is stale and changes nothing.
+pub async fn outbox_mark_requires_current_claim<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let (_, rows) = enqueue_all(store, &[1]).await;
     let id = rows[0].id;
     let before = store.get_notification(id).await.unwrap();
-    let conflict = |result: Result<(), StoreError>| {
-        assert_matches!(result, Err(StoreError::Conflict(_)));
-    };
 
-    conflict(
+    // Not claimed at all.
+    let unclaimed = foreign(id);
+    stale(
         store
-            .mark_delivered(epoch, id, attempt(at(1), None), at(2))
+            .mark_delivered(epoch, unclaimed, attempt(at(1), None), at(2))
             .await,
     );
-    conflict(
+    stale(
         store
-            .mark_retry(epoch, id, at(50), attempt(at(1), Some("x")))
+            .mark_retry(epoch, unclaimed, at(50), attempt(at(1), Some("x")))
             .await,
     );
-    conflict(store.mark_dead(epoch, id, attempt(at(1), Some("x"))).await);
+    stale(
+        store
+            .mark_dead(epoch, unclaimed, attempt(at(1), Some("x")))
+            .await,
+    );
     assert_eq!(store.get_notification(id).await.unwrap(), before);
 
-    claim(store, epoch, 10, 10).await;
-    store
-        .mark_delivered(epoch, id, attempt(at(10), None), at(11))
-        .await
-        .unwrap();
+    // Claimed, but under another token.
+    let claimed = claim(store, epoch, 10, 10).await[0].claim();
+    let sending = store.get_notification(id).await.unwrap();
+    stale(
+        store
+            .mark_delivered(epoch, foreign(id), attempt(at(10), None), at(11))
+            .await,
+    );
+    assert_eq!(store.get_notification(id).await.unwrap(), sending);
+
+    // Finished: the same claim cannot record a second result.
+    recorded(
+        store
+            .mark_delivered(epoch, claimed, attempt(at(10), None), at(11))
+            .await,
+    );
     let delivered = store.get_notification(id).await.unwrap();
-    conflict(
+    stale(
         store
-            .mark_delivered(epoch, id, attempt(at(12), None), at(13))
+            .mark_delivered(epoch, claimed, attempt(at(12), None), at(13))
             .await,
     );
-    conflict(
+    stale(
         store
-            .mark_retry(epoch, id, at(50), attempt(at(12), Some("x")))
+            .mark_retry(epoch, claimed, at(50), attempt(at(12), Some("x")))
             .await,
     );
-    conflict(store.mark_dead(epoch, id, attempt(at(12), Some("x"))).await);
+    stale(
+        store
+            .mark_dead(epoch, claimed, attempt(at(12), Some("x")))
+            .await,
+    );
+    assert_eq!(store.release_notifications(epoch, &[claimed]).await, Ok(0));
     assert_eq!(store.get_notification(id).await.unwrap(), delivered);
+
+    assert_matches!(
+        store
+            .mark_dead(
+                epoch,
+                foreign(NotificationId::generate()),
+                attempt(at(12), None)
+            )
+            .await,
+        Err(StoreError::NotFound { .. })
+    );
+}
+
+/// A send that outlived its claim cannot overwrite the outcome of the newer claim that took
+/// the row over, not even after the row was revived and claimed afresh.
+pub async fn outbox_stale_claim_cannot_overwrite<S: Store>(store: &S) {
+    let epoch = leader(store).await;
+    let (_, rows) = enqueue_all(store, &[1]).await;
+    let id = rows[0].id;
+    let late = claim(store, epoch, 10, 10).await[0].claim();
+    // The first send is still running when its lock expires; the row is reclaimed.
+    let newer = claim(store, epoch, 10, 70).await[0].claim();
+    assert_eq!(newer.id, id);
+    let sending = store.get_notification(id).await.unwrap();
+
+    // The late result of the first send changes nothing.
+    stale(
+        store
+            .mark_dead(epoch, late, attempt(at(80), Some("410 Gone")))
+            .await,
+    );
+    stale(
+        store
+            .mark_retry(epoch, late, at(500), attempt(at(80), Some("503")))
+            .await,
+    );
+    stale(
+        store
+            .mark_delivered(epoch, late, attempt(at(80), None), at(81))
+            .await,
+    );
+    assert_eq!(store.release_notifications(epoch, &[late]).await, Ok(0));
+    assert_eq!(store.get_notification(id).await.unwrap(), sending);
+
+    // The newer claim records its own outcome.
+    recorded(
+        store
+            .mark_dead(epoch, newer, attempt(at(90), Some("gone")))
+            .await,
+    );
+    let detail = store.get_notification(id).await.unwrap();
+    assert_eq!(detail.notification.status, NotificationStatus::Dead);
+    assert_eq!(detail.attempts.len(), 1);
+    assert_eq!(detail.attempts[0].attempt, 2);
+
+    // Revived and claimed again (attempts start over): the old claims stay stale.
+    store.revive_notification(id, at(100)).await.unwrap();
+    let revived = claim(store, epoch, 10, 100).await;
+    assert_eq!(revived[0].notification.attempts, 1);
+    let current = revived[0].claim();
+    assert_ne!(current.token, late.token);
+    assert_ne!(current.token, newer.token);
+    for old in [late, newer] {
+        stale(
+            store
+                .mark_delivered(epoch, old, attempt(at(101), None), at(101))
+                .await,
+        );
+    }
+    assert_eq!(
+        store.release_notifications(epoch, &[late, newer]).await,
+        Ok(0)
+    );
+    assert_eq!(row(store, id).await.status, NotificationStatus::Sending);
+    recorded(
+        store
+            .mark_delivered(epoch, current, attempt(at(102), None), at(103))
+            .await,
+    );
+    assert_eq!(row(store, id).await.status, NotificationStatus::Delivered);
 }
 
 /// Releasing gives claimed rows back without consuming an attempt.
@@ -392,12 +551,13 @@ pub async fn outbox_release<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let (_, rows) = enqueue_all(store, &[1, 2, 3]).await;
     let (first, second, third) = (rows[0].id, rows[1].id, rows[2].id);
-    assert_eq!(ids(&claim(store, epoch, 2, 10).await), vec![first, second]);
+    let claimed = claim(store, epoch, 2, 10).await;
+    assert_eq!(claimed_ids(&claimed), vec![first, second]);
 
-    let unknown = NotificationId::generate();
+    let unknown = foreign(NotificationId::generate());
     assert_eq!(
         store
-            .release_notifications(epoch, &[first, third, unknown])
+            .release_notifications(epoch, &[claimed[0].claim(), foreign(third), unknown])
             .await
             .unwrap(),
         1
@@ -417,8 +577,8 @@ pub async fn outbox_release<S: Store>(store: &S) {
 
     // Released rows are due at once.
     let claimed = claim(store, epoch, 10, 11).await;
-    assert_eq!(ids(&claimed), vec![first, third]);
-    assert_eq!(claimed[0].attempts, 1);
+    assert_eq!(claimed_ids(&claimed), vec![first, third]);
+    assert_eq!(claimed[0].notification.attempts, 1);
 }
 
 /// Suppressed rows never move.
@@ -442,14 +602,16 @@ pub async fn outbox_suppressed_never_claimed<S: Store>(store: &S) {
         store.revive_notification(new.id, at(2)).await,
         Err(StoreError::Conflict(_))
     );
-    assert_matches!(
+    stale(
         store
-            .mark_delivered(epoch, new.id, attempt(at(2), None), at(3))
+            .mark_delivered(epoch, foreign(new.id), attempt(at(2), None), at(3))
             .await,
-        Err(StoreError::Conflict(_))
     );
     assert_eq!(
-        store.release_notifications(epoch, &[new.id]).await.unwrap(),
+        store
+            .release_notifications(epoch, &[foreign(new.id)])
+            .await
+            .unwrap(),
         0
     );
     assert_eq!(store.get_notification(new.id).await.unwrap(), before);
@@ -481,7 +643,8 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         }
     );
 
-    assert_eq!(claim(store, epoch, 3, 10).await.len(), 3);
+    let claimed = claim(store, epoch, 3, 10).await;
+    assert_eq!(claimed_ids(&claimed), ids_of(&rows[..3]));
     assert_eq!(
         store.outbox_counts().await.unwrap(),
         OutboxCounts {
@@ -491,14 +654,16 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         }
     );
 
-    store
-        .mark_delivered(epoch, rows[0].id, attempt(at(10), None), at(11))
-        .await
-        .unwrap();
-    store
-        .mark_dead(epoch, rows[1].id, attempt(at(10), Some("gone")))
-        .await
-        .unwrap();
+    recorded(
+        store
+            .mark_delivered(epoch, claimed[0].claim(), attempt(at(10), None), at(11))
+            .await,
+    );
+    recorded(
+        store
+            .mark_dead(epoch, claimed[1].claim(), attempt(at(10), Some("gone")))
+            .await,
+    );
     assert_eq!(
         store.outbox_counts().await.unwrap(),
         OutboxCounts {
@@ -508,10 +673,16 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         }
     );
 
-    store
-        .mark_retry(epoch, rows[2].id, at(99), attempt(at(10), Some("x")))
-        .await
-        .unwrap();
+    recorded(
+        store
+            .mark_retry(
+                epoch,
+                claimed[2].claim(),
+                at(99),
+                attempt(at(10), Some("x")),
+            )
+            .await,
+    );
     assert_eq!(
         store.outbox_counts().await.unwrap(),
         OutboxCounts {
@@ -986,26 +1157,30 @@ pub async fn retention_notifications<S: Store>(store: &S) {
             .await
             .unwrap();
         assert_eq!(claimed.len(), 1);
+        claimed[0].claim()
     };
 
     let dead = enqueue(day(50), false).await;
-    claim_one(day(50)).await;
-    store
-        .mark_dead(epoch, dead, attempt(day(50), Some("gone")))
-        .await
-        .unwrap();
+    let claimed = claim_one(day(50)).await;
+    recorded(
+        store
+            .mark_dead(epoch, claimed, attempt(day(50), Some("gone")))
+            .await,
+    );
     let delivered_old = enqueue(day(94), false).await;
-    claim_one(day(94)).await;
-    store
-        .mark_delivered(epoch, delivered_old, attempt(day(94), None), day(94))
-        .await
-        .unwrap();
+    let claimed = claim_one(day(94)).await;
+    recorded(
+        store
+            .mark_delivered(epoch, claimed, attempt(day(94), None), day(94))
+            .await,
+    );
     let delivered_fresh = enqueue(day(98), false).await;
-    claim_one(day(98)).await;
-    store
-        .mark_delivered(epoch, delivered_fresh, attempt(day(98), None), day(98))
-        .await
-        .unwrap();
+    let claimed = claim_one(day(98)).await;
+    recorded(
+        store
+            .mark_delivered(epoch, claimed, attempt(day(98), None), day(98))
+            .await,
+    );
     let sending = enqueue(day(60), false).await;
     claim_one(day(99)).await;
     let suppressed_old = enqueue(day(94), true).await;

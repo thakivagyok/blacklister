@@ -1,12 +1,12 @@
 {
-  "db_name": "PostgreSQL",
-  "query": "WITH due AS (\n                 SELECT id FROM notifications\n                 WHERE (status = 'pending' AND next_attempt_at <= $1)\n                    OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1))\n                 ORDER BY next_attempt_at, id\n                 LIMIT $2\n                 FOR UPDATE SKIP LOCKED\n             )\n             UPDATE notifications AS n\n             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1\n             FROM due\n             WHERE n.id = due.id\n             RETURNING n.id, n.channel_id, n.dedupe_key, n.payload, n.status, n.attempts,\n                       n.next_attempt_at, n.locked_until, n.last_error, n.last_http_status,\n                       n.created_at, n.delivered_at",
+  "db_name": "SQLite",
+  "query": "UPDATE notifications\n               SET status = 'sending', locked_until = ?2, attempts = attempts + 1,\n                   claim_seq = claim_seq + 1\n               WHERE id IN (\n                   SELECT id FROM notifications\n                   WHERE (status = 'pending' AND next_attempt_at <= ?1)\n                      OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= ?1))\n                   ORDER BY next_attempt_at, id\n                   LIMIT ?3)\n               RETURNING id AS \"id!\", channel_id AS \"channel_id!\", dedupe_key AS \"dedupe_key!\",\n                         payload AS \"payload!\", status AS \"status!\", attempts AS \"attempts!\",\n                         next_attempt_at AS \"next_attempt_at!: Ts\",\n                         locked_until AS \"locked_until: Ts\", last_error, last_http_status,\n                         created_at AS \"created_at!: Ts\", delivered_at AS \"delivered_at: Ts\",\n                         claim_seq AS \"claim_seq!\"",
   "describe": {
     "columns": [
       {
+        "name": "id!",
         "ordinal": 0,
-        "name": "id",
-        "type_info": "Uuid",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -15,9 +15,9 @@
         }
       },
       {
+        "name": "channel_id!",
         "ordinal": 1,
-        "name": "channel_id",
-        "type_info": "Uuid",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -26,8 +26,8 @@
         }
       },
       {
+        "name": "dedupe_key!",
         "ordinal": 2,
-        "name": "dedupe_key",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -37,9 +37,9 @@
         }
       },
       {
+        "name": "payload!",
         "ordinal": 3,
-        "name": "payload",
-        "type_info": "Jsonb",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -48,8 +48,8 @@
         }
       },
       {
+        "name": "status!",
         "ordinal": 4,
-        "name": "status",
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -59,9 +59,9 @@
         }
       },
       {
+        "name": "attempts!",
         "ordinal": 5,
-        "name": "attempts",
-        "type_info": "Int8",
+        "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -70,9 +70,9 @@
         }
       },
       {
+        "name": "next_attempt_at!: Ts",
         "ordinal": 6,
-        "name": "next_attempt_at",
-        "type_info": "Timestamptz",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -81,9 +81,9 @@
         }
       },
       {
+        "name": "locked_until: Ts",
         "ordinal": 7,
-        "name": "locked_until",
-        "type_info": "Timestamptz",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -92,8 +92,8 @@
         }
       },
       {
-        "ordinal": 8,
         "name": "last_error",
+        "ordinal": 8,
         "type_info": "Text",
         "origin": {
           "Table": {
@@ -103,9 +103,9 @@
         }
       },
       {
-        "ordinal": 9,
         "name": "last_http_status",
-        "type_info": "Int4",
+        "ordinal": 9,
+        "type_info": "Integer",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -114,9 +114,9 @@
         }
       },
       {
+        "name": "created_at!: Ts",
         "ordinal": 10,
-        "name": "created_at",
-        "type_info": "Timestamptz",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
@@ -125,23 +125,30 @@
         }
       },
       {
+        "name": "delivered_at: Ts",
         "ordinal": 11,
-        "name": "delivered_at",
-        "type_info": "Timestamptz",
+        "type_info": "Text",
         "origin": {
           "Table": {
             "table": "notifications",
             "name": "delivered_at"
           }
         }
+      },
+      {
+        "name": "claim_seq!",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "claim_seq"
+          }
+        }
       }
     ],
     "parameters": {
-      "Left": [
-        "Timestamptz",
-        "Int8",
-        "Timestamptz"
-      ]
+      "Right": 3
     },
     "nullable": [
       false,
@@ -155,8 +162,9 @@
       true,
       true,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "7c6489125e3cc71995263aa94a159f346c251b1fd69bcc43fd346918f41719e8"
+  "hash": "e33a9e72b2f4fab0454ce751f9ab8bab4f3610fba08a26956dcb284c10262b70"
 }
