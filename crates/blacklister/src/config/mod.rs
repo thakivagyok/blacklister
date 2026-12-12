@@ -185,6 +185,8 @@ pub(crate) struct ScanSettings {
     pub(crate) health_probe_interval: Duration,
     /// Largest accepted target blocks.
     pub(crate) cidr_limits: CidrLimits,
+    /// Upper bound of distinct addresses in one scan; a larger scope fails the scan.
+    pub(crate) max_addresses: u64,
     /// Defaults of new RBLs.
     pub(crate) rbl_defaults: RblDefaults,
 }
@@ -285,6 +287,7 @@ impl Config {
             },
             recheck_delay: self.scan.recheck_delay,
             health_interval: self.scan.health_probe_interval,
+            max_scan_addresses: self.scan.max_addresses,
             circuit_breaker: CircuitBreakerConfig {
                 max_error_percent: self.scan.circuit_breaker_max_error_percent,
                 ..CircuitBreakerConfig::default()

@@ -5,8 +5,8 @@ use std::net::Ipv4Addr;
 
 use blacklister_core::{
     domain::Cidr,
-    storage::{NewTarget, PageRequest, StoreError, TargetFilter, TargetRepo},
-    testkit::{MemoryStore, test_epoch},
+    storage::{NewTarget, PageRequest, ScanRepo, StoreError, TargetFilter, TargetRepo},
+    testkit::{Fault, MemoryStore, test_epoch},
 };
 
 blacklister_core::storage_contract_tests!(async { MemoryStore::new() });
@@ -60,4 +60,36 @@ async fn memory_store_counts_calls() {
     assert!(store.create_target(target(), test_epoch()).await.is_err());
     store.create_target(target(), test_epoch()).await.unwrap();
     assert_eq!(store.call_count(), 2);
+}
+
+#[tokio::test]
+async fn memory_store_inject_targets_one_method() {
+    let store = MemoryStore::new();
+    store.inject("running_runs", Fault::Error, 2);
+    // Other methods are unaffected.
+    assert_eq!(target_count(&store).await, Ok(0));
+    assert_eq!(
+        store.running_runs().await,
+        Err(StoreError::Backend(
+            "injected failure of running_runs".to_owned()
+        ))
+    );
+    assert!(store.running_runs().await.is_err());
+    assert_eq!(store.running_runs().await, Ok(Vec::new()));
+    // `0` removes a fault.
+    store.inject("running_runs", Fault::Error, 5);
+    store.inject("running_runs", Fault::Error, 0);
+    assert_eq!(store.running_runs().await, Ok(Vec::new()));
+}
+
+#[tokio::test]
+async fn memory_store_inject_can_panic() {
+    let store = MemoryStore::new();
+    store.inject("running_runs", Fault::Panic, 1);
+    let panicking = store.clone();
+    let result = tokio::spawn(async move { panicking.running_runs().await }).await;
+    assert!(result.unwrap_err().is_panic());
+    // The store stays usable, and the fault was used up.
+    assert_eq!(store.running_runs().await, Ok(Vec::new()));
+    assert_eq!(target_count(&store).await, Ok(0));
 }

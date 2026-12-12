@@ -365,6 +365,7 @@ fn engine_config_follows_the_settings() {
             &format!(
                 "{}\n[scan]\nmax_concurrency = 16\ncircuit_breaker_max_error_percent = 40\n\
                  mass_clear_max_share_percent = 25\nstartup_scan = false\n\
+                 max_addresses = 5000\n\
                  [notify]\nmax_attempts = 5\nmax_backoff_secs = 3600\n\
                  [retention]\nevents_days = 10\n",
                 keyrings()
@@ -378,6 +379,7 @@ fn engine_config_follows_the_settings() {
         assert_eq!(engine.dns.timeout, Duration::from_secs(3));
         assert_eq!(engine.circuit_breaker.max_error_percent, 40);
         assert_eq!(engine.mass_clear.max_share_percent, 25);
+        assert_eq!(engine.max_scan_addresses, 5000);
         assert_eq!(engine.outbox.backoff.max_attempts, 5);
         assert_eq!(engine.outbox.backoff.cap, Duration::from_hours(1));
         assert_eq!(engine.retention.events, Duration::from_hours(240));

@@ -388,6 +388,7 @@ fn convert_scan(scan: &RawScan) -> Result<ScanSettings, Problem> {
             min_v4_prefix: scan.min_ipv4_prefix_len,
             min_v6_prefix: scan.min_ipv6_prefix_len,
         },
+        max_addresses: scan.max_addresses,
         rbl_defaults: RblDefaults {
             confirm_listed: non_zero_u8(
                 "scan.rbl_defaults.confirm_listed",

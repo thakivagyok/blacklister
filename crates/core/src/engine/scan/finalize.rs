@@ -9,12 +9,23 @@
 //! mid-scan, so a partial digest cannot be sent and a crash cannot lose transitions that were
 //! already committed.
 //!
+//! [`finalize_with_retry`] retries a transient failure with bounded backoff while this
+//! replica leads, so that a database hiccup at the end of a scan neither loses the digest nor
+//! leaves the run `running` (which would block every later scan).
+//!
 //! Recovery: after acquiring the lease, the new leader finalizes every run returned by
 //! [`ScanRepo::running_runs`] as `interrupted` under its own epoch, which emits their digests.
+//! The scheduler does the same when storage reports a running run that no scan of its own
+//! owns (a run whose finalization gave up).
 
 use std::{collections::BTreeSet, sync::Arc, time::Duration};
 
-use super::{metrics, writer::event_notifications};
+use tokio_util::sync::CancellationToken;
+
+use super::{
+    metrics::{self, ScanFault},
+    writer::event_notifications,
+};
 use crate::{
     domain::{
         Event, EventBody, EventId, EventSource, NotificationData, NotificationId,
@@ -128,6 +139,94 @@ pub(crate) async fn finalize<D: Deps>(
     Ok(finished)
 }
 
+/// Finalization attempts while leading, the first included.
+const FINALIZE_ATTEMPTS: u32 = 8;
+/// Wait before the second attempt; doubled after every further failure.
+const FINALIZE_FIRST_BACKOFF: Duration = Duration::from_secs(1);
+/// Upper bound of the wait between two attempts.
+const FINALIZE_MAX_BACKOFF: Duration = Duration::from_secs(30);
+
+/// [`finalize`] with retries. Returns the finalized run, or `None` when the run could not
+/// be finalized by this replica (it then stays `running` and is recovered as `interrupted`
+/// by the next start or the next leader).
+///
+/// - Backend errors are retried with exponential backoff ([`FINALIZE_ATTEMPTS`] attempts,
+///   about 90 s in total) as long as `term` is not cancelled.
+/// - Once `term` is cancelled (lease lost or shutdown), one last attempt runs within the
+///   writer's shutdown budget.
+/// - A fenced epoch ends the attempts at once: another replica leads and recovers the run.
+/// - A conflict means the run is no longer `running` (an earlier attempt committed although
+///   its reply was lost, or another recovery finalized it): the stored run is returned.
+pub(crate) async fn finalize_with_retry<D: Deps>(
+    ctx: &EngineContext<D>,
+    epoch: LeaseEpoch,
+    run: &ScanRun,
+    status: ScanStatus,
+    counters: ScanCounters,
+    error: Option<String>,
+    term: &CancellationToken,
+) -> Option<ScanRun> {
+    let mut backoff = FINALIZE_FIRST_BACKOFF;
+    let mut attempt = 1;
+    loop {
+        let last_chance = term.is_cancelled();
+        let finalizing = finalize(ctx, epoch, run, status, counters, error.clone());
+        let result = if last_chance {
+            if let Ok(result) = tokio::time::timeout(ctx.config.shutdown.writer, finalizing).await {
+                result
+            } else {
+                tracing::error!(scan = %run.id, "finalizing the scan ran out of its shutdown budget; it will be recovered as interrupted");
+                return None;
+            }
+        } else {
+            finalizing.await
+        };
+        match result {
+            Ok(finished) => return Some(finished),
+            Err(StoreError::Fenced { .. }) => {
+                tracing::warn!(scan = %run.id, "finalizing the scan was fenced; the next leader recovers it");
+                return None;
+            }
+            Err(StoreError::Conflict(reason)) => {
+                tracing::warn!(scan = %run.id, %reason, "the scan was already finalized");
+                return ctx
+                    .deps
+                    .store()
+                    .get_run(run.id)
+                    .await
+                    .ok()
+                    .filter(|stored| stored.status.is_terminal());
+            }
+            Err(error @ StoreError::Backend(_)) if !last_chance && attempt < FINALIZE_ATTEMPTS => {
+                metrics::scan_fault(ScanFault::FinalizeRetried);
+                tracing::warn!(
+                    scan = %run.id,
+                    %error,
+                    attempt,
+                    retry_in = ?backoff,
+                    "finalizing the scan failed; retrying"
+                );
+                tokio::select! {
+                    () = term.cancelled() => {}
+                    () = tokio::time::sleep(backoff) => {}
+                }
+                backoff = backoff.saturating_mul(2).min(FINALIZE_MAX_BACKOFF);
+                attempt += 1;
+            }
+            Err(error) => {
+                metrics::scan_fault(ScanFault::FinalizeGaveUp);
+                tracing::error!(
+                    scan = %run.id,
+                    %error,
+                    attempt,
+                    "finalizing the scan failed; it stays running until it is recovered as interrupted"
+                );
+                return None;
+            }
+        }
+    }
+}
+
 /// Finalizes every run left `running` by a previous leader as `interrupted`. Returns how
 /// many runs were recovered.
 pub(crate) async fn recover_orphaned_runs<D: Deps>(
@@ -148,7 +247,10 @@ pub(crate) async fn recover_orphaned_runs<D: Deps>(
         )
         .await
         {
-            Ok(_) => recovered += 1,
+            Ok(_) => {
+                metrics::scan_fault(ScanFault::OrphanRecovered);
+                recovered += 1;
+            }
             // Someone else finalized it in the meantime.
             Err(StoreError::Conflict(_)) => {}
             Err(error) => return Err(error),
