@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/banner.svg" alt="blacklister: know the minute your IPs land on a blocklist" width="100%">
-</p>
+<h1 align="center">blacklister</h1>
 
 <p align="center">
   <strong>Self-hosted DNSBL monitoring for the IPs that send your mail.</strong><br>

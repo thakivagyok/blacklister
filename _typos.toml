@@ -3,7 +3,6 @@ extend-exclude = [
   "Cargo.lock",
   "**/.sqlx/*.json",
   "CHANGELOG.md",
-  "*.svg",
 ]
 
 [default]
