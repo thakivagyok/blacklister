@@ -1,0 +1,17 @@
+---
+source: crates/blacklister/src/api/resources/keys/tests.rs
+expression: "redact(body.clone(), &[\"id\", \"key_id\", \"token\", \"created_at\"])"
+---
+{
+  "created_at": "[created_at]",
+  "expires_at": null,
+  "id": "[id]",
+  "key_id": "[key_id]",
+  "last_used_at": null,
+  "name": "ci",
+  "revoked_at": null,
+  "scopes": [
+    "read"
+  ],
+  "token": "[token]"
+}
