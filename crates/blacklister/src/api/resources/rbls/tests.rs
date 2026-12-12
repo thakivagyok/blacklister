@@ -429,7 +429,7 @@ async fn builtin_rbls_cannot_be_deleted() {
         .send()
         .await
         .assert_status(StatusCode::OK);
-    assert!(audit_actions(&app).await.is_empty());
+    assert_eq!(audit_actions(&app).await.len(), 0);
 
     // Disabling is the way out.
     let disabled = app
