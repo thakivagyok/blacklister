@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) AS \"count!\"\n               FROM listing_state AS ls\n               WHERE ls.rbl_id = $1 AND ls.status = 'listed'\n                 AND EXISTS (SELECT FROM targets AS t WHERE t.enabled AND t.cidr >>= ls.ip)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Uuid"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "7aadc0aac16b829eed7da135f4eb6a977bef2c81918da48e727cccd56b29111d"
+}

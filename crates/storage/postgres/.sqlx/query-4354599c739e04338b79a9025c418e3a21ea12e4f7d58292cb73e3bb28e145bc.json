@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications\n             SET status = 'pending', locked_until = NULL, attempts = GREATEST(attempts - 1, 0)\n             WHERE id = ANY ($1) AND status = 'sending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4354599c739e04338b79a9025c418e3a21ea12e4f7d58292cb73e3bb28e145bc"
+}

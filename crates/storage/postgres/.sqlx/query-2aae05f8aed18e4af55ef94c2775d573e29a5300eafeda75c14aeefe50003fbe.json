@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM listing_state AS ls\n         WHERE NOT EXISTS (SELECT FROM targets AS t WHERE t.enabled AND t.cidr >>= ls.ip)\n           AND (ls.last_checked_at IS NULL OR ls.last_checked_at < $1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "2aae05f8aed18e4af55ef94c2775d573e29a5300eafeda75c14aeefe50003fbe"
+}

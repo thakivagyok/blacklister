@@ -1,19 +1,28 @@
 [package]
 name = "storage-postgres"
 version = "0.1.0"
-description = "postgres backend for the blacklister storage traits."
 edition.workspace = true
 rust-version.workspace = true
+description = "postgres backend for the blacklister storage traits."
+repository.workspace = true
 license.workspace = true
 publish.workspace = true
-repository.workspace = true
 
 [dependencies]
 blacklister-core.workspace = true
+ipnet.workspace = true
+jiff.workspace = true
+jiff-sqlx = { workspace = true, features = ["postgres"] }
+serde.workspace = true
+serde_json.workspace = true
 sqlx = { workspace = true, features = ["ipnet", "postgres"] }
+uuid.workspace = true
 
 [dev-dependencies]
 blacklister-core = { workspace = true, features = ["testkit"] }
+testcontainers.workspace = true
+testcontainers-modules = { workspace = true, features = ["postgres"] }
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

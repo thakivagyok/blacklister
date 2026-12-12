@@ -1,0 +1,19 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE targets\n             SET cidr = $2, labels = $3, description = $4, enabled = $5, updated_at = $6\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Cidr",
+        "TextArray",
+        "Text",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7566686c4c7a5ee0b51eb6c62fc8357daef4b0100999cb3b30a60ea1c7731a48"
+}

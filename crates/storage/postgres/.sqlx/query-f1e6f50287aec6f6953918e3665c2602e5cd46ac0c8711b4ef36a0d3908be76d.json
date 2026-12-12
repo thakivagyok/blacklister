@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO rbl_probes (rbl_id, kind, ip, outcome, passed, detail, duration_ms, at)\n             SELECT rbl_id, kind, ip, outcome, passed, detail, duration_ms, at\n             FROM UNNEST($1::uuid[], $2::text[], $3::inet[], $4::jsonb[], $5::boolean[],\n                         $6::text[], $7::bigint[], $8::timestamptz[])\n                  WITH ORDINALITY\n                  AS input (rbl_id, kind, ip, outcome, passed, detail, duration_ms, at, ord)\n             ORDER BY ord",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TextArray",
+        "InetArray",
+        "JsonbArray",
+        "BoolArray",
+        "TextArray",
+        "Int8Array",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f1e6f50287aec6f6953918e3665c2602e5cd46ac0c8711b4ef36a0d3908be76d"
+}

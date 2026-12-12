@@ -1,0 +1,184 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ip, rbl_id, status, since, pending_status, pending_count, pending_since,\n                    consecutive_errors, severity, last_checked_at, last_success_at, last_answer,\n                    last_error, last_scan_id\n             FROM listing_state WHERE ip = $1\n             ORDER BY rbl_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ip",
+        "type_info": "Inet",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "ip"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "rbl_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "rbl_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "pending_status",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "pending_status"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "pending_count",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "pending_count"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "pending_since",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "pending_since"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "consecutive_errors",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "consecutive_errors"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "severity",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "last_checked_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_checked_at"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "last_success_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_success_at"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
+        "name": "last_answer",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_answer"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "last_error",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "last_scan_id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_scan_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Inet"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "b2d910510580c61bafa4ef42d7fc93c4f78f482581405c50c217aa54bff4c522"
+}
