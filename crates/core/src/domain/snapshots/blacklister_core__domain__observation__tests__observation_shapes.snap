@@ -1,0 +1,47 @@
+---
+source: crates/core/src/domain/observation.rs
+expression: "vec![listed(&[lo(2), lo(4)],\n&[lo(99)]).with_txt(Some(vec![\"see https://example.org\".into()])),\nnot_listed(NotListedReason::NoData),\nerror(ObservationError::Refused\n{\n    code: err(254), reason: RefusalReason::PublicResolver, meaning:\n    \"public resolver\".into(),\n}),\nerror(ObservationError::Hijacked\n{ answers: vec![Ipv4Addr::new(203, 0, 113, 10)] }),\nerror(ObservationError::CircuitOpen),]"
+---
+[
+  {
+    "status": "listed",
+    "codes": [
+      "127.0.0.2",
+      "127.0.0.4"
+    ],
+    "unknown_extra_codes": [
+      "127.0.0.99"
+    ],
+    "txt": [
+      "see https://example.org"
+    ]
+  },
+  {
+    "status": "not_listed",
+    "reason": "no_data"
+  },
+  {
+    "status": "error",
+    "error": {
+      "kind": "refused",
+      "code": "127.255.255.254",
+      "reason": "public_resolver",
+      "meaning": "public resolver"
+    }
+  },
+  {
+    "status": "error",
+    "error": {
+      "kind": "hijacked",
+      "answers": [
+        "203.0.113.10"
+      ]
+    }
+  },
+  {
+    "status": "error",
+    "error": {
+      "kind": "circuit_open"
+    }
+  }
+]

@@ -1,0 +1,34 @@
+---
+source: crates/core/src/domain/event.rs
+expression: "event(EventBody::ListingListed(listing(1, Severity::High, &[\"mail\"])))"
+---
+{
+  "scan_id": "01900000-0000-7000-8000-000000000009",
+  "source": "scan",
+  "type": "listing.listed",
+  "data": {
+    "event_id": "01900000-0000-7000-8000-000000000065",
+    "occurred_at": "2027-01-15T08:00:10Z",
+    "ip": "198.41.0.4",
+    "rbl": {
+      "id": "01900000-0000-7000-8000-000000000001",
+      "zone": "zen.spamhaus.org",
+      "name": "Spamhaus ZEN"
+    },
+    "from": "not_listed",
+    "to": "listed",
+    "severity": "high",
+    "codes": [
+      "127.0.0.2"
+    ],
+    "meanings": [
+      "SBL (Spamhaus Block List)"
+    ],
+    "txt": [
+      "https://check.spamhaus.org/listed/?searchterm=198.41.0.4"
+    ],
+    "labels": [
+      "mail"
+    ]
+  }
+}

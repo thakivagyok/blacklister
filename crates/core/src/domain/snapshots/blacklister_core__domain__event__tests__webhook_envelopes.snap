@@ -1,0 +1,179 @@
+---
+source: crates/core/src/domain/event.rs
+expression: payloads
+---
+[
+  {
+    "timestamp": "2027-01-15T08:00:31Z",
+    "type": "scan.digest",
+    "data": {
+      "scan": {
+        "id": "01900000-0000-7000-8000-000000000009",
+        "trigger": "schedule",
+        "status": "completed",
+        "started_at": "2027-01-15T08:00:00Z",
+        "finished_at": "2027-01-15T08:00:30Z",
+        "counters": {
+          "ips_total": 2,
+          "checks_total": 4,
+          "checks_done": 4,
+          "listed": 1,
+          "not_listed": 3,
+          "errors": 0,
+          "skipped": 0,
+          "transitions": 2
+        }
+      },
+      "listed": [
+        {
+          "event_id": "01900000-0000-7000-8000-000000000065",
+          "occurred_at": "2027-01-15T08:00:10Z",
+          "ip": "198.41.0.4",
+          "rbl": {
+            "id": "01900000-0000-7000-8000-000000000001",
+            "zone": "zen.spamhaus.org",
+            "name": "Spamhaus ZEN"
+          },
+          "from": "not_listed",
+          "to": "listed",
+          "severity": "critical",
+          "codes": [
+            "127.0.0.2"
+          ],
+          "meanings": [
+            "SBL (Spamhaus Block List)"
+          ],
+          "txt": [
+            "https://check.spamhaus.org/listed/?searchterm=198.41.0.4"
+          ],
+          "labels": [
+            "mail"
+          ]
+        }
+      ],
+      "cleared": [
+        {
+          "event_id": "01900000-0000-7000-8000-000000000066",
+          "occurred_at": "2027-01-15T08:00:10Z",
+          "ip": "198.41.0.4",
+          "rbl": {
+            "id": "01900000-0000-7000-8000-000000000001",
+            "zone": "zen.spamhaus.org",
+            "name": "Spamhaus ZEN"
+          },
+          "from": "listed",
+          "to": "not_listed",
+          "severity": "critical",
+          "codes": [],
+          "meanings": [],
+          "txt": [],
+          "labels": [
+            "mail"
+          ]
+        }
+      ],
+      "health_changes": [
+        {
+          "event_id": "01900000-0000-7000-8000-0000000000c8",
+          "occurred_at": "2027-01-15T08:00:05Z",
+          "rbl": {
+            "id": "01900000-0000-7000-8000-000000000001",
+            "zone": "zen.spamhaus.org",
+            "name": "Spamhaus ZEN"
+          },
+          "from": "up",
+          "to": "down",
+          "reason": "127.0.0.2 (PositiveV4): test point is not listed"
+        }
+      ],
+      "failure": null
+    }
+  },
+  {
+    "timestamp": "2027-01-15T08:00:11Z",
+    "type": "listing.listed",
+    "data": {
+      "event_id": "01900000-0000-7000-8000-000000000065",
+      "occurred_at": "2027-01-15T08:00:10Z",
+      "ip": "198.41.0.4",
+      "rbl": {
+        "id": "01900000-0000-7000-8000-000000000001",
+        "zone": "zen.spamhaus.org",
+        "name": "Spamhaus ZEN"
+      },
+      "from": "not_listed",
+      "to": "listed",
+      "severity": "critical",
+      "codes": [
+        "127.0.0.2"
+      ],
+      "meanings": [
+        "SBL (Spamhaus Block List)"
+      ],
+      "txt": [
+        "https://check.spamhaus.org/listed/?searchterm=198.41.0.4"
+      ],
+      "labels": [
+        "mail"
+      ]
+    }
+  },
+  {
+    "timestamp": "2027-01-15T08:00:11Z",
+    "type": "listing.cleared",
+    "data": {
+      "event_id": "01900000-0000-7000-8000-000000000066",
+      "occurred_at": "2027-01-15T08:00:10Z",
+      "ip": "198.41.0.4",
+      "rbl": {
+        "id": "01900000-0000-7000-8000-000000000001",
+        "zone": "zen.spamhaus.org",
+        "name": "Spamhaus ZEN"
+      },
+      "from": "listed",
+      "to": "not_listed",
+      "severity": "critical",
+      "codes": [],
+      "meanings": [],
+      "txt": [],
+      "labels": [
+        "mail"
+      ]
+    }
+  },
+  {
+    "timestamp": "2027-01-15T08:00:06Z",
+    "type": "rbl.health_changed",
+    "data": {
+      "event_id": "01900000-0000-7000-8000-0000000000c8",
+      "occurred_at": "2027-01-15T08:00:05Z",
+      "rbl": {
+        "id": "01900000-0000-7000-8000-000000000001",
+        "zone": "zen.spamhaus.org",
+        "name": "Spamhaus ZEN"
+      },
+      "from": "up",
+      "to": "down",
+      "reason": "127.0.0.2 (PositiveV4): test point is not listed"
+    }
+  },
+  {
+    "timestamp": "2027-01-15T08:00:21Z",
+    "type": "scan.failed",
+    "data": {
+      "event_id": "01900000-0000-7000-8000-00000000012c",
+      "occurred_at": "2027-01-15T08:00:20Z",
+      "scan_id": "01900000-0000-7000-8000-000000000009",
+      "trigger": "schedule",
+      "error": "database unavailable"
+    }
+  },
+  {
+    "timestamp": "2027-01-15T08:00:01Z",
+    "type": "test",
+    "data": {
+      "channel_id": "01900000-0000-7000-8000-000000000007",
+      "message": "blacklister test notification"
+    }
+  }
+]

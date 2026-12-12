@@ -1,0 +1,171 @@
+---
+source: crates/core/src/domain/catalog.rs
+expression: "catalog.iter().map(|e|\n{\n    let severities: BTreeSet<_> =\n    e.definition.listed_codes.values().map(|c| c.severity).collect();\n    serde_json::json!({\n        \"zone\": e.definition.zone, \"enabled\": e.enabled, \"ipv4\":\n        e.definition.families.ipv4, \"ipv6\": e.definition.families.ipv6,\n        \"severities\": severities,\n    })\n}).collect::<Vec<_>>()"
+---
+[
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": true,
+    "severities": [
+      "info",
+      "high",
+      "critical"
+    ],
+    "zone": "zen.spamhaus.org"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "high"
+    ],
+    "zone": "b.barracudacentral.org"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "high"
+    ],
+    "zone": "bl.spamcop.net"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": true,
+    "severities": [
+      "high"
+    ],
+    "zone": "dnsbl.dronebl.org"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "low",
+      "high"
+    ],
+    "zone": "bl.mailspike.net"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "medium"
+    ],
+    "zone": "psbl.surriel.com"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "medium"
+    ],
+    "zone": "dnsbl-1.uceprotect.net"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "info"
+    ],
+    "zone": "dnsbl-2.uceprotect.net"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "info"
+    ],
+    "zone": "dnsbl-3.uceprotect.net"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": true,
+    "severities": [
+      "medium"
+    ],
+    "zone": "bl.blocklist.de"
+  },
+  {
+    "enabled": true,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "medium"
+    ],
+    "zone": "all.spamrats.com"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "low"
+    ],
+    "zone": "ips.backscatterer.org"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": true,
+    "severities": [
+      "low"
+    ],
+    "zone": "all.s5h.net"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "low"
+    ],
+    "zone": "bl.spameatingmonkey.net"
+  },
+  {
+    "enabled": false,
+    "ipv4": false,
+    "ipv6": true,
+    "severities": [
+      "low"
+    ],
+    "zone": "bl.ipv6.spameatingmonkey.net"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "low"
+    ],
+    "zone": "bl.0spam.org"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "low"
+    ],
+    "zone": "bl.nordspam.com"
+  },
+  {
+    "enabled": false,
+    "ipv4": true,
+    "ipv6": false,
+    "severities": [
+      "low"
+    ],
+    "zone": "dnsbl.justspam.org"
+  }
+]
