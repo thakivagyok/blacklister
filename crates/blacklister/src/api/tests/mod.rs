@@ -11,6 +11,7 @@ use std::{
     collections::BTreeSet,
     net::{IpAddr, SocketAddr},
     sync::Arc,
+    time::Duration,
 };
 
 use axum::{
@@ -21,7 +22,7 @@ use axum::{
 };
 use blacklister_core::{
     domain::{Cidr, RblDefinition, RblZone, Severity},
-    engine::{Engine, EngineConfig},
+    engine::{Engine, EngineConfig, EngineHandle},
     storage::{KeyRepo, NewRbl, NewTarget, Rbl, RblRepo, RblSource, Scope, Target, TargetRepo},
     testkit::{MemoryStore, TestDeps},
 };
@@ -34,7 +35,7 @@ use super::{
     secrets::fake::FakeSealer,
     state::{ApiConfig, ApiSecrets, AppState},
 };
-use crate::crypto::apikey::{self, Pepper, PepperRing};
+use crate::crypto::apikey::{self, testing::pepper_ring};
 
 /// The legacy key every test app accepts.
 pub(crate) const LEGACY_KEY: &str = "legacy-secret-key";
@@ -58,12 +59,21 @@ pub(crate) struct TestApp {
 
 fn secrets() -> ApiSecrets {
     ApiSecrets {
-        peppers: PepperRing::new(
-            Pepper::new("p2", b"test-pepper-two".to_vec()),
-            vec![Pepper::new("p1", b"test-pepper-one".to_vec())],
-        ),
+        peppers: pepper_ring(&[("p2", b"test-pepper-two"), ("p1", b"test-pepper-one")]),
         legacy_key: Some(LEGACY_KEY.as_bytes().to_vec()),
     }
+}
+
+/// Waits until `engine` leads and has finished its startup scan.
+async fn settle(engine: &EngineHandle<TestDeps>) {
+    for _ in 0..500 {
+        let status = engine.status();
+        if status.is_leader && status.current_scan.is_none() && status.last_success_at.is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the engine did not settle: {:?}", engine.status());
 }
 
 impl TestApp {
@@ -80,8 +90,9 @@ impl TestApp {
         Self::finish(deps, state).await
     }
 
-    /// Default configuration with a real engine over the same fakes. Requires the engine
-    /// implementation; tests using it are `#[ignore]`d until it lands.
+    /// Default configuration with a real engine over the same fakes. Returns once the engine
+    /// leads and its startup scan (of no targets) has finished, so no scan is running and
+    /// the health prober stays idle for `health_interval`.
     pub(crate) async fn with_engine() -> Self {
         let deps = Arc::new(TestDeps::new());
         let engine = Engine::start(
@@ -90,6 +101,7 @@ impl TestApp {
             CancellationToken::new(),
             TaskTracker::new(),
         );
+        settle(&engine).await;
         let state = AppState::new(
             Arc::clone(&deps),
             engine,
@@ -124,7 +136,7 @@ impl TestApp {
     /// Creates a key directly in the store and returns its token.
     pub(crate) async fn create_key(&self, name: &str, scopes: &[Scope]) -> String {
         let generated = apikey::generate(
-            self.state.secrets().peppers.current(),
+            self.state.secrets().peppers.active(),
             scopes.iter().copied().collect::<BTreeSet<_>>(),
         );
         self.store()

@@ -8,19 +8,19 @@
 //!   validation rejects unless explicitly allowed.
 //! - `testing` (tests and the `test-dns` feature) is an in-process fake DNS server for tests
 //!   of this adapter and of the whole service.
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        unused_imports,
-        reason = "used by configuration validation and wiring, which land in later milestones"
-    )
-)]
 
 mod config;
 mod public;
 mod resolver;
 #[cfg(any(test, feature = "test-dns"))]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the `test-dns` feature compiles the fake DNS server into the binary for \
+                  end-to-end tests; the binary itself never starts it"
+    )
+)]
 pub(crate) mod testing;
 #[cfg(test)]
 mod tests;

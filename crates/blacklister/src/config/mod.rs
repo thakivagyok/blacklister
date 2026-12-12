@@ -14,12 +14,6 @@
 //! Environment variables use a double underscore for nesting:
 //! `BLACKLISTER_DNS__TIMEOUT_MS=3000`, `BLACKLISTER_SECURITY__PEPPER_FILES__P1=/run/secrets/p`.
 
-#![expect(
-    dead_code,
-    reason = "settings are read by the server, engine, DNS and notification wiring, which the \
-              integrator connects through `wiring::commands`"
-)]
-
 mod load;
 mod raw;
 mod secret;
@@ -129,6 +123,10 @@ pub(crate) struct DatabaseConfig {
     /// Pool size.
     pub(crate) max_connections: NonZeroU32,
     /// SQLite: `VACUUM INTO` backup before migrations.
+    #[cfg_attr(
+        not(feature = "sqlite"),
+        expect(dead_code, reason = "only SQLite takes pre-migration backups")
+    )]
     pub(crate) backup_before_migrate: bool,
     /// Run migrations when `serve` starts.
     pub(crate) migrate_on_start: bool,
@@ -262,7 +260,8 @@ pub(crate) struct LegacySettings {
     /// Serve `GET /api/v1/check` and `GET /` (with `Deprecation` and `Sunset` headers) and
     /// accept the key imported by `import-legacy`.
     pub(crate) enabled: bool,
-    /// The old `API_KEY`, used by `import-legacy` when `--api-key` is not given.
+    /// The old `API_KEY`: accepted by the legacy endpoints until `import-legacy` stores it as
+    /// a key record, and imported by `import-legacy` when `--api-key` is not given.
     pub(crate) api_key: Option<SecretString>,
 }
 

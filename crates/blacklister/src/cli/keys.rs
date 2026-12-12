@@ -1,23 +1,14 @@
 //! `keys create` and `keys list`.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used through `wiring::commands`, whose stubs the integrator implements"
-    )
-)]
-
 use std::{collections::BTreeSet, fmt::Write as _};
 
-use blacklister_core::storage::{
-    ApiKey, KeyRepo, MAX_PAGE_LIMIT, NewApiKey, PageRequest, Scope, StoreError,
+use crate::crypto::{
+    apikey::{self, ApiToken},
+    keyring::PepperRing,
 };
+use blacklister_core::storage::{ApiKey, KeyRepo, MAX_PAGE_LIMIT, PageRequest, Scope, StoreError};
 use clap::{Args, ValueEnum};
 use jiff::{SignedDuration, Timestamp};
-use zeroize::Zeroizing;
-
-use crate::crypto::{apikey_local as apikey, keyring::PepperRing};
 
 /// Scopes accepted on the command line.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
@@ -93,7 +84,7 @@ pub(crate) struct CreatedKey {
     /// The stored record.
     pub(crate) key: ApiKey,
     /// The bearer token.
-    pub(crate) token: Zeroizing<String>,
+    pub(crate) token: ApiToken,
 }
 
 /// Generates a key under the active pepper and stores its hash.
@@ -103,24 +94,14 @@ pub(crate) async fn create_key(
     request: NewKeyRequest,
     now: Timestamp,
 ) -> Result<CreatedKey, StoreError> {
-    let generated = apikey::generate(peppers);
+    let generated = apikey::generate(peppers.active(), request.scopes);
     let expires_at = request
         .expires_in
         .map(|lifetime| now.saturating_add(lifetime))
         .transpose()
         .map_err(|error| StoreError::Validation(format!("invalid expiry: {error}")))?;
     let key = repo
-        .create_api_key(
-            NewApiKey {
-                key_id: generated.key_id,
-                hash: generated.secret_hash.to_vec(),
-                pepper_id: generated.pepper_id,
-                scopes: request.scopes,
-                name: request.name,
-                expires_at,
-            },
-            now,
-        )
+        .create_api_key(generated.new_api_key(request.name, expires_at), now)
         .await?;
     Ok(CreatedKey {
         key,
@@ -159,7 +140,7 @@ pub(crate) fn render_created(created: &CreatedKey) -> String {
         created.key.id,
         created.key.key_id,
         scopes(&created.key),
-        created.token.as_str(),
+        created.token.expose(),
     )
 }
 
@@ -234,14 +215,14 @@ mod tests {
             stored.expires_at,
             Some("2026-12-13T00:00:00Z".parse().unwrap())
         );
-        let secret = created.token.split('_').nth(2).unwrap();
+        let secret = created.token.expose().split('_').nth(2).unwrap();
         assert_eq!(
             stored.hash,
             apikey::hash_secret(&Pepper::from_bytes(vec![5; 32]), secret).to_vec()
         );
 
         let output = render_created(&created);
-        assert!(output.contains(created.token.as_str()));
+        assert!(output.contains(created.token.expose()));
         assert!(output.contains("shown only once"));
 
         let listed = list_keys(&store).await.unwrap();

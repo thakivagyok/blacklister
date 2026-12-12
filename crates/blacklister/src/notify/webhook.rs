@@ -26,6 +26,10 @@ use super::{OutboundHttp, PlainSecret};
 /// Prefix of Standard Webhooks symmetric secrets.
 const SECRET_PREFIX: &str = "whsec_";
 /// Random bytes in a generated secret (the specification asks for 24 to 64).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "used by `generate_secret`, see there")
+)]
 const GENERATED_SECRET_BYTES: usize = 32;
 
 const WEBHOOK_ID: HeaderName = HeaderName::from_static("webhook-id");
@@ -33,6 +37,14 @@ const WEBHOOK_TIMESTAMP: HeaderName = HeaderName::from_static("webhook-timestamp
 const WEBHOOK_SIGNATURE: HeaderName = HeaderName::from_static("webhook-signature");
 
 /// Generates a new signing secret: `whsec_` followed by 32 random bytes in base64.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "called by the channel endpoints of the HTTP API (`crate::api`), merged \
+                  separately"
+    )
+)]
 pub(crate) fn generate_secret() -> String {
     let mut key = [0_u8; GENERATED_SECRET_BYTES];
     rand::fill(&mut key[..]);

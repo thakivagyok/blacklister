@@ -638,7 +638,6 @@ fn stream_events_have_snake_case_names_and_data() {
 // ---------------------------------------------------------------------------------------------
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn trigger_answers_202_with_location_and_audits() {
     let app = TestApp::with_engine().await;
     app.seed_rbl("bl.example.org").await;
@@ -663,7 +662,6 @@ async fn trigger_answers_202_with_location_and_audits() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn a_second_trigger_conflicts_and_cancel_is_accepted() {
     let app = TestApp::with_engine().await;
     app.seed_rbl("bl.example.org").await;
@@ -701,7 +699,6 @@ async fn a_second_trigger_conflicts_and_cancel_is_accepted() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn a_live_stream_ends_with_completed() {
     let app = TestApp::with_engine().await;
     app.seed_rbl("bl.example.org").await;

@@ -7,7 +7,7 @@ use blacklister_core::storage::{ApiKeyPatch, KeyRepo, PageRequest, Scope};
 use serde_json::json;
 
 use super::{LEGACY_KEY, TestApp};
-use crate::crypto::apikey::{self, Pepper};
+use crate::crypto::apikey::{self, testing::test_pepper};
 
 #[tokio::test]
 async fn missing_credentials_are_401_with_a_challenge() {
@@ -40,7 +40,8 @@ async fn bearer_and_x_api_key_both_authenticate() {
 async fn unknown_and_wrong_keys_are_rejected() {
     let app = TestApp::new().await;
     // Well-formed token of a key that does not exist.
-    let stranger = apikey::generate(&Pepper::new("p2", b"other".to_vec()), BTreeSet::new());
+    let (id, other) = test_pepper("p2", b"other");
+    let stranger = apikey::generate((&id, &other), BTreeSet::new());
     let response = app
         .get("/api/v1/targets")
         .token(stranger.token.expose())
@@ -135,8 +136,8 @@ async fn revoked_and_expired_keys_are_rejected() {
 #[tokio::test]
 async fn keys_hashed_with_an_older_pepper_still_work() {
     let app = TestApp::new().await;
-    let old = Pepper::new("p1", b"test-pepper-one".to_vec());
-    let generated = apikey::generate(&old, BTreeSet::from([Scope::Read]));
+    let (id, old) = test_pepper("p1", b"test-pepper-one");
+    let generated = apikey::generate((&id, &old), BTreeSet::from([Scope::Read]));
     app.store()
         .create_api_key(
             generated.new_api_key("old".to_owned(), None),
@@ -151,8 +152,8 @@ async fn keys_hashed_with_an_older_pepper_still_work() {
         .assert_status(StatusCode::OK);
 
     // A pepper that is no longer configured cannot verify anything.
-    let retired = Pepper::new("p0", b"retired".to_vec());
-    let generated = apikey::generate(&retired, BTreeSet::from([Scope::Read]));
+    let (id, retired) = test_pepper("p0", b"retired");
+    let generated = apikey::generate((&id, &retired), BTreeSet::from([Scope::Read]));
     app.store()
         .create_api_key(
             generated.new_api_key("retired".to_owned(), None),
@@ -217,14 +218,14 @@ async fn the_legacy_key_only_runs_checks() {
 #[tokio::test]
 async fn an_imported_legacy_record_is_authoritative() {
     let app = TestApp::new().await;
-    let pepper = app.state.secrets().peppers.current().clone();
+    let (pepper_id, pepper) = app.state.secrets().peppers.active();
     let record = app
         .store()
         .create_api_key(
             blacklister_core::storage::NewApiKey {
                 key_id: apikey::LEGACY_KEY_ID.to_owned(),
-                hash: apikey::hash_secret(&pepper, "imported-old-key").to_vec(),
-                pepper_id: pepper.id().to_owned(),
+                hash: apikey::hash_secret(pepper, "imported-old-key").to_vec(),
+                pepper_id: pepper_id.to_string(),
                 scopes: BTreeSet::from([Scope::ChecksRun]),
                 name: apikey::LEGACY_KEY_ID.to_owned(),
                 expires_at: None,

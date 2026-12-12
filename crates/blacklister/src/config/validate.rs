@@ -10,7 +10,7 @@
 use std::{
     collections::BTreeMap,
     fmt,
-    net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr},
+    net::{IpAddr, SocketAddr},
 };
 
 use blacklister_core::engine::ScanSchedule;
@@ -18,7 +18,10 @@ use ipnet::IpNet;
 use jiff::tz::TimeZone;
 
 use super::secret::SecretString;
-use crate::crypto::keyring::{EncryptionKey, KeyId, Pepper};
+use crate::{
+    crypto::keyring::{EncryptionKey, KeyId, Pepper},
+    dns::public_resolver,
+};
 
 /// Default DNS port of a resolver given without one.
 const DNS_PORT: u16 = 53;
@@ -51,52 +54,16 @@ pub(crate) fn parse_resolver(value: &str) -> Result<SocketAddr, String> {
         .map_err(|_| format!("`{value}` is not an IP address or `ip:port`"))
 }
 
-/// Well-known public recursive resolvers. DNSBL operators refuse or blind queries from
-/// them (plan section 1: every Spamhaus zone looks clean through 8.8.8.8).
-//
-// TODO(dns agent): replace with `crate::dns::is_public_resolver` once it is merged.
-fn is_public_resolver(ip: IpAddr) -> bool {
-    const V4: [Ipv4Addr; 16] = [
-        Ipv4Addr::new(1, 1, 1, 1),
-        Ipv4Addr::new(1, 0, 0, 1),
-        Ipv4Addr::new(1, 1, 1, 2),
-        Ipv4Addr::new(1, 0, 0, 2),
-        Ipv4Addr::new(8, 8, 8, 8),
-        Ipv4Addr::new(8, 8, 4, 4),
-        Ipv4Addr::new(9, 9, 9, 9),
-        Ipv4Addr::new(149, 112, 112, 112),
-        Ipv4Addr::new(9, 9, 9, 10),
-        Ipv4Addr::new(208, 67, 222, 222),
-        Ipv4Addr::new(208, 67, 220, 220),
-        Ipv4Addr::new(94, 140, 14, 14),
-        Ipv4Addr::new(94, 140, 15, 15),
-        Ipv4Addr::new(76, 76, 2, 0),
-        Ipv4Addr::new(76, 76, 10, 0),
-        Ipv4Addr::new(185, 228, 168, 9),
-    ];
-    const V6: [Ipv6Addr; 8] = [
-        Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1111),
-        Ipv6Addr::new(0x2606, 0x4700, 0x4700, 0, 0, 0, 0, 0x1001),
-        Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8888),
-        Ipv6Addr::new(0x2001, 0x4860, 0x4860, 0, 0, 0, 0, 0x8844),
-        Ipv6Addr::new(0x2620, 0xfe, 0, 0, 0, 0, 0, 0xfe),
-        Ipv6Addr::new(0x2620, 0xfe, 0, 0, 0, 0, 0, 0x9),
-        Ipv6Addr::new(0x2620, 0x119, 0x35, 0, 0, 0, 0, 0x35),
-        Ipv6Addr::new(0x2620, 0x119, 0x53, 0, 0, 0, 0, 0x53),
-    ];
-    match ip.to_canonical() {
-        IpAddr::V4(v4) => V4.contains(&v4),
-        IpAddr::V6(v6) => V6.contains(&v6),
-    }
-}
-
 /// Parses a resolver and rejects public resolvers unless they are allowed.
 pub(crate) fn check_resolver(value: &str, allow_public: bool) -> Result<SocketAddr, String> {
     let addr = parse_resolver(value)?;
-    if !allow_public && is_public_resolver(addr.ip()) {
+    // DNSBL operators refuse or blind queries from well-known public resolvers (plan
+    // section 1: every Spamhaus zone looks clean through 8.8.8.8).
+    if !allow_public && let Some(provider) = public_resolver(addr.ip()) {
         return Err(format!(
-            "{} is a public resolver; DNSBLs refuse or blind those. Use a private recursive \
-             resolver (the compose stack runs unbound) or set dns.allow_public_resolvers = true",
+            "{} is a public resolver ({provider}); DNSBLs refuse or blind those. Use a private \
+             recursive resolver (the compose stack runs unbound) or set \
+             dns.allow_public_resolvers = true",
             addr.ip()
         ));
     }

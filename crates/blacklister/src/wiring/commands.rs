@@ -2,29 +2,32 @@
 //! the DNS adapter or the engine calls exactly one function here.
 //!
 //! The logic of the commands lives in testable functions that take `&impl Store` (or a
-//! narrower repository trait); the functions below only open the store from the
-//! configuration and call them. Each doc comment says which function to call.
-//!
-//! TODO(integrator): implement these once `AnyStore` implements the storage traits and the
-//! engine, DNS and API modules are merged; then drop the `#![expect]` below.
+//! narrower repository trait); the functions below open the store from the configuration
+//! and call them.
 
-#![expect(
-    clippy::todo,
-    dead_code,
-    unused_variables,
-    reason = "facade stubs, implemented when the storage, engine and API milestones are wired"
-)]
+use std::{path::Path, process::ExitCode, sync::Arc};
 
-use std::{path::Path, process::ExitCode};
+use anyhow::Context as _;
+use blacklister_core::{
+    domain::{CatalogOptions, RblDefinition, RblZone, Severity, builtin_catalog},
+    storage::{ApiKey, RblFilter, RblRepo as _},
+};
+use jiff::Timestamp;
 
-use blacklister_core::storage::ApiKey;
-
+use super::{
+    bootstrap::prepare_store,
+    check,
+    deps::resolver_config,
+    serve,
+    store::{AnyStore, open_existing_store, open_store},
+};
 #[cfg(feature = "sqlite")]
 use crate::legacy::{ImportOptions, ImportPlan, ImportReport};
 use crate::{
     cli::{CheckRequest, keys::CreatedKey, keys::NewKeyRequest},
     config::Config,
     crypto::keyring::RotationReport,
+    dns::HickoryResolver,
 };
 
 /// Options of `serve`.
@@ -36,67 +39,196 @@ pub(crate) struct ServeOptions {
 }
 
 /// `blacklister serve`: initialise logging from `config.observability`, install the rustls
-/// ring provider, open the store (`open_store(&config.database)`), migrate when
-/// `options.migrate` (SQLite: `VACUUM INTO` backup first if `backup_before_migrate`), seed
-/// the built-in catalog, start the engine with `config.engine_config()`, the API on
-/// `config.server.listen` and metrics on `config.observability.metrics_listen`, and shut down
-/// on SIGTERM/SIGINT within `config.server.shutdown_timeout`.
+/// ring provider, open the store, migrate when `options.migrate` (SQLite: `VACUUM INTO`
+/// backup first if `backup_before_migrate`), seed the built-in catalog, start the engine
+/// with `config.engine_config()`, the API on `config.server.listen` and metrics on
+/// `config.observability.metrics_listen`, and shut down on SIGTERM/SIGINT within
+/// `config.server.shutdown_timeout`.
 pub(crate) async fn serve(config: Config, options: ServeOptions) -> anyhow::Result<()> {
-    todo!("wire store, engine and API")
+    serve::serve(config, options).await
 }
 
-/// `blacklister migrate`: open the store and call `MaintenanceRepo::migrate` (with the SQLite
+/// `blacklister migrate`: open the store and apply pending migrations (with the SQLite
 /// pre-migration backup when enabled), then seed the built-in catalog.
 pub(crate) async fn migrate(config: &Config) -> anyhow::Result<()> {
-    todo!("open the store and migrate")
+    let store = open_store(&config.database).await?;
+    let result = prepare_store(&store, config, true).await;
+    store.close().await;
+    result?;
+    println!("database is up to date");
+    Ok(())
 }
 
 /// `blacklister db backup <path>`: SQLite `VACUUM INTO <path>` (safe while the server runs in
-/// WAL mode). For Postgres return an error that points to `pg_dump`.
+/// WAL mode). Postgres returns an error that points to `pg_dump`.
 pub(crate) async fn db_backup(config: &Config, destination: &Path) -> anyhow::Result<()> {
-    todo!("VACUUM INTO via the SQLite backend")
+    let store = open_existing_store(&config.database).await?;
+    let result = store.backup_to(destination).await;
+    store.close().await;
+    result.with_context(|| format!("cannot back the database up to {}", destination.display()))
 }
 
-/// `blacklister check <ip>`: build the DNS resolver from `config.dns`, look the address up on
-/// the requested zones (default: the enabled catalog entries of the store if it is reachable,
-/// otherwise the built-in catalog) with the on-demand check path, print one line per RBL and
-/// return exit code 1 if the address is listed anywhere, 0 if clean, 2 on errors only.
+/// `blacklister check <ip>`: looks the address up on the requested zones (default: the
+/// enabled catalog entries of the store if it is reachable, otherwise the built-in catalog),
+/// probing each zone's RFC 5782 test points first, prints one line per RBL and returns exit
+/// code 1 if the address is listed anywhere, 2 if it is listed nowhere but a lookup failed,
+/// 0 if clean.
 pub(crate) async fn check(config: &Config, request: CheckRequest) -> anyhow::Result<ExitCode> {
-    todo!("on-demand check through the DNS adapter")
+    let dns = resolver_config(&config.dns);
+    let timeout = dns.lookup_deadline();
+    let resolver = Arc::new(HickoryResolver::new(&dns)?);
+    let definitions = check_definitions(config, &request.rbls).await?;
+    let checks = check::check_zones(resolver, request.ip, definitions, timeout).await;
+    print!("{}", check::render(request.ip, &checks));
+    Ok(check::exit_code(&checks))
 }
 
-/// `blacklister keys create`: open the store and return
-/// `crate::cli::keys::create_key(&store, &config.security.peppers, request, Timestamp::now())`.
+/// The zones `check` queries: the requested ones (looked up in the store catalog, then the
+/// built-in catalog, else checked with a generic definition), or every enabled zone.
+async fn check_definitions(
+    config: &Config,
+    requested: &[RblZone],
+) -> anyhow::Result<Vec<RblDefinition>> {
+    let stored = stored_catalog(config).await;
+    let builtin = builtin_catalog(&CatalogOptions {
+        spamhaus_dqs_key: config
+            .dns
+            .spamhaus_dqs_key
+            .as_ref()
+            .map(|key| key.expose().to_owned()),
+        abusix_key: None,
+    })
+    .context("invalid dns.spamhaus_dqs_key")?;
+
+    if requested.is_empty() {
+        return Ok(match stored {
+            Some(catalog) => catalog
+                .into_iter()
+                .filter(|(_, enabled)| *enabled)
+                .map(|(definition, _)| definition)
+                .collect(),
+            None => builtin
+                .into_iter()
+                .filter(|entry| entry.enabled)
+                .map(|entry| entry.definition)
+                .collect(),
+        });
+    }
+    Ok(requested
+        .iter()
+        .map(|zone| {
+            stored
+                .iter()
+                .flatten()
+                .map(|(definition, _)| definition)
+                .chain(builtin.iter().map(|entry| &entry.definition))
+                .find(|definition| definition.zone == *zone)
+                .cloned()
+                .unwrap_or_else(|| {
+                    RblDefinition::simple(zone.clone(), zone.as_str(), Severity::Medium)
+                })
+        })
+        .collect())
+}
+
+/// The catalog of the configured database with each zone's enabled flag, or `None` if the
+/// database cannot be read (missing, not migrated, unreachable).
+async fn stored_catalog(config: &Config) -> Option<Vec<(RblDefinition, bool)>> {
+    let store = match open_existing_store(&config.database).await {
+        Ok(store) => store,
+        Err(error) => {
+            eprintln!("note: using the built-in catalog ({error})");
+            return None;
+        }
+    };
+    let result = store.list_rbls(&RblFilter::default()).await;
+    store.close().await;
+    match result {
+        Ok(rbls) => Some(
+            rbls.into_iter()
+                .map(|rbl| (rbl.definition, rbl.enabled))
+                .collect(),
+        ),
+        Err(error) => {
+            eprintln!("note: using the built-in catalog (cannot read the RBL catalog: {error})");
+            None
+        }
+    }
+}
+
+/// `blacklister keys create`: create a key under the active pepper and return its token.
 pub(crate) async fn create_key(
     config: &Config,
     request: NewKeyRequest,
 ) -> anyhow::Result<CreatedKey> {
-    todo!("open the store and call cli::keys::create_key")
+    with_store(config, async |store| {
+        Ok(
+            crate::cli::keys::create_key(
+                store,
+                &config.security.peppers,
+                request,
+                Timestamp::now(),
+            )
+            .await?,
+        )
+    })
+    .await
 }
 
-/// `blacklister keys list`: open the store and return `crate::cli::keys::list_keys(&store)`.
+/// `blacklister keys list`: every key, revoked ones included.
 pub(crate) async fn list_keys(config: &Config) -> anyhow::Result<Vec<ApiKey>> {
-    todo!("open the store and call cli::keys::list_keys")
+    with_store(config, async |store| {
+        Ok(crate::cli::keys::list_keys(store).await?)
+    })
+    .await
 }
 
-/// `blacklister import-legacy`: open the store, migrate and seed the built-in catalog (so
-/// legacy zones can be matched), then return
-/// `crate::legacy::import(&store, &plan, &config.security.peppers, options, Timestamp::now())`.
+/// `blacklister import-legacy`: migrate and seed the built-in catalog (so legacy zones can be
+/// matched), then import the plan.
 #[cfg(feature = "sqlite")]
 pub(crate) async fn import_legacy(
     config: &Config,
     plan: ImportPlan,
     options: ImportOptions,
 ) -> anyhow::Result<ImportReport> {
-    todo!("open the store and call legacy::import")
+    with_store(config, async |store| {
+        prepare_store(store, config, true).await?;
+        Ok(crate::legacy::import(
+            store,
+            &plan,
+            &config.security.peppers,
+            options,
+            Timestamp::now(),
+        )
+        .await?)
+    })
+    .await
 }
 
-/// `blacklister secrets rotate`: open the store and return
-/// `crate::crypto::keyring::rotate_channel_secrets(&store, &config.security.encryption_keys,
-/// dry_run, Timestamp::now())`.
+/// `blacklister secrets rotate`: re-encrypt every channel secret under the active key.
 pub(crate) async fn rotate_secrets(
     config: &Config,
     dry_run: bool,
 ) -> anyhow::Result<RotationReport> {
-    todo!("open the store and call crypto::keyring::rotate_channel_secrets")
+    with_store(config, async |store| {
+        Ok(crate::crypto::keyring::rotate_channel_secrets(
+            store,
+            &config.security.encryption_keys,
+            dry_run,
+            Timestamp::now(),
+        )
+        .await?)
+    })
+    .await
+}
+
+/// Opens the store, runs `command` on it and closes the pools again, whatever the outcome.
+async fn with_store<T>(
+    config: &Config,
+    command: impl AsyncFnOnce(&AnyStore) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    let store = open_store(&config.database).await?;
+    let result = command(&store).await;
+    store.close().await;
+    result
 }

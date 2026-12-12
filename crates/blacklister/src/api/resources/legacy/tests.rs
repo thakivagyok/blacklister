@@ -5,10 +5,11 @@ use std::{net::Ipv4Addr, time::Duration};
 use axum::http::StatusCode;
 use blacklister_core::{
     domain::{
-        ListingStatus, NotListedReason, Observation, ObservationError, RblId, RblRef, ScanTrigger,
+        ListingStatus, NotListedReason, Observation, ObservationError, RblHealthStatus, RblId,
+        RblRef, ScanTrigger,
     },
     engine::{IpCheck, RblCheck},
-    storage::ScanRepo,
+    storage::{RblHealthUpdate, RblRepo as _, ScanRepo},
     testkit::contract::{at, leader, new_scan_run},
 };
 use jiff::Timestamp;
@@ -16,7 +17,7 @@ use serde_json::json;
 
 use super::{format_uptime, legacy_response};
 use crate::api::{
-    state::ApiConfig,
+    state::{ApiConfig, LegacyConfig},
     tests::{LEGACY_KEY, TestApp},
 };
 
@@ -238,10 +239,42 @@ async fn private_addresses_allowed_by_config() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
+async fn disabled_legacy_serves_nothing_and_rejects_the_key() {
+    let app = TestApp::with_config(ApiConfig {
+        legacy: LegacyConfig {
+            enabled: false,
+            ..LegacyConfig::default()
+        },
+        ..ApiConfig::default()
+    })
+    .await;
+    app.get("/").send().await.problem("route-not-found");
+    app.get("/api/v1/check?ip=198.41.0.4")
+        .header("x-api-key", LEGACY_KEY)
+        .send()
+        .await
+        .problem("route-not-found");
+    app.get("/api/v1/checks/198.41.0.4")
+        .header("x-api-key", LEGACY_KEY)
+        .send()
+        .await
+        .problem("unauthorized");
+}
+
+#[tokio::test]
 async fn check_with_engine() {
     let app = TestApp::with_engine().await;
-    app.seed_rbl("bl.example.org").await;
+    let rbl = app.seed_rbl("bl.example.org").await;
+    // The engine ignores answers of zones that are not known to be healthy.
+    app.store()
+        .set_rbl_health(RblHealthUpdate {
+            rbl_id: rbl.id,
+            status: RblHealthStatus::Up,
+            reason: None,
+            checked_at: app.state.now(),
+        })
+        .await
+        .unwrap();
     let response = app
         .get("/api/v1/check?ip=198.41.0.4")
         .header("x-api-key", LEGACY_KEY)
@@ -251,6 +284,7 @@ async fn check_with_engine() {
     let body = response.json();
     assert_eq!(body["queriedIp"], "198.41.0.4");
     assert_eq!(body["summary"]["totalRblsChecked"], 1);
+    assert_eq!(body["overallStatus"], "not_listed");
     assert_eq!(response.header("deprecation"), Some("@1798761600"));
     assert_eq!(
         response.header("link"),

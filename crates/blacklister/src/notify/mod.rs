@@ -7,14 +7,6 @@
 //! channel secret through a [`SecretProvider`], renders the payload and performs exactly one
 //! delivery attempt whose result is checked explicitly (SMTP reply code, HTTP status).
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the notifier is wired into the outbox dispatcher by the wiring module"
-    )
-)]
-
 pub(crate) mod email;
 pub(crate) mod http;
 pub(crate) mod secret;

@@ -259,7 +259,6 @@ fn results_render_every_observation_kind() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn checks_run_against_the_engine() {
     let app = TestApp::with_engine().await;
     let rbl = app.seed_rbl("bl.example.org").await;

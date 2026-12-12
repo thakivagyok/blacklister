@@ -1,5 +1,7 @@
 //! Tests of the RBL routes.
 
+use std::num::{NonZeroU8, NonZeroU32};
+
 use axum::http::StatusCode;
 use blacklister_core::{
     domain::{DnsOutcome, Probe, ProbeKind, RblDefinition, RblHealthStatus, Severity},
@@ -11,7 +13,10 @@ use blacklister_core::{
 use jiff::SignedDuration;
 use serde_json::{Value, json};
 
-use crate::api::tests::{TestApp, redact};
+use crate::api::{
+    state::{ApiConfig, RblDefaults},
+    tests::{TestApp, redact},
+};
 
 async fn create(app: &TestApp, body: &Value) -> Value {
     let response = app
@@ -540,7 +545,6 @@ async fn test_requires_the_engine() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn test_probes_the_zone() {
     let app = TestApp::with_engine().await;
     let rbl = app.seed_rbl("bl.example.org").await;
@@ -567,4 +571,26 @@ async fn test_probes_the_zone() {
         .send()
         .await
         .assert_status(StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn omitted_limits_take_the_configured_defaults() {
+    let app = TestApp::with_config(ApiConfig {
+        rbl_defaults: RblDefaults {
+            confirm_listed: NonZeroU8::new(2).unwrap(),
+            max_qps: NonZeroU32::new(7).unwrap(),
+            ..RblDefaults::default()
+        },
+        ..ApiConfig::default()
+    })
+    .await;
+    let rbl = create(
+        &app,
+        &json!({ "zone": "a.example.org", "name": "A", "confirm_listed": 3 }),
+    )
+    .await;
+    assert_eq!(rbl["confirm_listed"], 3);
+    assert_eq!(rbl["confirm_cleared"], 2);
+    assert_eq!(rbl["max_qps"], 7);
+    assert_eq!(rbl["max_concurrency"], 8);
 }

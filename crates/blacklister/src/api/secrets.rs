@@ -15,6 +15,13 @@ pub(crate) struct SealError(pub(crate) String);
 
 /// A decrypted secret. `Debug` redacts it.
 #[derive(Clone, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only returned by `SecretSealer::unseal`, which no endpoint calls yet"
+    )
+)]
 pub(crate) struct SecretBytes(pub(crate) Vec<u8>);
 
 impl fmt::Debug for SecretBytes {
@@ -31,6 +38,13 @@ pub(crate) trait SecretSealer: Send + Sync + 'static {
 
     /// Decrypts an envelope of channel `channel_id` with whichever key of the keyring it
     /// names.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "responses mask secrets; the notifier decrypts through `SecretProvider`"
+        )
+    )]
     fn unseal(
         &self,
         channel_id: ChannelId,

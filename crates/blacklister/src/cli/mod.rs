@@ -240,7 +240,6 @@ async fn dispatch(command: Command, config: Config) -> anyhow::Result<ExitCode> 
             let options = ServeOptions {
                 migrate: config.database.migrate_on_start && !args.no_migrate,
             };
-            // TODO(integrator): `wiring::commands::serve` starts everything (see its docs).
             commands::serve(config, options).await?;
         }
         Command::Migrate => commands::migrate(&config).await?,

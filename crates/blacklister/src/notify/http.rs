@@ -358,9 +358,9 @@ impl OutboundHttp {
 
 /// Installs ring as the process-wide rustls provider if none is installed yet.
 ///
-/// The workspace builds reqwest with `rustls-no-provider`; `main` installs ring at startup,
+/// The workspace builds reqwest with `rustls-no-provider`; `serve` installs ring at startup,
 /// and this keeps the notifier (and its tests) safe if it is built first.
-fn ensure_crypto_provider() {
+pub(crate) fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         #[expect(
             deprecated,

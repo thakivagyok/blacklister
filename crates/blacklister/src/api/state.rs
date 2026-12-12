@@ -3,12 +3,16 @@
 use std::{
     collections::HashMap,
     fmt,
+    num::{NonZeroU8, NonZeroU32},
     sync::{Arc, Mutex, PoisonError},
     time::{Duration, Instant},
 };
 
 use blacklister_core::{
-    domain::{ApiKeyId, CidrLimits},
+    domain::{
+        ApiKeyId, CidrLimits, DEFAULT_CONFIRM_CLEARED, DEFAULT_CONFIRM_LISTED,
+        DEFAULT_MAX_CONCURRENCY, DEFAULT_MAX_QPS, RblDefinition,
+    },
     engine::EngineHandle,
     ports::{Clock, Deps},
     storage::KeyRepo,
@@ -23,16 +27,19 @@ use super::{
     ratelimit::{RateLimitConfig, RateLimiters},
     secrets::SecretSealer,
 };
-use crate::crypto::apikey::PepperRing;
+use crate::crypto::keyring::PepperRing;
 
 /// Default request body limit.
 pub(crate) const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 /// Body limit of `POST /targets/import`.
 pub(crate) const DEFAULT_IMPORT_BODY_LIMIT: usize = 10 * 1024 * 1024;
 
-/// Deprecation and sunset of the legacy endpoints (`Deprecation` / `Sunset` headers).
+/// The legacy endpoints: whether they are served, and their deprecation and sunset
+/// (`Deprecation` / `Sunset` headers).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct LegacyConfig {
+    /// Serve `GET /api/v1/check` and `GET /` and accept raw legacy keys.
+    pub(crate) enabled: bool,
     /// When the legacy endpoints were deprecated (RFC 9745).
     pub(crate) deprecated_at: Timestamp,
     /// When they will be removed (RFC 8594).
@@ -42,8 +49,43 @@ pub(crate) struct LegacyConfig {
 impl Default for LegacyConfig {
     fn default() -> Self {
         Self {
+            enabled: true,
             deprecated_at: Timestamp::constant(1_798_761_600, 0), // 2027-01-01T00:00:00Z
             sunset_at: Timestamp::constant(1_814_400_000, 0),     // 2027-07-01T00:00:00Z
+        }
+    }
+}
+
+/// Limits of RBLs created through the API without explicit values.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct RblDefaults {
+    /// Listed observations required before a listing is reported.
+    pub(crate) confirm_listed: NonZeroU8,
+    /// Not-listed observations required before a clear is reported.
+    pub(crate) confirm_cleared: NonZeroU8,
+    /// Queries per second per zone.
+    pub(crate) max_qps: NonZeroU32,
+    /// In-flight queries per zone.
+    pub(crate) max_concurrency: NonZeroU32,
+}
+
+impl RblDefaults {
+    /// Writes these limits into `definition`.
+    pub(crate) const fn apply(self, definition: &mut RblDefinition) {
+        definition.confirm_listed = self.confirm_listed;
+        definition.confirm_cleared = self.confirm_cleared;
+        definition.max_qps = self.max_qps;
+        definition.max_concurrency = self.max_concurrency;
+    }
+}
+
+impl Default for RblDefaults {
+    fn default() -> Self {
+        Self {
+            confirm_listed: DEFAULT_CONFIRM_LISTED,
+            confirm_cleared: DEFAULT_CONFIRM_CLEARED,
+            max_qps: DEFAULT_MAX_QPS,
+            max_concurrency: DEFAULT_MAX_CONCURRENCY,
         }
     }
 }
@@ -65,6 +107,8 @@ pub(crate) struct ApiConfig {
     pub(crate) allow_private_targets: bool,
     /// Size caps of targets.
     pub(crate) cidr_limits: CidrLimits,
+    /// Limits of new RBLs that the request leaves out.
+    pub(crate) rbl_defaults: RblDefaults,
     /// `/readyz` still reports ready this long after the leader lease expired.
     pub(crate) lease_grace: Duration,
     /// Keep-alive comment interval of SSE streams.
@@ -87,6 +131,7 @@ impl Default for ApiConfig {
             import_body_limit: DEFAULT_IMPORT_BODY_LIMIT,
             allow_private_targets: false,
             cidr_limits: CidrLimits::default(),
+            rbl_defaults: RblDefaults::default(),
             lease_grace: Duration::from_secs(30),
             sse_keep_alive: Duration::from_secs(15),
             sse_progress_interval: Duration::from_millis(500),
