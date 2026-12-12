@@ -107,10 +107,10 @@ async fn migrations_are_idempotent() {
         .fetch_all(reopened.reader_pool())
         .await
         .unwrap();
-    let migrations = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
+    let embedded = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
         .unwrap()
         .count();
-    assert_eq!(applied.len(), migrations);
+    assert_eq!(applied.len(), embedded);
     reopened.close().await;
 }
 
@@ -273,7 +273,7 @@ async fn concurrent_claims_never_return_the_same_row() {
                 if batch.is_empty() {
                     return claimed;
                 }
-                claimed.extend(batch.iter().map(|row| row.id));
+                claimed.extend(batch.iter().map(|row| row.notification.id));
             }
         });
     }

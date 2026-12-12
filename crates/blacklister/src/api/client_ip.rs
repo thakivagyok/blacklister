@@ -2,9 +2,15 @@
 //!
 //! By default the client is the socket peer and forwarding headers are ignored, so they
 //! cannot be spoofed to dodge rate limits. When `trusted_proxies` is configured and the peer
-//! is one of them, the `Forwarded` header (RFC 7239), or `X-Forwarded-For` if there is no
-//! `Forwarded` header, is walked from right to left, skipping trusted hops; the first
-//! untrusted address is the client. IPv4-mapped IPv6 addresses are normalized to IPv4.
+//! is one of them, exactly one forwarding header is read, the one the operator names in
+//! [`ClientIpHeader`] (`X-Forwarded-For` by default). Every other forwarding header is
+//! ignored: common proxies (nginx, Traefik, `HAProxy`) append to `X-Forwarded-For` but pass a
+//! client-supplied `Forwarded` header through untouched, so preferring whichever header is
+//! present would let a client choose its own address.
+//!
+//! `X-Forwarded-For` and `Forwarded` (RFC 7239) are walked from right to left, skipping
+//! trusted hops; the first untrusted address is the client. `X-Real-IP` holds a single
+//! address that the proxy overwrites. IPv4-mapped IPv6 addresses are normalized to IPv4.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 
@@ -34,27 +40,51 @@ impl ClientIp {
     }
 }
 
-/// The configured trusted proxies.
+/// The one forwarding header that carries the client address when the peer is a trusted
+/// proxy. Configure the header the proxy in front of the API sets (and overwrites or
+/// appends to); the others are ignored.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum ClientIpHeader {
+    /// `X-Forwarded-For`, walked right to left (nginx `$proxy_add_x_forwarded_for`, Traefik,
+    /// `HAProxy` `option forwardfor`, most load balancers).
+    #[default]
+    XForwardedFor,
+    /// `Forwarded` (RFC 7239) `for=` parameters, walked right to left. Only for proxies that
+    /// append to `Forwarded` themselves.
+    Forwarded,
+    /// `X-Real-IP`: a single address that the proxy sets, overwriting any client value
+    /// (nginx `proxy_set_header X-Real-IP $remote_addr`).
+    XRealIp,
+}
+
+/// The configured trusted proxies and the header they put the client address in.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub(crate) struct TrustedProxies(Vec<IpNet>);
+pub(crate) struct TrustedProxies {
+    networks: Vec<IpNet>,
+    header: ClientIpHeader,
+}
 
 impl TrustedProxies {
-    /// Trusts the given networks.
-    pub(crate) const fn new(networks: Vec<IpNet>) -> Self {
-        Self(networks)
+    /// Trusts the given networks to report the client address in `header`.
+    pub(crate) const fn new(networks: Vec<IpNet>, header: ClientIpHeader) -> Self {
+        Self { networks, header }
     }
 
     fn contains(&self, ip: IpAddr) -> bool {
-        self.0.iter().any(|net| net.contains(&ip))
+        self.networks.iter().any(|net| net.contains(&ip))
     }
 
     /// Resolves the client address from the socket peer and the request headers.
     pub(crate) fn resolve(&self, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
         let peer = canonical_ip(peer);
-        if self.0.is_empty() || !self.contains(peer) {
+        if self.networks.is_empty() || !self.contains(peer) {
             return peer;
         }
-        let hops = forwarded_hops(headers);
+        let hops = match self.header {
+            ClientIpHeader::XForwardedFor => x_forwarded_for_hops(headers),
+            ClientIpHeader::Forwarded => forwarded_hops(headers),
+            ClientIpHeader::XRealIp => return x_real_ip(headers).unwrap_or(peer),
+        };
         // Right to left: the rightmost entry was added by the proxy closest to us.
         let mut client = peer;
         for hop in hops.iter().rev() {
@@ -74,29 +104,47 @@ impl TrustedProxies {
     }
 }
 
-/// The hop list, left to right: from `Forwarded` if present, else from `X-Forwarded-For`.
-/// `None` marks an entry that is not an IP address.
-fn forwarded_hops(headers: &HeaderMap) -> Vec<Option<IpAddr>> {
-    let forwarded: Vec<&str> = headers
-        .get_all(header::FORWARDED)
-        .iter()
-        .filter_map(|value| value.to_str().ok())
-        .collect();
-    if !forwarded.is_empty() {
-        return forwarded
-            .iter()
-            .flat_map(|value| value.split(','))
-            .filter_map(forwarded_for)
-            .map(parse_node)
-            .collect();
-    }
+/// The `X-Forwarded-For` hop list, left to right (several header lines form one list).
+/// `None` marks an entry that is not an IP address; a line that is not text is one such
+/// entry, so the walk stops there instead of skipping it.
+fn x_forwarded_for_hops(headers: &HeaderMap) -> Vec<Option<IpAddr>> {
     headers
         .get_all("x-forwarded-for")
         .iter()
-        .filter_map(|value| value.to_str().ok())
-        .flat_map(|value| value.split(','))
-        .map(|entry| parse_node(entry.trim()))
+        .flat_map(|value| match value.to_str() {
+            Ok(text) => text
+                .split(',')
+                .map(|entry| parse_node(entry.trim()))
+                .collect(),
+            Err(_) => vec![None],
+        })
         .collect()
+}
+
+/// The `Forwarded` hop list (the `for=` parameter of each element), left to right. An
+/// element without `for=` or with an obfuscated node is `None`.
+fn forwarded_hops(headers: &HeaderMap) -> Vec<Option<IpAddr>> {
+    headers
+        .get_all(header::FORWARDED)
+        .iter()
+        .flat_map(|value| match value.to_str() {
+            Ok(text) => text
+                .split(',')
+                .map(|element| forwarded_for(element).and_then(parse_node))
+                .collect(),
+            Err(_) => vec![None],
+        })
+        .collect()
+}
+
+/// The address in `X-Real-IP`; `None` unless there is exactly one parseable value.
+fn x_real_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    let mut values = headers.get_all("x-real-ip").iter();
+    let value = values.next()?;
+    if values.next().is_some() {
+        return None;
+    }
+    parse_node(value.to_str().ok()?.trim())
 }
 
 /// The (unquoted) value of the `for=` parameter of one `Forwarded` element, if it has one.
@@ -163,8 +211,12 @@ mod tests {
         map
     }
 
+    fn trusted_via(list: &[&str], header: ClientIpHeader) -> TrustedProxies {
+        TrustedProxies::new(list.iter().map(|s| s.parse().unwrap()).collect(), header)
+    }
+
     fn trusted(list: &[&str]) -> TrustedProxies {
-        TrustedProxies::new(list.iter().map(|s| s.parse().unwrap()).collect())
+        trusted_via(list, ClientIpHeader::default())
     }
 
     #[test]
@@ -211,20 +263,70 @@ mod tests {
     }
 
     #[test]
-    fn forwarded_header_takes_precedence() {
-        let proxies = trusted(&["10.0.0.0/8", "fd00::/8"]);
+    fn only_the_configured_header_is_read() {
+        // nginx/Traefik/HAProxy append the real client to X-Forwarded-For but pass a
+        // client-supplied `Forwarded` header through: it must not win.
         let h = headers(&[
-            (
-                "forwarded",
-                r#"for=192.0.2.60;proto=http, for="[2001:db8:cafe::17]:4711", for=10.0.0.3"#,
-            ),
-            ("x-forwarded-for", "198.51.100.200"),
+            ("forwarded", "for=192.0.2.66"),
+            ("x-real-ip", "192.0.2.77"),
+            ("x-forwarded-for", "203.0.113.9"),
         ]);
+        let proxies = trusted(&["10.0.0.0/8"]);
+        assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("203.0.113.9"));
+        // Without the configured header the client is the proxy, whatever else is sent.
+        let h = headers(&[("forwarded", "for=192.0.2.66"), ("x-real-ip", "192.0.2.77")]);
+        assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("10.0.0.1"));
+
+        let proxies = trusted_via(&["10.0.0.0/8"], ClientIpHeader::Forwarded);
+        let h = headers(&[
+            ("forwarded", "for=203.0.113.9"),
+            ("x-forwarded-for", "192.0.2.66"),
+        ]);
+        assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("203.0.113.9"));
+
+        let proxies = trusted_via(&["10.0.0.0/8"], ClientIpHeader::XRealIp);
+        let h = headers(&[
+            ("x-real-ip", "203.0.113.9"),
+            ("x-forwarded-for", "192.0.2.66"),
+            ("forwarded", "for=192.0.2.67"),
+        ]);
+        assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("203.0.113.9"));
+    }
+
+    #[test]
+    fn forwarded_is_walked_right_to_left() {
+        let proxies = trusted_via(&["10.0.0.0/8", "fd00::/8"], ClientIpHeader::Forwarded);
+        let h = headers(&[(
+            "forwarded",
+            r#"for=192.0.2.60;proto=http, for="[2001:db8:cafe::17]:4711", for=10.0.0.3"#,
+        )]);
         assert_eq!(proxies.resolve(ip("fd00::1"), &h), ip("2001:db8:cafe::17"));
         let h = headers(&[("forwarded", "for=unknown, for=10.0.0.3")]);
         assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("10.0.0.3"));
         let h = headers(&[("forwarded", r#"for="198.51.100.4:80";by=10.0.0.1"#)]);
         assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("198.51.100.4"));
+        // An element without `for=` stops the walk like an obfuscated node.
+        let h = headers(&[("forwarded", "for=198.51.100.4, proto=https, for=10.0.0.3")]);
+        assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("10.0.0.3"));
+    }
+
+    #[test]
+    fn x_real_ip_is_a_single_address() {
+        let proxies = trusted_via(&["10.0.0.0/8"], ClientIpHeader::XRealIp);
+        let h = headers(&[("x-real-ip", " 2001:db8::5 ")]);
+        assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("2001:db8::5"));
+        // Missing, ambiguous or unparseable: the proxy itself.
+        for h in [
+            HeaderMap::new(),
+            headers(&[("x-real-ip", "203.0.113.9"), ("x-real-ip", "203.0.113.10")]),
+            headers(&[("x-real-ip", "203.0.113.9, 203.0.113.10")]),
+            headers(&[("x-real-ip", "unknown")]),
+        ] {
+            assert_eq!(proxies.resolve(ip("10.0.0.1"), &h), ip("10.0.0.1"));
+        }
+        // Not from a trusted proxy: ignored.
+        let h = headers(&[("x-real-ip", "203.0.113.9")]);
+        assert_eq!(proxies.resolve(ip("198.51.100.1"), &h), ip("198.51.100.1"));
     }
 
     #[test]

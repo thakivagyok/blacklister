@@ -6,7 +6,9 @@
 //! - `https` only; plain `http` only for allowlisted hosts;
 //! - redirects are never followed (`Policy::none()`): a 3xx is a permanent failure;
 //! - no proxy from the environment;
-//! - a custom [`reqwest::dns::Resolve`] resolves through the system resolver, unmaps
+//! - a custom [`reqwest::dns::Resolve`] resolves through hickory and the configured
+//!   recursive resolvers (`[dns] resolvers`; never `/etc/hosts`, `resolv.conf` or search
+//!   domains, so a local hosts entry cannot point a public-looking name inward), unmaps
 //!   IPv4-mapped IPv6 addresses, rejects the whole answer if any address is not global
 //!   ([`blacklister_core::domain::is_global`]) and hands exactly the checked addresses to the
 //!   connector, so the connection is pinned to them (no second lookup, which defeats DNS
@@ -37,6 +39,8 @@ use reqwest::{
     header::{HeaderMap, RETRY_AFTER},
     redirect,
 };
+
+use crate::dns::{DnsConfig, DnsConfigError, HickoryResolver};
 
 /// Default connect timeout (DNS resolution and TCP/TLS connect).
 pub(crate) const DEFAULT_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
@@ -92,11 +96,14 @@ pub(crate) struct HttpConfig {
     pub(crate) allowlist: Allowlist,
     /// `User-Agent` header.
     pub(crate) user_agent: String,
+    /// The recursive resolvers that host names are resolved through.
+    pub(crate) dns: DnsConfig,
 }
 
 impl Default for HttpConfig {
     fn default() -> Self {
         Self {
+            dns: DnsConfig::new([SocketAddr::from(([127, 0, 0, 1], 53))]),
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             allowlist: Allowlist::default(),
@@ -179,9 +186,10 @@ fn check_address(
 /// Where the resolver gets raw answers from.
 #[derive(Debug, Clone)]
 enum Upstream {
-    /// The operating system resolver (`getaddrinfo` through tokio).
-    System,
-    /// A fixed table, for tests of names that resolve to internal addresses.
+    /// hickory with the configured recursive resolvers.
+    Hickory(Arc<HickoryResolver>),
+    /// A fixed table, for tests of names that resolve to internal addresses. Names that are
+    /// not in the table do not resolve.
     #[cfg(test)]
     Fixed(Arc<std::collections::HashMap<String, Vec<IpAddr>>>),
 }
@@ -189,17 +197,14 @@ enum Upstream {
 impl Upstream {
     async fn lookup(&self, host: &str) -> std::io::Result<Vec<IpAddr>> {
         match self {
-            Self::System => Ok(tokio::net::lookup_host((host, 0))
-                .await?
-                .map(|addr| addr.ip())
-                .collect()),
+            Self::Hickory(resolver) => resolver
+                .lookup_host(host)
+                .await
+                .map_err(std::io::Error::other),
             #[cfg(test)]
-            Self::Fixed(table) => match table.get(host) {
-                Some(ips) => Ok(ips.clone()),
-                None => tokio::net::lookup_host((host, 0))
-                    .await
-                    .map(|addrs| addrs.map(|addr| addr.ip()).collect()),
-            },
+            Self::Fixed(table) => table.get(host).cloned().ok_or_else(|| {
+                std::io::Error::new(std::io::ErrorKind::NotFound, "not in the DNS table")
+            }),
         }
     }
 }
@@ -247,6 +252,17 @@ impl Resolve for GuardedResolver {
     }
 }
 
+/// Why the outbound HTTP client could not be built.
+#[derive(Debug, thiserror::Error)]
+pub(crate) enum HttpBuildError {
+    /// reqwest rejected the client settings.
+    #[error(transparent)]
+    Client(#[from] reqwest::Error),
+    /// The resolver settings are unusable.
+    #[error(transparent)]
+    Dns(#[from] DnsConfigError),
+}
+
 /// The two SSRF-guarded clients: one that never reaches internal addresses, one that also
 /// reaches allowlisted destinations.
 #[derive(Debug, Clone)]
@@ -257,13 +273,13 @@ pub(crate) struct OutboundHttp {
 }
 
 impl OutboundHttp {
-    /// Builds the clients with the system resolver.
-    pub(crate) fn new(config: &HttpConfig) -> Result<Self, reqwest::Error> {
-        Self::build(config, &Upstream::System)
+    /// Builds the clients with a hickory resolver for [`HttpConfig::dns`].
+    pub(crate) fn new(config: &HttpConfig) -> Result<Self, HttpBuildError> {
+        let resolver = HickoryResolver::new(&config.dns)?;
+        Ok(Self::build(config, &Upstream::Hickory(Arc::new(resolver)))?)
     }
 
-    /// Builds the clients with a fixed DNS table (names not in the table use the system
-    /// resolver).
+    /// Builds the clients with a fixed DNS table (names not in the table do not resolve).
     #[cfg(test)]
     pub(crate) fn with_fixed_dns(
         config: &HttpConfig,
@@ -564,6 +580,77 @@ mod tests {
                 assert_permanent_containing(&outcome, &format!("{host} resolves to {ip}"));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn host_names_resolve_through_the_configured_resolvers_only() {
+        use std::net::Ipv4Addr;
+
+        use crate::dns::testing::DnsScript;
+
+        let dns = DnsScript::new()
+            .a("hooks.test", [Ipv4Addr::LOCALHOST])
+            .a("v4only.test", [Ipv4Addr::new(10, 9, 8, 7)])
+            .start()
+            .await
+            .unwrap();
+        let http = OutboundHttp::new(&HttpConfig {
+            dns: dns.resolver_config(),
+            ..HttpConfig::default()
+        })
+        .unwrap();
+        // A name only the configured resolver knows: resolved by it, then refused.
+        let outcome = http
+            .post_json(
+                "https://hooks.test/hook",
+                false,
+                HeaderMap::new(),
+                Vec::new(),
+            )
+            .await;
+        assert_permanent_containing(&outcome, "hooks.test resolves to 127.0.0.1 (loopback)");
+        assert!(dns.query_count("hooks.test") >= 1);
+        let outcome = http
+            .post_json(
+                "https://v4only.test/hook",
+                false,
+                HeaderMap::new(),
+                Vec::new(),
+            )
+            .await;
+        assert_permanent_containing(&outcome, "v4only.test resolves to 10.9.8.7 (private)");
+        // A name the configured resolver does not know is a (retryable) lookup failure;
+        // nothing else (system resolver, hosts file) is asked.
+        let outcome = http
+            .post_json(
+                "https://unknown.test/hook",
+                false,
+                HeaderMap::new(),
+                Vec::new(),
+            )
+            .await;
+        assert!(
+            matches!(
+                outcome,
+                DeliveryOutcome::Retryable {
+                    http_status: None,
+                    ..
+                }
+            ),
+            "{outcome:?}"
+        );
+        assert!(dns.query_count("unknown.test") >= 1);
+        // `localhost` never reaches the loopback address either (hickory answers it locally,
+        // RFC 6761, and the guard refuses it).
+        let outcome = http
+            .post_json(
+                "https://localhost/hook",
+                false,
+                HeaderMap::new(),
+                Vec::new(),
+            )
+            .await;
+        assert_permanent_containing(&outcome, "localhost resolves to 127.0.0.1 (loopback)");
     }
 
     #[tokio::test]

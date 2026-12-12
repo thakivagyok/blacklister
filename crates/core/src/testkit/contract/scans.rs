@@ -18,10 +18,10 @@ use crate::{
         digest_dedupe_key,
     },
     storage::{
-        BatchOutcome, EventFilter, FinalizeRun, LeaseEpoch, ListingCount, ListingFilter,
-        ListingSort, ListingState, ListingStats, NewNotification, NewTarget,
-        NotificationListFilter, NotificationStatus, PageRequest, RblHealthUpdate, ScanFilter,
-        ScanRun, Store, StoreError, TargetPatch, WriteBatch,
+        BatchOutcome, ClaimToken, EventFilter, FinalizeRun, LeaseEpoch, ListingCount,
+        ListingFilter, ListingSort, ListingState, ListingStats, MarkOutcome, NewNotification,
+        NewTarget, NotificationClaim, NotificationListFilter, NotificationStatus, PageRequest,
+        RblHealthUpdate, ScanFilter, ScanRun, Store, StoreError, TargetPatch, WriteBatch,
     },
 };
 
@@ -901,7 +901,11 @@ pub async fn fencing_without_lease<S: Store>(store: &S) {
         .unwrap()
         .unwrap();
     let epoch = LeaseEpoch(1);
-    let (run, notification) = (ScanRunId::generate(), NotificationId::generate());
+    let run = ScanRunId::generate();
+    let notification = NotificationClaim {
+        id: NotificationId::generate(),
+        token: ClaimToken(1),
+    };
     let fenced = |result: Result<(), StoreError>| {
         assert_eq!(
             result,
@@ -944,17 +948,20 @@ pub async fn fencing_without_lease<S: Store>(store: &S) {
     fenced(
         store
             .mark_delivered(epoch, notification, attempt(at(1), None), at(1))
-            .await,
+            .await
+            .map(drop),
     );
     fenced(
         store
             .mark_retry(epoch, notification, at(9), attempt(at(1), Some("x")))
-            .await,
+            .await
+            .map(drop),
     );
     fenced(
         store
             .mark_dead(epoch, notification, attempt(at(1), Some("x")))
-            .await,
+            .await
+            .map(drop),
     );
     fenced(
         store
@@ -1055,6 +1062,7 @@ pub async fn fencing_stale_epoch_outbox<S: Store>(store: &S) {
         .unwrap();
     assert_eq!(claimed.len(), 1);
     let sending = claimed[0].clone();
+    let claim = sending.claim();
 
     let new = acquire_leader(store, "holder-b", at(100)).await;
     let fenced = |result: Result<(), StoreError>| {
@@ -1074,28 +1082,26 @@ pub async fn fencing_stale_epoch_outbox<S: Store>(store: &S) {
     );
     fenced(
         store
-            .mark_delivered(old, first.id, attempt(at(2), None), at(3))
-            .await,
-    );
-    fenced(
-        store
-            .mark_retry(old, first.id, at(400), attempt(at(2), Some("x")))
-            .await,
-    );
-    fenced(
-        store
-            .mark_dead(old, first.id, attempt(at(2), Some("x")))
-            .await,
-    );
-    fenced(
-        store
-            .release_notifications(old, &[first.id])
+            .mark_delivered(old, claim, attempt(at(2), None), at(3))
             .await
             .map(drop),
     );
+    fenced(
+        store
+            .mark_retry(old, claim, at(400), attempt(at(2), Some("x")))
+            .await
+            .map(drop),
+    );
+    fenced(
+        store
+            .mark_dead(old, claim, attempt(at(2), Some("x")))
+            .await
+            .map(drop),
+    );
+    fenced(store.release_notifications(old, &[claim]).await.map(drop));
 
     let detail = store.get_notification(first.id).await.unwrap();
-    assert_eq!(detail.notification, sending);
+    assert_eq!(detail.notification, sending.notification);
     assert_empty(detail.attempts);
     let untouched = store
         .get_notification(second.id)
@@ -1105,10 +1111,13 @@ pub async fn fencing_stale_epoch_outbox<S: Store>(store: &S) {
     assert_eq!(untouched.status, NotificationStatus::Pending);
 
     // The new leader can finish the delivery its predecessor claimed.
-    store
-        .mark_delivered(new, first.id, attempt(at(2), None), at(101))
-        .await
-        .unwrap();
+    assert_eq!(
+        store
+            .mark_delivered(new, claim, attempt(at(2), None), at(101))
+            .await
+            .unwrap(),
+        MarkOutcome::Recorded
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

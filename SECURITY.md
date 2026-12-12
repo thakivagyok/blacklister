@@ -34,17 +34,25 @@ forged "clean" result hides an incident).
 under a versioned server-side pepper is stored. Lookup is by `key_id`, comparison is
 constant time, and unknown ids cost the same computation as known ones. Keys have scopes
 (`read`, `write`, `admin`), optional expiry and revocation, and are shown once at
-creation. Rate limiting runs before authentication; failed attempts are charged to a
-stricter per-IP bucket, so key guessing is throttled. Admin mutations are written to an
+creation. Rate limiting runs before authentication (IPv6 clients are counted per `/64` by
+default, and the number of tracked clients is bounded). Failed attempts are charged to a
+stricter bucket, so key guessing is throttled: per client and key id for well-formed `blk_`
+tokens (a valid key keeps working from an address shared with a failing client), per client
+for legacy and malformed credentials, and, for the arbitrary legacy `API_KEY`, also to one
+global budget so that guessing spread over many addresses is throttled too. Admin mutations are written to an
 audit log with the acting key. The first admin key is created from the CLI
 (`blacklister keys create --scope admin`), never through an open endpoint.
 
-**Client address and proxies.** `X-Forwarded-For` and `Forwarded` are ignored unless the
-peer is in `trusted_proxies`; trusted hops are skipped right to left. This prevents
-spoofing the client address to bypass rate limits.
+**Client address and proxies.** Forwarding headers are ignored unless the peer is in
+`trusted_proxies`. Even then only the one header named by `security.client_ip_header`
+(`x-forwarded-for` by default, or `forwarded`, `x-real-ip`) is read, because common proxies
+append to `X-Forwarded-For` but pass a client-supplied `Forwarded` header through; trusted
+hops are skipped right to left. This prevents spoofing the client address to bypass rate
+limits or to get another address penalised.
 
 **SSRF.** Notification channels make outbound requests to user-supplied URLs. They are
-https-only, never follow redirects, and resolve through a guard that rejects every
+https-only, never follow redirects, and resolve (through the configured `[dns]` resolvers
+with hickory, never the hosts file) through a guard that rejects every
 non-global address (loopback, RFC 1918, link-local, CGNAT, ULA, multicast, documentation
 ranges, IPv4-mapped forms) at connect time and pins the checked address, which defeats DNS
 rebinding. Internal receivers require an explicit allow-list entry. Targets in private or
@@ -53,7 +61,10 @@ reserved ranges are rejected so internal addresses are not sent to public RBLs.
 **Secrets at rest.** Channel secrets are stored encrypted (AES-256-GCM, versioned
 envelope bound to the channel id) under a keyring from configuration; `blacklister secrets
 rotate` re-encrypts under `security.active_encryption_key`. Secrets in configuration have
-`*_file` variants (Docker/Kubernetes secrets) and are never logged; API responses mask them. The database
+`*_file` variants (Docker/Kubernetes secrets) and are never logged; API responses mask them.
+Generic webhook URLs are shown redacted in API responses and audit entries (user info and
+query replaced by `***`), since they may embed credentials; put tokens in the signing secret
+or the query rather than in the path, which stays visible. The database
 file or Postgres volume still contains keys' hashes and monitored targets and should be
 protected and backed up accordingly.
 

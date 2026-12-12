@@ -305,6 +305,14 @@ impl<D: Deps> EngineHandle<D> {
         scan::ondemand::test_channel(&self.context, channel_id).await
     }
 
+    /// Wakes the outbox dispatcher, so that notifications that became deliverable outside the
+    /// engine (a channel enabled again, a revived notification) are claimed now rather than at
+    /// the next poll. Cheap and never blocks; on a follower, whose dispatcher is idle, the
+    /// wake-up is simply consumed by its next leadership.
+    pub fn wake_outbox(&self) {
+        self.context.wake_outbox();
+    }
+
     /// A snapshot of this replica's engine: leadership, the running scan, the last
     /// successful scan and the next scheduled one. Cheap; never blocks.
     pub fn status(&self) -> EngineStatus {

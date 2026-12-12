@@ -145,13 +145,34 @@ async fn openapi_and_docs_are_served() {
 
     let response = app.get("/docs").send().await;
     response.assert_status(StatusCode::OK);
-    assert!(response.text().contains("<html"));
+    let html = response.text();
+    assert!(html.contains("<html"));
+    // The Scalar bundle is pinned to an exact version and checked with SRI...
+    let script =
+        "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.88.0/dist/browser/standalone.js";
+    assert!(html.contains(&format!(r#"src="{script}""#)), "not pinned");
+    assert!(html.contains(r#"integrity="sha384-"#), "no SRI hash");
     assert!(
-        response
-            .header("content-security-policy")
-            .unwrap()
-            .contains("cdn.jsdelivr.net")
+        html.contains(r#"crossorigin="anonymous""#),
+        "no CORS mode for SRI"
     );
+    // ...no request goes to Scalar's hosted proxy, and no inline script runs.
+    assert!(
+        html.contains(r#""proxyUrl":"""#),
+        "the hosted proxy is used"
+    );
+    assert!(!html.contains("<script>"), "an inline script");
+    let csp = response.header("content-security-policy").unwrap();
+    assert!(csp.contains(&format!("script-src {script};")), "{csp}");
+    for loose in [
+        "'unsafe-inline' https",
+        "https:;",
+        "img-src 'self' data: https:",
+        "googleapis",
+        "'unsafe-eval'",
+    ] {
+        assert!(!csp.contains(loose), "{csp} contains {loose}");
+    }
 }
 
 #[tokio::test]

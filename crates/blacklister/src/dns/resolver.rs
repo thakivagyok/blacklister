@@ -1,6 +1,6 @@
 //! The hickory-based [`Resolver`].
 
-use std::{num::NonZeroU32, time::Duration};
+use std::{net::IpAddr, num::NonZeroU32, time::Duration};
 
 use blacklister_core::{
     domain::{DnsOutcome, QueryName},
@@ -92,7 +92,48 @@ impl HickoryResolver {
         let mut name = Name::from_ascii(name.as_str())?;
         // `QueryName` always ends in a dot; make sure hickory never appends a search domain.
         name.set_fqdn(true);
+        self.lookup_name(name, record_type).await
+    }
 
+    /// The IPv4 and IPv6 addresses of a host name, through the configured resolvers only (no
+    /// hosts file, no search domains). Used by the outbound HTTP client of the notifier, which
+    /// checks every returned address before connecting.
+    ///
+    /// Addresses of one family are returned even if the other family's lookup failed; an
+    /// error is returned only if neither lookup produced an address and one of them failed
+    /// (NXDOMAIN and NODATA included).
+    pub(crate) async fn lookup_host(&self, host: &str) -> Result<Vec<IpAddr>, NetError> {
+        let mut name = Name::from_ascii(host)?;
+        // A host name in a URL is absolute: never append a search domain.
+        name.set_fqdn(true);
+        let (v4, v6) = tokio::join!(
+            self.lookup_name(name.clone(), RecordType::A),
+            self.lookup_name(name, RecordType::AAAA),
+        );
+        let mut addresses = Vec::new();
+        let mut failure = None;
+        for result in [v4, v6] {
+            match result {
+                Ok(lookup) => {
+                    addresses.extend(lookup.answers().iter().filter_map(
+                        |record| match &record.data {
+                            RData::A(a) => Some(IpAddr::V4(a.0)),
+                            RData::AAAA(aaaa) => Some(IpAddr::V6(aaaa.0)),
+                            _ => None,
+                        },
+                    ));
+                }
+                Err(error) => failure = Some(error),
+            }
+        }
+        match failure {
+            Some(error) if addresses.is_empty() => Err(error),
+            _ => Ok(addresses),
+        }
+    }
+
+    /// Looks up `record_type` records of the absolute `name`, retrying retryable failures.
+    async fn lookup_name(&self, name: Name, record_type: RecordType) -> Result<Lookup, NetError> {
         let mut attempt = 1;
         loop {
             let result =

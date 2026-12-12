@@ -62,7 +62,7 @@ impl ProdDeps {
     pub(crate) fn from_config(config: &Config, store: AnyStore) -> Result<Self, DepsError> {
         let resolver = HickoryResolver::new(&resolver_config(&config.dns))?;
         let notifier = ChannelNotifier::new(
-            notify_config(&config.notify),
+            notify_config(&config.notify, &config.dns),
             config.security.encryption_keys.clone(),
         )?;
         Ok(Self::new(store, resolver, notifier))
@@ -103,11 +103,13 @@ pub(crate) fn resolver_config(dns: &DnsSettings) -> dns::DnsConfig {
     }
 }
 
-/// The notifier settings of `[notify]`.
-fn notify_config(notify: &NotifySettings) -> NotifyConfig {
+/// The notifier settings of `[notify]`; webhook and Slack hosts are resolved through the
+/// resolvers of `[dns]`.
+fn notify_config(notify: &NotifySettings, dns: &DnsSettings) -> NotifyConfig {
     NotifyConfig {
         smtp: notify.email.as_ref().map(smtp_config),
         http: HttpConfig {
+            dns: resolver_config(dns),
             allowlist: allowlist(&notify.allowed_internal_hosts),
             ..HttpConfig::default()
         },
@@ -188,5 +190,13 @@ mod tests {
         assert_eq!(config.cache_max_ttl, Duration::from_secs(60));
         assert_eq!(config.cache_max_negative_ttl, Duration::from_secs(30));
         assert!(config.tcp_fallback);
+
+        // Webhook and Slack hosts are resolved through the same resolvers.
+        let notify = NotifySettings {
+            backoff: blacklister_core::domain::BackoffPolicy::default(),
+            allowed_internal_hosts: Vec::new(),
+            email: None,
+        };
+        assert_eq!(notify_config(&notify, &settings).http.dns, config);
     }
 }

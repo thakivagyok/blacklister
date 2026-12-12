@@ -11,6 +11,7 @@ use blacklister_core::{
     domain::{
         CodePattern, Families, HealthOverrides, ListedCode, ProbeResult, RblDefinition,
         RblDefinitionError, RblId, RblZone, RefusalCode, Severity as DomainSeverity,
+        default_error_codes,
     },
     engine::{RblCheck, RblTestReport},
     ports::Deps,
@@ -290,7 +291,9 @@ pub(crate) struct CreateRbl {
     /// Codes meaning "listed", keyed by code or `127.0.0.0/8` block (default: any
     /// `127.0.0.0/8` answer is a `medium` listing).
     listed_codes: Option<BTreeMap<String, ListedCodeDto>>,
-    /// Codes meaning "refused" (default: `127.255.255.0/24` is an unspecified refusal).
+    /// Codes meaning "refused", checked before `listed_codes`. The conventional refusal range
+    /// `127.255.255.0/24` is always included (as an unspecified refusal unless given here
+    /// with another meaning) and cannot be removed: an answer in it is never a listing.
     error_codes: Option<BTreeMap<String, RefusalCodeDto>>,
     /// Codes that are valid non-listing answers (default none).
     ignored_codes: Option<Vec<String>>,
@@ -323,7 +326,7 @@ pub(crate) struct UpdateRbl {
     families: Option<Vec<IpFamily>>,
     /// New listed codes (replaces the table).
     listed_codes: Option<BTreeMap<String, ListedCodeDto>>,
-    /// New error codes (replaces the table).
+    /// New error codes (replaces the table; `127.255.255.0/24` is always kept).
     error_codes: Option<BTreeMap<String, RefusalCodeDto>>,
     /// New ignored codes (replaces the list).
     ignored_codes: Option<Vec<String>>,
@@ -525,7 +528,7 @@ impl UpdateRbl {
         });
         let error_codes = self.error_codes.map(|table| {
             check_table_size(table.len(), "/error_codes", errors);
-            table
+            let mut codes: BTreeMap<CodePattern, RefusalCode> = table
                 .into_iter()
                 .filter_map(|(key, code)| {
                     let pointer = format!("/error_codes/{}", escape_pointer(&key));
@@ -533,7 +536,13 @@ impl UpdateRbl {
                     let pattern = parse_pattern(&key, pointer, errors)?;
                     Some((pattern, RefusalCode::new(code.reason.into(), code.meaning)))
                 })
-                .collect()
+                .collect();
+            // The conventional refusal range is merged in, never replaced: dropping it would
+            // turn a refused query into a listing.
+            for (pattern, code) in default_error_codes() {
+                codes.entry(pattern).or_insert(code);
+            }
+            codes
         });
         let ignored_codes = self
             .ignored_codes

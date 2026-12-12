@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT status, attempts FROM notifications WHERE id = $1 FOR UPDATE",
+  "query": "SELECT status, attempts, claim_seq FROM notifications WHERE id = $1 FOR UPDATE",
   "describe": {
     "columns": [
       {
@@ -24,6 +24,17 @@
             "name": "attempts"
           }
         }
+      },
+      {
+        "ordinal": 2,
+        "name": "claim_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "claim_seq"
+          }
+        }
       }
     ],
     "parameters": {
@@ -33,8 +44,9 @@
     },
     "nullable": [
       false,
+      false,
       false
     ]
   },
-  "hash": "f2754bbc1fdf7edac0d5f0360f6963594736093e3790568c1f01cb6b64c50e9c"
+  "hash": "848d1d59e4b17548f1294c3e38e55e597d4c4b5c3abca585605651ae201ead3e"
 }
