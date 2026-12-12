@@ -1,133 +1,161 @@
-//! The whole notification path with real adapters: a scan through the hickory resolver
-//! (against the fake DNS server) finds a new listing, the state writer commits it with an
-//! outbox row, and the dispatcher delivers a signed Standard Webhook to an HTTP receiver.
+//! The whole path through the running server: an admin key from `keys create`, a target, an
+//! RBL and a webhook channel created through the HTTP API, a scan triggered with
+//! `POST /api/v1/scans`, resolved by hickory against the fake DNS server, committed with an
+//! outbox row, and delivered as a signed Standard Webhook to an HTTP receiver.
 
-use std::{
-    collections::BTreeMap,
-    net::{IpAddr, Ipv4Addr},
-    sync::Arc,
-    time::Duration,
-};
+use std::{collections::BTreeSet, net::Ipv4Addr, time::Duration};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use blacklister_core::{
-    domain::{ChannelId, Cidr, NotificationFilter, RblDefinition, RblZone, Severity},
-    engine::{Engine, EngineConfig, OutboxConfig, ScanRequest},
-    storage::{
-        ChannelConfig, ChannelRepo as _, MaintenanceRepo as _, NewChannel, NewRbl, NewTarget,
-        RblRepo as _, RblSource, TargetRepo as _,
-    },
+    domain::{ChannelId, RblZone},
+    storage::{ChannelConfig, ChannelPatch, ChannelRepo as _, Scope},
 };
 use jiff::Timestamp;
+use reqwest::StatusCode;
+use serde_json::{Value, json};
 use standardwebhooks::Webhook;
-use tokio_util::{sync::CancellationToken, task::TaskTracker};
+use tokio::net::TcpListener;
+use tokio_util::sync::CancellationToken;
 use wiremock::{
     Mock, MockServer, ResponseTemplate,
     matchers::{method, path},
 };
 
-use super::wait_until;
+use super::{keyrings_toml, load_config, wait_until};
 use crate::{
-    crypto::keyring::{EncryptionKey, EncryptionKeyring, KeyId, Keyring},
+    cli::keys::NewKeyRequest,
+    config::Config,
     dns::testing::DnsScript,
-    notify::{
-        ChannelNotifier, NotifyConfig,
-        http::{Allowlist, HttpConfig},
-    },
     wiring::{
-        deps::{ProdDeps, ProdNotifier},
-        store::{AnyStore, open_store},
+        commands::{self, ServeOptions},
+        serve::{Listeners, run_with},
+        store::open_existing_store,
         telemetry,
-        tests::database_config,
     },
 };
+
+/// The listed address. A documentation address, so the API must allow private targets.
+const LISTED: &str = "192.0.2.99";
 
 /// The webhook signing secret of the test channel.
 fn signing_secret() -> String {
     format!("whsec_{}", STANDARD.encode([5_u8; 32]))
 }
 
-/// The keyring that encrypts the channel secret.
-fn keyring() -> EncryptionKeyring {
-    let key_id = KeyId::parse("k1").unwrap();
-    Keyring::new(
-        key_id.clone(),
-        BTreeMap::from([(key_id, EncryptionKey::from_bytes([9; 32]))]),
-    )
-    .unwrap()
+/// A configuration for the fake DNS server at `dns` and the database in `dir`, without a
+/// startup scan, accepting private targets and loopback webhooks.
+fn config(dns: std::net::SocketAddr, dir: &std::path::Path) -> Config {
+    let mut config = load_config(&format!(
+        "[server]\nlisten = \"127.0.0.1:0\"\nshutdown_timeout_secs = 10\n\
+         [database]\nurl = \"sqlite://{}\"\n\
+         [dns]\nresolvers = [\"{dns}\"]\ntimeout_ms = 500\nattempts = 1\n\
+         [scan]\nstartup_scan = false\ncatch_up = false\n\
+         [notify]\nallowed_internal_hosts = [\"127.0.0.1\"]\n\
+         [observability]\nmetrics_listen = \"127.0.0.1:0\"\nlog_format = \"pretty\"\n{}",
+        dir.join("e2e.db").display(),
+        keyrings_toml()
+    ));
+    config.security.allow_private_targets = true;
+    config
 }
 
-/// A migrated store with one target, one RBL and one per-event webhook channel to
-/// `webhook_url` whose secret is encrypted with [`keyring`].
-async fn populated_store(
-    url: &str,
-    zone: &RblZone,
-    target: IpAddr,
-    webhook_url: String,
-) -> AnyStore {
-    let store = open_store(&database_config(url)).await.unwrap();
-    store.migrate().await.unwrap();
-    let now = Timestamp::now();
-    store
-        .create_target(NewTarget::new(Cidr::from(target)), now)
-        .await
-        .unwrap();
-    store
-        .create_rbl(
-            NewRbl {
-                definition: RblDefinition::simple(zone.clone(), "Test BL", Severity::High),
-                enabled: true,
-                source: RblSource::Custom,
-            },
-            now,
-        )
-        .await
-        .unwrap();
-    let channel_id = ChannelId::generate();
-    let secret = keyring()
-        .encrypt(channel_id, signing_secret().as_bytes())
-        .unwrap();
-    store
-        .create_channel(
-            NewChannel {
-                id: channel_id,
-                name: "receiver".to_owned(),
-                config: ChannelConfig::Webhook {
-                    url: webhook_url,
-                    allow_internal: true,
-                },
-                secret: Some(secret),
-                filter: NotificationFilter::default(),
-                digest: false,
-                enabled: true,
-            },
-            now,
-        )
-        .await
-        .unwrap();
-    store
+/// A client of the API with an admin token.
+struct Api {
+    http: reqwest::Client,
+    base: String,
+    token: String,
 }
 
-/// The production notifier, allowed to reach the loopback receiver.
-fn notifier() -> ProdNotifier {
-    let http = HttpConfig {
-        allowlist: Allowlist {
-            cidrs: vec!["127.0.0.0/8".parse().unwrap()],
-            hosts: Vec::new(),
-        },
-        ..HttpConfig::default()
+impl Api {
+    /// `POST`s `body` and returns the response body, asserting `expected`.
+    async fn post(&self, uri: &str, body: &Value, expected: StatusCode) -> Value {
+        let response = self
+            .http
+            .post(format!("{}{uri}", self.base))
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await
+            .unwrap();
+        let status = response.status();
+        let body: Value = response.json().await.unwrap();
+        assert_eq!(status, expected, "POST {uri}: {body}");
+        body
+    }
+}
+
+/// Creates the target, the RBL and the webhook channel through the API and triggers a scan
+/// of exactly them.
+///
+/// The API accepts only `https` webhook URLs, and the receiver speaks plain HTTP, so the
+/// test points the stored channel at the receiver afterwards; its secret stays the one the
+/// API sealed.
+async fn set_up_and_scan(api: &Api, config: &Config, zone: &RblZone, receiver: &str) {
+    let target = api
+        .post(
+            "/api/v1/targets",
+            &json!({ "cidr": LISTED }),
+            StatusCode::CREATED,
+        )
+        .await;
+    let rbl = api
+        .post(
+            "/api/v1/rbls",
+            &json!({ "zone": zone.to_string(), "name": "Test BL" }),
+            StatusCode::CREATED,
+        )
+        .await;
+    let channel = api
+        .post(
+            "/api/v1/channels",
+            &json!({
+                "name": "receiver",
+                "kind": "webhook",
+                "url": "https://127.0.0.1/hook",
+                "allow_internal": true,
+                "secret": signing_secret(),
+                "digest": false,
+            }),
+            StatusCode::CREATED,
+        )
+        .await;
+    let channel_id: ChannelId = channel["id"].as_str().unwrap().parse().unwrap();
+
+    let store = open_existing_store(&config.database).await.unwrap();
+    let patch = ChannelPatch {
+        config: Some(ChannelConfig::Webhook {
+            url: format!("{receiver}/hook"),
+            allow_internal: true,
+        }),
+        ..ChannelPatch::default()
     };
-    ChannelNotifier::new(NotifyConfig { smtp: None, http }, keyring()).unwrap()
+    store
+        .update_channel(channel_id, patch, Timestamp::now())
+        .await
+        .unwrap();
+    store.close().await;
+
+    let scan = api
+        .post(
+            "/api/v1/scans",
+            &json!({ "rbl_ids": [rbl["id"]], "target_ids": [target["id"]] }),
+            StatusCode::ACCEPTED,
+        )
+        .await;
+    assert!(scan["id"].is_string(), "{scan}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn scan_delivers_a_signed_webhook_for_a_new_listing() {
+async fn a_scan_triggered_through_the_api_delivers_a_signed_webhook() {
     telemetry::install_tls_provider();
     let zone = RblZone::new("bl.test").unwrap();
-    let listed: IpAddr = "192.0.2.99".parse().unwrap();
     let dns = DnsScript::new()
         .rbl_test_points(&zone)
-        .listed(&zone, listed, [Ipv4Addr::new(127, 0, 0, 2)])
+        .listed(
+            &zone,
+            LISTED.parse().unwrap(),
+            [Ipv4Addr::new(127, 0, 0, 2)],
+        )
         .start()
         .await
         .unwrap();
@@ -138,35 +166,47 @@ async fn scan_delivers_a_signed_webhook_for_a_new_listing() {
         .mount(&receiver)
         .await;
     let dir = tempfile::tempdir().unwrap();
-    let url = format!("sqlite://{}", dir.path().join("e2e.db").display());
-    let store = populated_store(&url, &zone, listed, format!("{}/hook", receiver.uri())).await;
+    let config = config(dns.addr(), dir.path());
 
-    let deps = Arc::new(ProdDeps::new(
-        store.clone(),
-        dns.resolver().unwrap(),
-        notifier(),
-    ));
-    let config = EngineConfig {
-        startup_scan: false,
-        catch_up: false,
-        outbox: OutboxConfig {
-            poll_interval: Duration::from_millis(200),
-            ..OutboxConfig::default()
+    let api_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let metrics = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", api_listener.local_addr().unwrap());
+    let shutdown = CancellationToken::new();
+    let server = tokio::spawn(run_with(
+        config.clone(),
+        ServeOptions { migrate: true },
+        Listeners {
+            api: api_listener,
+            metrics,
         },
-        ..EngineConfig::default()
-    };
-    let cancel = CancellationToken::new();
-    let tracker = TaskTracker::new();
-    let engine = Engine::start(deps, config, cancel.clone(), tracker.clone());
-
-    wait_until("leadership", Duration::from_secs(20), || async {
-        engine.status().is_leader
+        shutdown.clone(),
+    ));
+    let http = reqwest::Client::new();
+    wait_until("readiness", Duration::from_secs(20), || async {
+        http.get(format!("{base}/readyz"))
+            .send()
+            .await
+            .is_ok_and(|response| response.status() == StatusCode::OK)
     })
     .await;
-    engine
-        .trigger_scan(ScanRequest::manual(Some("e2e".to_owned())))
-        .await
-        .unwrap();
+
+    let key = commands::create_key(
+        &config,
+        NewKeyRequest {
+            name: "e2e".to_owned(),
+            scopes: BTreeSet::from([Scope::Admin]),
+            expires_in: None,
+        },
+    )
+    .await
+    .unwrap();
+    let api = Api {
+        http,
+        base,
+        token: key.token.expose().to_owned(),
+    };
+    set_up_and_scan(&api, &config, &zone, &receiver.uri()).await;
+
     wait_until("the webhook delivery", Duration::from_secs(30), || async {
         !receiver
             .received_requests()
@@ -175,23 +215,22 @@ async fn scan_delivers_a_signed_webhook_for_a_new_listing() {
             .is_empty()
     })
     .await;
-
     let requests = receiver.received_requests().await.unwrap();
     let request = &requests[0];
     Webhook::new(&signing_secret())
         .unwrap()
         .verify(&request.body, &request.headers)
         .unwrap();
-    let body: serde_json::Value = serde_json::from_slice(&request.body).unwrap();
+    let body: Value = serde_json::from_slice(&request.body).unwrap();
     assert_eq!(body["type"], "listing.listed", "{body}");
     let data = body["data"].to_string();
-    assert!(data.contains("192.0.2.99"), "{body}");
+    assert!(data.contains(LISTED), "{body}");
     assert!(data.contains("bl.test"), "{body}");
 
-    cancel.cancel();
-    tracker.close();
-    tokio::time::timeout(Duration::from_secs(30), tracker.wait())
+    shutdown.cancel();
+    tokio::time::timeout(Duration::from_secs(15), server)
         .await
-        .expect("the engine did not stop");
-    store.close().await;
+        .expect("serve did not return")
+        .unwrap()
+        .unwrap();
 }
