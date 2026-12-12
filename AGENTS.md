@@ -8,8 +8,8 @@ apply to agents as they do to people; this file only adds what an agent needs on
 ## Before you finish
 
 - Run `just ci`. It is what CI runs: lint (fmt, clippy, typos, tombi), docs, cargo-deny, the
-  sqlx offline check, every test on both backends, the example configuration and the
-  documentation check. Postgres tests need Docker.
+  sqlx offline check, every test on both backends and on each backend alone (the example
+  configuration included) and the documentation check. Postgres tests need Docker.
 - Builds use the committed `.sqlx/` metadata. Set `SQLX_OFFLINE=true` when no database is
   around. After changing a query, run `just sqlx-prepare` and commit the `.sqlx/` changes.
 - Snapshot tests use insta. Review `.snap` changes like code; never accept them blindly.

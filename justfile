@@ -19,6 +19,8 @@ fmt:
 lint:
     cargo fmt --all -- --check
     cargo clippy --workspace --all-targets --all-features -- -D warnings
+    cargo clippy -p blacklister --all-targets --no-default-features --features sqlite -- -D warnings
+    cargo clippy -p blacklister --all-targets --no-default-features --features postgres -- -D warnings
     typos
     tombi format --check
 
@@ -30,6 +32,8 @@ doc:
 test:
     cargo nextest run --workspace --all-features
     cargo test --workspace --all-features --doc
+    cargo nextest run -p blacklister --no-default-features --features sqlite
+    cargo nextest run -p blacklister --no-default-features --features postgres
 
 # Test only the SQLite backend (no Docker needed).
 test-sqlite:
@@ -76,7 +80,7 @@ hooks:
     prek install --install-hooks
 
 # Reproduce the CI pipeline locally.
-ci: lint doc docs-check deny sqlx-check test config-check
+ci: lint doc docs-check deny sqlx-check test
 
 # Build the container image for the host platform.
 docker:

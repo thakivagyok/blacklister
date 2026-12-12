@@ -1,9 +1,11 @@
 name: CI
 
+# Pull requests run the gates once; pushes run them only on main (a branch with an open PR
+# would otherwise run everything twice). Coverage runs on main only.
 on:
   pull_request:
   push:
-    branches: [main, "feat/**"]
+    branches: [main]
 
 # The pinned toolchain and warnings-as-errors (`build.warnings = "deny"`) come from
 # rust-toolchain.toml and .cargo/config.toml, so local builds, hooks and CI agree and no
@@ -20,12 +22,27 @@ concurrency:
 permissions: {}
 
 jobs:
+  # Everything that needs only `cargo check`-level artifacts, so clippy, the feature-set
+  # checks, rustdoc and the sqlx metadata check share one dependency build.
   check:
-    name: check (fmt, clippy, typos, tombi, docs, deny)
+    name: check (fmt, clippy, typos, tombi, docs, deny, sqlx)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -38,6 +55,14 @@ jobs:
         run: cargo fmt --all -- --check
       - name: clippy
         run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: clippy (SQLite backend only)
+        run: >-
+          cargo clippy -p blacklister --all-targets --no-default-features --features sqlite
+          -- -D warnings
+      - name: clippy (Postgres backend only)
+        run: >-
+          cargo clippy -p blacklister --all-targets --no-default-features --features postgres
+          -- -D warnings
       - name: typos
         run: typos
       - name: tombi (TOML formatting)
@@ -61,34 +86,25 @@ jobs:
           command: check
       - name: rustdoc (broken intra-doc links are denied)
         run: cargo doc --workspace --no-deps --all-features
-
-  test-sqlite:
-    name: test (sqlite)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install sqlx-cli
+        uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3.0.8
         with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: test-sqlite
-          tools: cargo-nextest
-      - name: nextest (SQLite backend only)
-        run: >-
-          cargo nextest run
-          -p blacklister-core -p storage-sqlite -p blacklister
-          --no-default-features --features sqlite
-      - name: doc tests
-        run: >-
-          cargo test --doc
-          -p blacklister-core -p storage-sqlite -p blacklister
-          --no-default-features --features sqlite
+          # Keep in step with the sqlx version in Cargo.lock.
+          tool: sqlx-cli@0.9.1
+          no-default-features: true
+          features: rustls,sqlite,postgres,sqlx-toml
+      - name: sqlx offline metadata is up to date (per crate, never --workspace)
+        # Same script as `just sqlx-check`: creates and migrates each crate's database, then
+        # runs `cargo sqlx prepare --check` inside the crate directory. The variable names
+        # come from each storage crate's sqlx.toml; SQLite uses a throwaway file.
+        env:
+          POSTGRES_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sqlx_check
+        run: scripts/sqlx-prepare.sh --check
 
-  test-postgres:
-    name: test (postgres)
+  # One job, one target directory: the full suite on both backends, then the `blacklister`
+  # crate alone with each backend (its `not(feature = ...)` tests), reusing the build.
+  test:
+    name: test (both backends)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -116,61 +132,20 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: test-postgres
-          tools: cargo-nextest,just
-      - name: nextest (Postgres backend only)
-        run: >-
-          cargo nextest run
-          -p blacklister-core -p storage-postgres -p blacklister
-          --no-default-features --features postgres
-      - name: nextest (full workspace, both backends)
+          cache-key: test
+          tools: cargo-nextest
+      - name: nextest (workspace, both backends)
         run: cargo nextest run --workspace --all-features
-      - name: deploy/config.example.toml passes `blacklister config check`
-        run: just config-check
+      - name: doc tests
+        run: cargo test --workspace --all-features --doc
+      - name: nextest (blacklister, SQLite backend only)
+        run: cargo nextest run -p blacklister --no-default-features --features sqlite
+      - name: nextest (blacklister, Postgres backend only)
+        run: cargo nextest run -p blacklister --no-default-features --features postgres
 
-  sqlx-offline-check:
-    name: sqlx offline metadata
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    services:
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      # The variable names come from each storage crate's sqlx.toml (`database-url-var`).
-      # SQLITE_DATABASE_URL is left to the script (a throwaway file).
-      POSTGRES_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sqlx_check
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: sqlx
-      - name: Install sqlx-cli
-        uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3.0.8
-        with:
-          # Keep in step with the sqlx version in Cargo.lock.
-          tool: sqlx-cli@0.9.1
-          no-default-features: true
-          features: rustls,sqlite,postgres,sqlx-toml
-      - name: Check .sqlx metadata is up to date (per crate, never --workspace)
-        # Same script as `just sqlx-check`: creates and migrates each crate's database, then
-        # runs `cargo sqlx prepare --check` inside the crate directory.
-        run: scripts/sqlx-prepare.sh --check
-
+  # An instrumented build of the whole suite again; worth it on main, not on every PR.
   coverage:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
