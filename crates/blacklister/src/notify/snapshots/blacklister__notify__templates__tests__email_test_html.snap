@@ -1,0 +1,20 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.html
+---
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blacklister</title>
+</head>
+<body style="margin:0;padding:24px;background:#f9fafb;color:#111827;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:24px">
+<h1 style="font-size:20px;margin:0 0 8px">Test notification</h1>
+<p>blacklister test notification</p>
+<p style="color:#6b7280">Channel: Ops alerts</p>
+<p style="margin:24px 0 0;font-size:12px;color:#9ca3af">blacklister notification 01900000-0000-7000-8000-00000000002a, created 2027-01-15T08:00:40Z</p>
+</div>
+</body>
+</html>

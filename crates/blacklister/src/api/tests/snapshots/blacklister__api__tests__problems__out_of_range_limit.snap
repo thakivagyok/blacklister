@@ -1,0 +1,20 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "limit must be between 1 and 500",
+    "errors": [
+      {
+        "detail": "must be between 1 and 500",
+        "parameter": "limit"
+      }
+    ],
+    "status": 400,
+    "title": "Malformed request",
+    "type": "urn:blacklister:problem:bad-request"
+  },
+  "content_type": "application/problem+json",
+  "status": 400
+}

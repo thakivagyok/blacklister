@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM notifications\n             WHERE (status IN ('delivered', 'suppressed') AND created_at < ?1)\n                OR (status = 'dead' AND next_attempt_at < ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "3b77d4cb0869d06dbae2708e4e55e0641b903078c33aa29002b9fac99d9a9284"
+}

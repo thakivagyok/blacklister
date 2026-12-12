@@ -1,0 +1,70 @@
+# prek (https://prek.j178.dev) hook configuration. Install with `just hooks`.
+# Hooks are local and call tools installed on the developer machine
+# (see CONTRIBUTING.md), so they behave exactly like the CI checks.
+
+default_install_hook_types = ["pre-commit", "commit-msg", "pre-push"]
+
+[[repos]]
+repo = "local"
+
+# --- pre-commit: fast checks only ---------------------------------------
+[[repos.hooks]]
+id = "cargo-fmt"
+name = "cargo fmt --check"
+language = "system"
+entry = "cargo fmt --all -- --check"
+types = ["rust"]
+pass_filenames = false
+stages = ["pre-commit"]
+
+[[repos.hooks]]
+id = "typos"
+name = "typos"
+language = "system"
+entry = "typos --force-exclude"
+types = ["text"]
+stages = ["pre-commit"]
+
+[[repos.hooks]]
+id = "tombi-format"
+name = "tombi format --check"
+language = "system"
+entry = "tombi format --check"
+types = ["toml"]
+stages = ["pre-commit"]
+
+# --- commit-msg: Conventional Commits and the no-coauthor rule ----------
+[[repos.hooks]]
+id = "cog-verify"
+name = "cocogitto: conventional commit"
+language = "system"
+entry = "cog verify --file"
+always_run = true
+stages = ["commit-msg"]
+
+[[repos.hooks]]
+id = "no-coauthor"
+name = "reject Co-authored-by trailers"
+language = "system"
+entry = "scripts/no-coauthor.sh"
+always_run = true
+stages = ["commit-msg"]
+
+# --- pre-push: the slow gates -------------------------------------------
+[[repos.hooks]]
+id = "clippy"
+name = "cargo clippy -D warnings"
+language = "system"
+entry = "cargo clippy --workspace --all-targets --all-features -- -D warnings"
+types = ["rust"]
+pass_filenames = false
+stages = ["pre-push"]
+
+[[repos.hooks]]
+id = "nextest"
+name = "cargo nextest run"
+language = "system"
+entry = "cargo nextest run --workspace --all-features"
+types = ["rust"]
+pass_filenames = false
+stages = ["pre-push"]

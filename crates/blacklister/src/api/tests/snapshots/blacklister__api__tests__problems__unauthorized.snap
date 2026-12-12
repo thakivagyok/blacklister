@@ -1,0 +1,14 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "missing credentials: send `Authorization: Bearer <token>`",
+    "status": 401,
+    "title": "Authentication required",
+    "type": "urn:blacklister:problem:unauthorized"
+  },
+  "content_type": "application/problem+json",
+  "status": 401
+}

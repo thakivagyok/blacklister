@@ -1,0 +1,42 @@
+---
+source: crates/blacklister/src/cli/tests.rs
+expression: "help(&[\"check\", \"--help\"])"
+---
+Look an address up on the RBLs once, without storing anything
+
+Usage: blacklister check [OPTIONS] <IP>
+
+Arguments:
+  <IP>
+          The IPv4 or IPv6 address to look up
+
+Options:
+  -c, --config <PATH>
+          TOML configuration file. Without it only `BLACKLISTER_*` environment variables and defaults apply
+          
+          [env: BLACKLISTER_CONFIG]
+
+      --rbl <ZONE>
+          Only these RBL zones (repeatable). Defaults to every enabled zone
+
+      --log-format <LOG_FORMAT>
+          Log output format; overrides `observability.log_format`
+
+          Possible values:
+          - json:   One JSON object per line (production)
+          - pretty: Human-readable, colored when attached to a terminal
+          
+          [env: BLACKLISTER_LOG_FORMAT]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
+
+Exit status:
+  0  not listed anywhere
+  3  listed on at least one zone
+  4  not listed anywhere, but at least one lookup failed
+  1  error
+  2  usage error

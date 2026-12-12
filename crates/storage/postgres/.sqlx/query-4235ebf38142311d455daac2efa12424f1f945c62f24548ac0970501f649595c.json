@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE channels\n             SET name = $2, config = $3, secret = $4, filter = $5, digest = $6, enabled = $7,\n                 updated_at = $8\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Bytea",
+        "Jsonb",
+        "Bool",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4235ebf38142311d455daac2efa12424f1f945c62f24548ac0970501f649595c"
+}

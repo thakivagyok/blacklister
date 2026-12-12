@@ -1,0 +1,40 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT n.status AS \"status!\", COUNT(*) AS \"count!: i64\",\n                      COALESCE(SUM(c.enabled = 0 OR (c.kind = 'email' AND ?1)), 0)\n                          AS \"paused!: i64\"\n               FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id\n               WHERE n.status IN ('pending', 'sending', 'dead')\n               GROUP BY n.status",
+  "describe": {
+    "columns": [
+      {
+        "name": "status!",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "count!: i64",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": "Expression"
+      },
+      {
+        "name": "paused!: i64",
+        "ordinal": 2,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "0ff8f48a822da3e1fa0a8bb01c92e903881794380105d624c71339eb10639ad4"
+}

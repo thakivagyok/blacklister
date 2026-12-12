@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE rbls\n             SET zone = ?2, name = ?3, families = ?4, listed_codes = ?5, error_codes = ?6,\n                 ignored_codes = ?7, fetch_txt = ?8, confirm_listed = ?9, confirm_cleared = ?10,\n                 max_qps = ?11, max_concurrency = ?12, health_overrides = ?13, enabled = ?14,\n                 health = ?15, health_reason = ?16, health_checked_at = ?17, updated_at = ?18\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 18
+    },
+    "nullable": []
+  },
+  "hash": "5e5a6fb1066e192eacca3dc8d86b17f6dbda47c33b90c71d02e7f2d9d4f67b6e"
+}

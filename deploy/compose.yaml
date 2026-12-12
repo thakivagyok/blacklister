@@ -1,0 +1,167 @@
+# blacklister + a private recursive resolver (unbound), optionally with Postgres.
+#
+#   cp deploy/config.example.toml deploy/config.toml        # edit [notify.*] and friends
+#   mkdir -p deploy/secrets && chmod 0700 deploy/secrets && (umask 077
+#     openssl rand -base64 32 > deploy/secrets/encryption_key
+#     openssl rand -base64 32 > deploy/secrets/pepper
+#     : > deploy/secrets/postgres_password
+#     chmod 0444 deploy/secrets/*)
+#   docker compose -f deploy/compose.yaml up -d
+#   docker compose -f deploy/compose.yaml exec blacklister blacklister keys create --scope admin --name bootstrap
+#
+# Postgres instead of SQLite: uncomment BLACKLISTER_DATABASE__URL_FILE, the database_url
+# entry of `blacklister.secrets` and the top-level database_url secret, then (hex keeps
+# the password URL-safe)
+#   (umask 077; f=deploy/secrets; rm -f $f/postgres_password $f/database_url
+#     openssl rand -hex 24 > $f/postgres_password
+#     printf 'postgres://blacklister:%s@postgres/blacklister\n' "$(cat $f/postgres_password)" \
+#       > $f/database_url
+#     chmod 0444 $f/postgres_password $f/database_url)
+#   docker compose -f deploy/compose.yaml --profile postgres up -d
+# Replicas (Postgres only; one of them leads the scans, all serve the API) need a load
+# balancer instead of the fixed published port: in an override file set
+# `services.blacklister.ports: !reset []` and run `up -d --scale blacklister=2`. On a
+# follower, scan triggers and cancels answer 503 `not-leader` and live scan streams 409.
+#
+# Run from the repository root with `-f deploy/compose.yaml`; every relative path below is
+# relative to this file, not to the working directory. No host source mounts.
+#
+# Secret files are bind-mounted as they are: Compose ignores `uid`/`gid`/`mode` of file
+# secrets outside Swarm mode. The containers run as non-root users (blacklister 65532,
+# postgres 70), so on a Linux host the files must be readable by them: 0444 inside the
+# 0700 secrets directory as above (the directory is not visible in the containers), or
+# 0400 and `sudo chown` to those uids.
+
+name: blacklister
+
+services:
+  blacklister:
+    image: ghcr.io/thakivagyok/blacklister:${BLACKLISTER_VERSION:-latest}
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    command: ["serve"]
+    restart: unless-stopped
+    ports:
+      # API and /docs. Loopback only by default; put a TLS reverse proxy in front for
+      # anything else and list it under [security] trusted_proxies.
+      - "127.0.0.1:${BLACKLISTER_PORT:-3000}:3000"
+      # Prometheus metrics (no authentication), on the host loopback interface only. The
+      # host port is not 9090 so it does not collide with a Prometheus on the same host.
+      - "127.0.0.1:${BLACKLISTER_METRICS_PORT:-9464}:9090"
+    environment:
+      # Read by every subcommand (`serve`, `healthcheck`, `keys create` through `exec`), so
+      # the healthcheck probes the `server.listen` of this file.
+      BLACKLISTER_CONFIG: /etc/blacklister/config.toml
+      # The metrics listener on every interface of the container, so a Prometheus on the
+      # compose network (blacklister:9090) or on the host (published above) can scrape it.
+      # Overrides observability.metrics_listen of config.toml.
+      BLACKLISTER_OBSERVABILITY__METRICS_LISTEN: 0.0.0.0:9090
+      # Secrets are read from files (Docker/Kubernetes secrets): every secret key has a
+      # `*_file` sibling (here as `..._FILE`); setting both is a configuration error.
+      BLACKLISTER_SECURITY__PEPPER_FILES__P1: /run/secrets/pepper
+      BLACKLISTER_SECURITY__ENCRYPTION_KEY_FILES__K1: /run/secrets/encryption_key
+      # BLACKLISTER_NOTIFY__EMAIL__PASSWORD_FILE: /run/secrets/smtp_password
+      #
+      # Postgres (with --profile postgres) instead of the default SQLite file
+      # /data/blacklister.db; leave [database] url unset in config.toml and add the
+      # database_url secret below to `secrets:`:
+      # BLACKLISTER_DATABASE__URL_FILE: /run/secrets/database_url
+    volumes:
+      - blacklister-data:/data
+      - ./config.toml:/etc/blacklister/config.toml:ro
+    secrets:
+      - pepper
+      - encryption_key
+      # - database_url
+    depends_on:
+      unbound:
+        condition: service_healthy
+      # Only with --profile postgres; ignored when the profile is off.
+      postgres:
+        condition: service_healthy
+        required: false
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/blacklister", "healthcheck"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    stop_grace_period: 35s
+    networks:
+      - internal
+
+  unbound:
+    # Maintained multi-arch distroless build of NLnet Labs unbound; tag and digest pinned.
+    image: klutchell/unbound:v1.26.3@sha256:708f2bb58bf9e3939f01b2a56007fbf07a306b966188a651b783d9816135d1cc
+    restart: unless-stopped
+    volumes:
+      - ./unbound.conf:/etc/unbound/unbound.conf:ro
+    healthcheck:
+      test: ["CMD", "unbound-control", "-s", "127.0.0.1@8953", "status"]
+      interval: 15s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
+    cap_drop: [ALL]
+    # Starts as root to bind port 53 and then drops to the unbound user (see unbound.conf).
+    cap_add: [NET_BIND_SERVICE, SETUID, SETGID]
+    security_opt:
+      - no-new-privileges:true
+    # No published ports: only containers on the `internal` network can query it.
+    networks:
+      internal:
+        ipv4_address: 172.28.53.53
+
+  postgres:
+    profiles: [postgres]
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: blacklister
+      POSTGRES_DB: blacklister
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    secrets:
+      - postgres_password
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U blacklister -d blacklister"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - internal
+
+secrets:
+  pepper:
+    file: ./secrets/pepper
+  encryption_key:
+    file: ./secrets/encryption_key
+  # Only needed with --profile postgres:
+  postgres_password:
+    file: ./secrets/postgres_password
+  # database_url:   # one line: postgres://blacklister:<password>@postgres/blacklister
+  #   file: ./secrets/database_url
+  # smtp_password:
+  #   file: ./secrets/smtp_password
+
+volumes:
+  blacklister-data:
+  postgres-data:
+
+networks:
+  internal:
+    # The subnet is pinned because unbound.conf only allows queries from it, and so that
+    # [dns] resolvers in config.toml can reference unbound by a stable address.
+    ipam:
+      config:
+        - subnet: 172.28.53.0/24

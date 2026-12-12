@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM events WHERE occurred_at < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "ce40ce24ee5cef40809e0e1c6dba1b7e03b470bb21f11256cd7e26c9d4dd329c"
+}

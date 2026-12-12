@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications\n             SET status = 'pending', attempts = 0, next_attempt_at = ?2, locked_until = NULL,\n                 last_error = NULL, last_http_status = NULL\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "5d0b6fb73b4b355f98cce0fc9b7b802e911aa598cf49077b5b2cd05ac4268660"
+}

@@ -1,0 +1,11 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.text
+---
+Scan failed
+
+Scan 01900000-0000-7000-8000-000000000009 (schedule) failed at 2027-01-15T08:00:20Z:
+database unavailable
+
+--
+blacklister notification 01900000-0000-7000-8000-00000000002a, created 2027-01-15T08:00:40Z

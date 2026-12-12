@@ -1,0 +1,44 @@
+name: Set up Rust
+description: >-
+  Install the toolchain version pinned in rust-toolchain.toml with only the components a job
+  needs, and restore the cargo/target cache.
+
+inputs:
+  components:
+    description: >-
+      Comma-separated rustup components (e.g. clippy). rust-toolchain.toml lists every
+      component and target a developer needs; a CI job installs only its own.
+    default: ""
+  cache-key:
+    description: Cache key of the job; jobs that build differently must not share one.
+    default: ""
+  tools:
+    description: Comma-separated tools for taiki-e/install-action (e.g. cargo-nextest).
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned toolchain
+      shell: bash
+      env:
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        channel=$(sed -n 's/^channel *= *"\(.*\)"$/\1/p' rust-toolchain.toml)
+        test -n "$channel" || { echo "no channel in rust-toolchain.toml" >&2; exit 1; }
+        rustup toolchain install "$channel" --profile minimal ${COMPONENTS:+--component "$COMPONENTS"}
+        # Takes precedence over rust-toolchain.toml, so rustup does not add the file's other
+        # components and cross targets to this job.
+        echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+    - name: Cache cargo and target
+      if: inputs.cache-key != ''
+      uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        # Only main writes the cache; PRs restore it (keeps the 10 GB budget for main).
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Install tools
+      if: inputs.tools != ''
+      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      with:
+        tool: ${{ inputs.tools }}

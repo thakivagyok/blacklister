@@ -1,0 +1,25 @@
+---
+source: crates/blacklister/src/config/tests.rs
+expression: report
+---
+invalid configuration (20 problems):
+  - database.max_connections: lower than 1
+  - database.url: the URL scheme must be `sqlite:` or `postgres:` (for example sqlite:///data/blacklister.db)
+  - dns.resolvers[0]: 8.8.8.8 is a public resolver (Google Public DNS); DNSBLs refuse or blind those. Use a private recursive resolver (the compose stack runs unbound) or set dns.allow_public_resolvers = true
+  - dns.resolvers[2]: `not-an-ip` is not an IP address or `ip:port`
+  - notify.email.from: `blacklister` is not a valid sender address
+  - notify.email.smtp_host: required when email is enabled
+  - notify.email.username: set both `username` and `password` (or `password_file`), or neither
+  - retention.events_days: lower than 1
+  - scan.cron: invalid cron expression `every hour`: Invalid pattern: Pattern must have between 5 and 7 fields.
+  - scan.mass_clear_max_share_percent: greater than 100
+  - scan.max_concurrency: lower than 1
+  - scan.min_ipv4_prefix_len: lower than 16
+  - scan.rbl_defaults.confirm_cleared: lower than 1
+  - security.active_encryption_key: required: the id of the key used for new material (one of: bad:id)
+  - security.active_pepper: `p2` is not one of the configured keys (p1)
+  - security.encryption_keys: invalid key id `bad:id`: use 1 to 32 characters from A-Z, a-z, 0-9, `_` and `-`
+  - security.peppers: key `p1` decodes to 16 bytes, expected at least 32
+  - security.trusted_proxies[0]: `10.0.0.0/33` is not an IP address or CIDR block
+  - server.listen: `localhost` is not an `ip:port` address
+  - server.request_timeout_secs: lower than 1

@@ -1,0 +1,18 @@
+[files]
+extend-exclude = [
+  "Cargo.lock",
+  "**/.sqlx/*.json",
+  "CHANGELOG.md",
+]
+
+[default]
+extend-ignore-re = [
+  # base64 / hex blobs and key material in examples
+  "[A-Za-z0-9+/]{32,}={0,2}",
+  "blk_[A-Za-z0-9_]+",
+]
+
+[default.extend-words]
+# Accepted spelling variants and identifiers used in the code.
+unparseable = "unparseable"
+pendings = "pendings"

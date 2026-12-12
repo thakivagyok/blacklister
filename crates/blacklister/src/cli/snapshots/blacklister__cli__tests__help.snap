@@ -1,0 +1,39 @@
+---
+source: crates/blacklister/src/cli/tests.rs
+expression: "help(&[\"--help\"])"
+---
+Monitors IP addresses and networks against DNS blocklists (RBLs)
+
+Usage: blacklister [OPTIONS] <COMMAND>
+
+Commands:
+  serve        Run the API server, the scan scheduler and the notification dispatcher
+  migrate      Apply pending database migrations and exit
+  config       Inspect the configuration
+  keys         Manage API keys
+  healthcheck  Probe `/readyz` of a running server (container healthcheck; needs no shell or curl)
+  db           Database maintenance
+  check        Look an address up on the RBLs once, without storing anything
+  secrets      Manage encrypted channel secrets
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+  -c, --config <PATH>
+          TOML configuration file. Without it only `BLACKLISTER_*` environment variables and defaults apply
+          
+          [env: BLACKLISTER_CONFIG]
+
+      --log-format <LOG_FORMAT>
+          Log output format; overrides `observability.log_format`
+
+          Possible values:
+          - json:   One JSON object per line (production)
+          - pretty: Human-readable, colored when attached to a terminal
+          
+          [env: BLACKLISTER_LOG_FORMAT]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

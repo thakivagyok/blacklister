@@ -1,0 +1,15 @@
+# Used by deploy/Dockerfile (BuildKit picks up <Dockerfile>.dockerignore automatically).
+# Allow-list: everything is excluded unless re-included below.
+*
+
+!Cargo.toml
+!Cargo.lock
+!rust-toolchain.toml
+!.cargo/
+!crates/
+
+# Never ship local build output or databases, even under included directories.
+**/target
+**/*.db
+**/*.db-*
+**/.env

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO events (id, occurred_at, type, ip, rbl_id, scan_id, source, from_state,\n                             to_state, body)\n         SELECT id, occurred_at, type, ip, rbl_id, scan_id, source, from_state, to_state, body\n         FROM UNNEST($1::uuid[], $2::timestamptz[], $3::text[], $4::inet[], $5::uuid[],\n                     $6::uuid[], $7::text[], $8::text[], $9::text[], $10::jsonb[])\n              WITH ORDINALITY\n              AS input (id, occurred_at, type, ip, rbl_id, scan_id, source, from_state,\n                        to_state, body, ord)\n         ORDER BY ord\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray",
+        "TextArray",
+        "InetArray",
+        "UuidArray",
+        "UuidArray",
+        "TextArray",
+        "TextArray",
+        "TextArray",
+        "JsonbArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "27a7bdc1eac471e866dff514c9df3bc78f7c058e0322585cceb151f72b948b37"
+}

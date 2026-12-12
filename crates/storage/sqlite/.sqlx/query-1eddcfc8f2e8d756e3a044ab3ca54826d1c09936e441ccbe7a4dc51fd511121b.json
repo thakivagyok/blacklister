@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE leases SET expires_at = ?4 WHERE name = ?1 AND holder_id = ?2 AND epoch = ?3",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "1eddcfc8f2e8d756e3a044ab3ca54826d1c09936e441ccbe7a4dc51fd511121b"
+}

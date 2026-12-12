@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE targets\n             SET cidr = ?2, family = ?3, net_start = ?4, net_end = ?5, labels = ?6,\n                 description = ?7, enabled = ?8, updated_at = ?9\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "cb983477fa22c0b97afdb034101aa27bdd1e444a730e7798315f04ee3bc2974d"
+}

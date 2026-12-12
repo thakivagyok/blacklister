@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO leases (name, holder_id, epoch, expires_at)\n             VALUES ($1, $2, 1, $4)\n             ON CONFLICT (name) DO UPDATE SET\n                 holder_id = EXCLUDED.holder_id,\n                 epoch = CASE WHEN leases.expires_at <= $3 THEN leases.epoch + 1\n                              ELSE leases.epoch END,\n                 expires_at = EXCLUDED.expires_at\n             WHERE leases.expires_at <= $3 OR leases.holder_id = EXCLUDED.holder_id\n             RETURNING name, holder_id, epoch, expires_at",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leases",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "holder_id",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "leases",
+            "name": "holder_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "epoch",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "leases",
+            "name": "epoch"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "leases",
+            "name": "expires_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "70a60a1885687d9fefe2c98987ef2f4983855fddc08936f2971f806ee873db6f"
+}

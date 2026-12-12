@@ -1,0 +1,20 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "Cannot parse `id` with value `not-a-uuid`: UUID parsing failed: invalid character: found `n` at 0",
+    "errors": [
+      {
+        "detail": "Cannot parse `id` with value `not-a-uuid`: UUID parsing failed: invalid character: found `n` at 0",
+        "parameter": "id"
+      }
+    ],
+    "status": 400,
+    "title": "Malformed request",
+    "type": "urn:blacklister:problem:bad-request"
+  },
+  "content_type": "application/problem+json",
+  "status": 400
+}

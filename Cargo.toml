@@ -1,0 +1,209 @@
+[workspace]
+resolver = "3"
+members = [
+  "crates/core",
+  "crates/storage/sqlite",
+  "crates/storage/postgres",
+  "crates/blacklister",
+]
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+license = "MIT"
+publish = false
+repository = "https://github.com/thakivagyok/blacklister"
+
+# Every dependency of the project is declared here once. Feature sets are the
+# minimum shared by all users; a package adds what only it needs next to `workspace = true`.
+[workspace.dependencies]
+# Internal packages
+blacklister-core = { path = "crates/core" }
+storage-postgres = { path = "crates/storage/postgres" }
+storage-sqlite = { path = "crates/storage/sqlite" }
+
+# Runtime / HTTP
+axum = { version = "0.8.9", default-features = false, features = [
+  "http1",
+  "http2",
+  "json",
+  "matched-path",
+  "original-uri",
+  "query",
+  "tokio",
+  "tracing",
+] }
+axum-extra = { version = "0.12.6", default-features = false, features = ["typed-header"] }
+futures = { version = "0.3.34", default-features = false, features = ["async-await", "std"] }
+governor = { version = "0.10.4", default-features = false, features = ["dashmap", "std"] }
+tokio = { version = "1.54.1", default-features = false, features = ["macros", "rt", "sync", "time"] }
+tokio-util = { version = "0.7.20", default-features = false, features = ["rt"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tower-http = { version = "0.7.1", default-features = false, features = [
+  "catch-panic",
+  "compression-gzip",
+  "limit",
+  "request-id",
+  "sensitive-headers",
+  "set-header",
+  "timeout",
+  "trace",
+] }
+
+# OpenAPI
+utoipa = { version = "6.0.0", features = ["axum_extras", "uuid"] }
+utoipa-axum = "0.3.0"
+utoipa-scalar = { version = "0.4.0", features = ["axum"] }
+
+# Serialization / errors
+anyhow = "1.0.105"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+thiserror = "2.0.21"
+
+# DNS
+hickory-resolver = { version = "0.26.4", default-features = false, features = ["tokio"] }
+hickory-server = { version = "0.26.4", default-features = false }
+
+# Database. Backend features (`sqlite`, `postgres` + `ipnet`) are enabled only in the backend
+# packages so that each compiles a single driver.
+sqlx = { version = "0.9.1", default-features = false, features = [
+  "json",
+  "macros",
+  "migrate",
+  "runtime-tokio",
+  "sqlx-toml",
+  "tls-rustls-ring-webpki",
+  "uuid",
+] }
+
+# Time / cron
+croner = { version = "5.0.1", default-features = false, features = ["jiff", "std"] }
+# `tzdb-bundle-always`: the distroless image has no /usr/share/zoneinfo.
+jiff = { version = "1.1.0", features = ["serde", "tzdb-bundle-always"] }
+jiff-sqlx = "1.0.0"
+
+# Configuration / validation
+figment = { version = "0.10.19", features = ["env", "toml"] }
+garde = { version = "0.23.0", features = ["derive"] }
+
+# Notifications
+# 0.11.26 fixes RUSTSEC-2026-0665..0669 (SMTP command and header injection). If it is still
+# inside the publish-age cooldown when the lock file first needs it, resolve once with
+# `CARGO_RESOLVER_INCOMPATIBLE_PUBLISH_AGE=allow`; a security fix outranks the cooldown.
+lettre = { version = "0.11.26", default-features = false, features = [
+  "builder",
+  "hostname",
+  "pool",
+  "smtp-transport",
+  "tokio1-rustls",
+  "ring",
+  "webpki-roots",
+] }
+minijinja = "3.1.0"
+# `rustls-no-provider`: the binary installs the ring provider once at startup (see `rustls`
+# below), so ring is the only crypto backend in the build (no aws-lc-sys C toolchain for musl).
+reqwest = { version = "0.13.5", default-features = false, features = [
+  "http2",
+  "json",
+  "rustls-no-provider",
+] }
+rustls = { version = "0.23.40", default-features = false, features = ["ring", "std"] }
+
+# Crypto / encoding
+aes-gcm = "0.11.1"
+base64 = "0.23.1"
+crc32fast = "1.5.6"
+hmac = "0.13.0"
+rand = "0.10.4"
+sha2 = "0.11.3"
+subtle = "2.6.1"
+# Wipes key material and secrets from memory on drop. Already in the lock file (via aes-gcm).
+zeroize = "1.9.2"
+
+# Types / CLI / allocator
+clap = { version = "4.6.10", features = ["derive", "env"] }
+ipnet = { version = "2.12.3", features = ["serde"] }
+mimalloc = { version = "0.1.52", default-features = false }
+uuid = { version = "1.29.3", features = ["serde", "v7"] }
+
+# Observability
+metrics = "0.25.1"
+# Recorder only: the binary serves `/metrics` itself on its own listener (graceful shutdown).
+metrics-exporter-prometheus = { version = "0.19.0", default-features = false }
+# Only for `MetricKindMask` (the gauge idle timeout); already a dependency of the exporter.
+metrics-util = { version = "0.21.0", default-features = false }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "json"] }
+
+# Testing
+insta = { version = "1.49.0", features = ["json"] }
+proptest = "1.12.0"
+standardwebhooks = "1.4.2"
+tempfile = "3.27.0"
+# Pinned to the release line testcontainers-modules 0.15 is built against.
+testcontainers = "0.27.0"
+testcontainers-modules = "0.15.0"
+wiremock = "0.6.5"
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_debug_implementations = "warn"
+unreachable_pub = "warn"
+unused_qualifications = "warn"
+
+[workspace.lints.rustdoc]
+broken_intra_doc_links = "deny"
+private_intra_doc_links = "deny"
+bare_urls = "warn"
+
+[workspace.lints.clippy]
+pedantic = { level = "warn", priority = -1 }
+# Pedantic lints that cost more than they give in this code base.
+missing_errors_doc = "allow"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+# No panics in production code (tests are exempted in clippy.toml).
+dbg_macro = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+unwrap_used = "deny"
+# `#[expect(.., reason = "..")]` instead of `#[allow]`.
+allow_attributes = "deny"
+allow_attributes_without_reason = "deny"
+# Selected restriction and nursery lints.
+clone_on_ref_ptr = "warn"
+debug_assert_with_mut_call = "warn"
+equatable_if_let = "warn"
+fallible_impl_from = "warn"
+iter_on_single_items = "warn"
+needless_collect = "warn"
+or_fun_call = "warn"
+redundant_clone = "warn"
+string_lit_as_bytes = "warn"
+trait_duplication_in_bounds = "warn"
+type_repetition_in_bounds = "warn"
+use_self = "warn"
+useless_let_if_seq = "warn"
+
+[workspace.lints.cargo]
+unused_dependencies = "warn"
+# The whole dependency set is declared up front so that packages built in parallel agree on
+# versions; switch back to the default (`warn`) once every milestone has landed.
+unused_workspace_dependencies = "allow"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+strip = true
+# `panic = "abort"` is deliberately not set: tokio isolates a panicking task behind its
+# `JoinHandle` and tower-http's `CatchPanic` layer turns a handler panic into a 500. With abort,
+# one bad request or one failing background task would take the whole process (and an in-flight
+# scan) down instead.
+
+# Fast test and snapshot tooling without optimizing our own code.
+[profile.dev.package]
+insta.opt-level = 3
+similar.opt-level = 3

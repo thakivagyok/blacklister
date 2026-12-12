@@ -1,0 +1,193 @@
+# blacklister configuration. Copy to config.toml and edit; pass it with --config or
+# BLACKLISTER_CONFIG. Every key is optional except the keyrings in [security]; the values
+# below are the defaults unless a comment says otherwise.
+#
+# Precedence (highest first): BLACKLISTER_* environment variables, this file, defaults.
+# Nested keys use a double underscore: BLACKLISTER_DNS__TIMEOUT_MS=3000.
+# Every secret key has a `*_file` sibling that reads the value from a file (Docker/Kubernetes
+# secrets), e.g. database.url_file or BLACKLISTER_DATABASE__URL_FILE; give either the value
+# or the file, never both. Keyring entries take one file per key id:
+# BLACKLISTER_SECURITY__PEPPER_FILES__P1=/run/secrets/pepper.
+# Unknown keys are rejected and all validation errors are reported at once:
+#   blacklister config check --config config.toml
+#
+# Targets, RBL zones, notification channels and API keys are runtime data managed through
+# the API and CLI; they are deliberately not configured here.
+
+[server]
+# Address of the API, /docs, /livez and /readyz.
+listen = "0.0.0.0:3000"
+# Request timeout (SSE streams are exempt) and body limits in bytes.
+request_timeout_secs = 30
+body_limit_bytes = 1_048_576
+import_body_limit_bytes = 10_485_760
+# Total time allowed for graceful shutdown; keep it below the container stop grace period.
+shutdown_timeout_secs = 30
+
+[database]
+# sqlite:///data/blacklister.db (single instance) or postgres://user:pass@host/db (replicas).
+# Unset, it is sqlite://blacklister.db in the working directory (/data in the image).
+# Prefer url_file for Postgres so the password is not part of the file or the environment.
+# url = "sqlite:///data/blacklister.db"
+# url_file = "/run/secrets/database_url"
+max_connections = 10
+# SQLite only: copy the database with VACUUM INTO before applying migrations.
+backup_before_migrate = true
+# SQLite only: after a new pre-migration backup, keep this many of the newest
+# blacklister-pre-migration-*.db files next to the database and delete older ones (0 keeps
+# all, at most 1000). Files written by `blacklister db backup` are never deleted.
+keep_migration_backups = 3
+# Run migrations on start. `blacklister serve --no-migrate` overrides this for one run.
+migrate_on_start = true
+
+[dns]
+# Recursive resolvers to use (default 127.0.0.1). The compose stack runs unbound at this
+# address. Public resolvers (1.1.1.1, 8.8.8.8, ...) are rejected unless
+# allow_public_resolvers is set, because DNSBL operators refuse or blind them.
+resolvers = ["172.28.53.53"]
+allow_public_resolvers = false
+# Timeout of one query attempt, and attempts per lookup (timeouts, SERVFAIL and transport
+# errors are retried). A lookup is abandoned after timeout_ms × attempts.
+timeout_ms = 3000
+attempts = 2
+# Upper bounds for the in-process cache so rechecks are real queries.
+cache_max_ttl_secs = 60
+cache_max_negative_ttl_secs = 30
+# Optional Spamhaus DQS key. When set, the catalog uses zen.dq.spamhaus.net, which works
+# from cloud egress ranges where the public mirrors answer error codes. The key is added to
+# each query on the wire only; zone names, events, logs and metrics never contain it.
+# Free use of Spamhaus (public mirrors and free DQS) is non-commercial only; commercial use
+# needs a paid key. See "Spamhaus terms" in docs/operations/deploy.md.
+# spamhaus_dqs_key = ""
+# spamhaus_dqs_key_file = "/run/secrets/spamhaus_dqs_key"
+
+[scan]
+# Cron expression (5 or 6 fields) evaluated in `timezone` (IANA name).
+cron = "0 */4 * * *"
+timezone = "UTC"
+# Scan once at startup and catch up after downtime longer than one interval.
+startup_scan = true
+catch_up = true
+# Global in-flight DNS queries; per-RBL limits live on each RBL record.
+max_concurrency = 64
+# Re-check a pending (unconfirmed) transition after this many seconds.
+recheck_delay_secs = 60
+# Skip an RBL for the rest of a scan when more than this percentage of its last 50 queries
+# failed.
+circuit_breaker_max_error_percent = 50
+# Hold clears and re-probe the RBL when more than this percentage of its listed IPs would
+# clear in one scan (catches resolvers that answer NXDOMAIN for everything).
+mass_clear_max_share_percent = 20
+# Interval of RFC 5782 test-point health probes between scans.
+health_probe_interval_secs = 600
+# Largest target accepted, as the shortest prefix: IPv4 /20 (4096 addresses), IPv6 /120
+# (256 addresses).
+min_ipv4_prefix_len = 20
+min_ipv6_prefix_len = 120
+# Upper bound of distinct addresses one scan covers (after merging overlapping targets). A
+# scan whose targets cover more fails with a `scan.failed` alert; raise this, or narrow or
+# disable targets. Each address is checked against every enabled RBL.
+max_addresses = 1_000_000
+
+# Defaults for RBLs created through the API without explicit values.
+[scan.rbl_defaults]
+# Consecutive answers needed before a listing / a clear is reported.
+confirm_listed = 1
+confirm_cleared = 2
+max_qps = 20
+max_concurrency = 8
+
+[notify]
+# Digest and per-event outbox delivery.
+max_attempts = 12
+max_backoff_secs = 21_600
+# Outbound requests (Slack, webhooks) must be https and may only reach public addresses.
+# Their host names are resolved through the [dns] resolvers (never /etc/hosts).
+# Hosts and networks listed here bypass the SSRF guard (internal receivers), for webhook
+# channels created with allow_internal. Those may also use plain http, to a host listed here
+# by name or to an IP literal inside a listed network; the payload and its signature then
+# travel unencrypted on that network.
+allowed_internal_hosts = []
+
+[notify.email]
+# Enable to let channels of kind "email" send. While disabled, their notifications wait
+# (counted as paused) and are sent once SMTP is enabled. smtp_host, username and from below
+# are examples (no defaults; `from` deliberately so). username needs password or password_file.
+enabled = false
+smtp_host = "smtp.example.org"
+smtp_port = 587
+# "starttls", "tls" (implicit) or "none" (testing only).
+tls = "starttls"
+username = "blacklister"
+# password = ""
+# password_file = "/run/secrets/smtp_password"
+from = "blacklister@example.org"
+
+[security]
+# Keyrings: an id -> secret map plus the id of the active entry. New material uses the
+# active entry; older entries stay readable until rotated. Ids: 1-32 of [A-Za-z0-9_-];
+# environment variables lowercase them (BLACKLISTER_SECURITY__PEPPER_FILES__P1 is id p1).
+# Give each entry either inline ([security.peppers], [security.encryption_keys]) or as a
+# file ([security.pepper_files], [security.encryption_key_files]), never both.
+#
+# Peppers for API-key HMACs (base64, at least 32 bytes): `openssl rand -base64 32`.
+# Keys hashed with an older pepper keep working while that pepper is configured.
+active_pepper = "p1"
+# Encryption keys for channel secrets (AES-256-GCM, base64, exactly 32 bytes). To rotate:
+# add a new id, switch active_encryption_key to it, run `blacklister secrets rotate`, then
+# remove the old id.
+active_encryption_key = "k1"
+
+# Reverse proxies whose forwarding header is trusted. Empty means the socket peer address
+# is always the client address.
+trusted_proxies = []
+# The one header a trusted proxy puts the client address in; every other forwarding header
+# is ignored. "x-forwarded-for" (default; nginx $proxy_add_x_forwarded_for, Traefik,
+# HAProxy option forwardfor) and "forwarded" (RFC 7239, only if the proxy appends to it)
+# are walked right to left skipping trusted hops; "x-real-ip" is a single address the proxy
+# overwrites. Pick the header your proxy writes: most proxies pass a client-supplied
+# Forwarded header through untouched.
+client_ip_header = "x-forwarded-for"
+# Private, loopback and reserved targets are rejected unless this is true (tests only).
+allow_private_targets = false
+# Per-replica request budgets.
+rate_limit_per_ip_per_minute = 600
+rate_limit_per_key_per_minute = 1200
+# Failed authentications are charged to a stricter bucket: per client for malformed
+# credentials, per client and key id for well-formed blk_ tokens (so a valid key still
+# works from an address shared with someone who keeps failing).
+auth_failure_limit_per_minute = 10
+# IPv6 clients are rate limited per prefix of this length (32-128); a host usually owns a
+# whole /64.
+rate_limit_ipv6_prefix_len = 64
+# Most clients tracked per bucket family between prunes (1000-10000000). Beyond that, new
+# clients share one overflow bucket, so memory stays bounded under address spraying.
+rate_limit_max_tracked_clients = 100000
+
+[security.pepper_files]
+p1 = "/run/secrets/pepper"
+
+[security.encryption_key_files]
+k1 = "/run/secrets/encryption_key"
+
+[observability]
+# Prometheus metrics; keep on loopback or an internal network, never public.
+metrics_listen = "127.0.0.1:9090"
+# "json" or "pretty".
+log_format = "json"
+# tracing EnvFilter syntax.
+log_level = "info,blacklister=info,sqlx=warn"
+
+[retention]
+# Days to keep rows before the janitor deletes them (runs hourly).
+events_days = 400
+audit_log_days = 400
+scan_runs_days = 90
+# Delivered and suppressed notifications, by creation time.
+notifications_days = 90
+# Dead notifications, from their last attempt: how long they wait for a manual retry
+# (POST /api/v1/notifications/{id}/retry) before they are dropped.
+dead_notifications_days = 30
+delivery_attempts_days = 30
+rbl_probes_days = 7
+orphaned_state_days = 30

@@ -1,0 +1,90 @@
+{% macro change(c) %}
+{{ c.ip }} on {{ c.rbl.name }} ({{ c.rbl.zone }})
+{% if c.codes %}
+    codes: {{ c.codes|join(", ") }}
+{% endif %}
+{% if c.meanings %}
+    meaning: {{ c.meanings|join("; ") }}
+{% endif %}
+{% if c.previous_codes or c.previous_severity %}
+    previously: {{ c.previous_codes|join(", ") if c.previous_codes else "unknown codes" }}{{ " (" ~ c.previous_severity ~ ")" if c.previous_severity else "" }}
+{% endif %}
+{% for txt in c.txt %}
+    TXT: {{ txt }}
+{% endfor %}
+{% if c.labels %}
+    labels: {{ c.labels|join(", ") }}
+{% endif %}
+{% endmacro %}
+{% if type == "scan.digest" %}
+Scan digest
+
+Scan {{ digest.scan.id }} ({{ digest.scan.trigger }}) {{ digest.scan.status }}.
+Started {{ digest.scan.started_at }}, finished {{ digest.scan.finished_at }}.
+{{ digest.scan.counters.ips_total }} addresses, {{ digest.scan.counters.checks_done }} of {{ digest.scan.counters.checks_total }} checks, {{ digest.scan.counters.errors }} errors.
+{{ digest.listed_count }} new listing(s), {{ digest.cleared_count }} cleared{{ ", " ~ digest.changed_count ~ " changed" if digest.changed_count else "" }}.
+{% for group in digest.groups %}
+
+== Severity: {{ group.severity }} ==
+{% for c in group.listed %}
+[LISTED]  {{ change(c) }}
+{%- endfor %}
+{% for c in group.changed %}
+[CHANGED] {{ change(c) }}
+{%- endfor %}
+{% for c in group.cleared %}
+[CLEARED] {{ change(c) }}
+{%- endfor %}
+{% endfor %}
+{% if digest.health_changes %}
+
+== RBL health ==
+{% for h in digest.health_changes %}
+{{ h.rbl.name }} ({{ h.rbl.zone }}): {{ h.from }} -> {{ h.to }}{% if h.reason %} ({{ h.reason }}){% endif %}
+
+{% endfor %}
+{% endif %}
+{% if digest.failure %}
+
+== Scan failed ==
+{{ digest.failure.error }}
+{% endif %}
+{% elif type == "listing.listed" %}
+New listing{{ " (" ~ data.severity ~ ")" if data.severity else "" }}
+
+{{ change(data) }}
+Detected at {{ data.occurred_at }}.
+{% elif type == "listing.changed" %}
+Listing changed{{ " (" ~ (data.previous_severity or "unknown") ~ " -> " ~ data.severity ~ ")" if data.severity else "" }}
+
+{{ change(data) }}
+The address is still listed; its return codes or severity changed.
+Detected at {{ data.occurred_at }}.
+{% elif type == "listing.cleared" %}
+Listing cleared
+
+{{ change(data) }}
+Cleared at {{ data.occurred_at }}.
+{% elif type == "rbl.health_changed" %}
+RBL health changed
+
+{{ data.rbl.name }} ({{ data.rbl.zone }}): {{ data.from }} -> {{ data.to }}
+{% if data.reason %}
+Reason: {{ data.reason }}
+{% endif %}
+While an RBL is down its answers count as errors and do not change listing states.
+Detected at {{ data.occurred_at }}.
+{% elif type == "scan.failed" %}
+Scan failed
+
+Scan {{ data.scan_id }} ({{ data.trigger }}) failed at {{ data.occurred_at }}:
+{{ data.error }}
+{% else %}
+Test notification
+
+{{ data.message }}
+Channel: {{ channel_name }}
+{% endif %}
+
+--
+blacklister notification {{ notification_id }}, created {{ timestamp }}

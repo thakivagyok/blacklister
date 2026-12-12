@@ -1,0 +1,335 @@
+name: CI
+
+# Pull requests run the gates once; pushes run them only on main (a branch with an open PR
+# would otherwise run everything twice). Coverage runs on main only.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# The pinned toolchain and warnings-as-errors (`build.warnings = "deny"`) come from
+# rust-toolchain.toml and .cargo/config.toml, so local builds, hooks and CI agree and no
+# RUSTFLAGS override invalidates the build cache.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  # One job per check. Only `lint`, `test` and `sqlx` compile, each in its own mode with
+  # its own cache: clippy and rustdoc in check mode, the tests in build mode, the sqlx
+  # metadata check per storage crate against a live database. The other jobs install a
+  # single binary or no toolchain at all.
+
+  fmt:
+    name: rustfmt
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: rustfmt
+      - run: cargo fmt --all -- --check
+
+  lint:
+    name: clippy and rustdoc
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: clippy
+          cache-key: lint
+      - name: clippy (both backends)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: clippy (SQLite backend only)
+        run: >-
+          cargo clippy -p blacklister --all-targets --no-default-features --features sqlite
+          -- -D warnings
+      - name: clippy (Postgres backend only)
+        run: >-
+          cargo clippy -p blacklister --all-targets --no-default-features --features postgres
+          -- -D warnings
+      - name: rustdoc (broken intra-doc links are denied)
+        run: cargo doc --workspace --no-deps --all-features
+
+  test:
+    name: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: blacklister_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The storage contract suite uses this server instead of starting testcontainers.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/blacklister_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test
+          tools: cargo-nextest
+      - name: nextest (both backends)
+        run: cargo nextest run --workspace --all-features
+      - name: doc tests
+        run: cargo test --workspace --all-features --doc
+      # The `blacklister` crate has tests that exist only without the other backend.
+      - name: nextest (blacklister, SQLite backend only)
+        run: cargo nextest run -p blacklister --no-default-features --features sqlite
+      - name: nextest (blacklister, Postgres backend only)
+        run: cargo nextest run -p blacklister --no-default-features --features postgres
+
+  sqlx:
+    name: sqlx offline metadata
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The variable names come from each storage crate's sqlx.toml (`database-url-var`).
+      # SQLITE_DATABASE_URL is left to the script (a throwaway file).
+      POSTGRES_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sqlx_check
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: sqlx
+      - name: Install sqlx-cli
+        uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3.0.8
+        with:
+          # Keep in step with the sqlx version in Cargo.lock.
+          tool: sqlx-cli@0.9.1
+          no-default-features: true
+          features: rustls,sqlite,postgres,sqlx-toml
+      - name: Check .sqlx metadata is up to date (per crate, never --workspace)
+        # Same script as `just sqlx-check`: creates and migrates each crate's database, then
+        # runs `cargo sqlx prepare --check` inside the crate directory.
+        run: scripts/sqlx-prepare.sh --check
+
+  deny:
+    name: cargo-deny
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: EmbarkStudios/cargo-deny-action@bf6969bd3a28ab1842040f7b8c52369e73543eba # v2.1.5
+        with:
+          command: check
+
+  typos:
+    name: typos
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: typos
+      - run: typos
+
+  toml:
+    name: TOML formatting
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+        with:
+          tool: tombi
+      - run: tombi format --check
+
+  docs:
+    name: documentation (links, anchors, requirements, runbooks)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: install lychee (pinned release, checksum verified)
+        env:
+          LYCHEE_VERSION: 0.24.2
+          LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          archive="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$archive"
+          echo "$LYCHEE_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+      - run: scripts/check-docs.sh
+
+  # An instrumented build of the whole suite again; worth it on main, not on every PR.
+  coverage:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: blacklister_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/blacklister_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          components: llvm-tools-preview
+          cache-key: coverage
+          tools: cargo-nextest,cargo-llvm-cov
+      - name: Collect coverage
+        run: cargo llvm-cov nextest --workspace --all-features --lcov --output-path lcov.info
+      - name: Summary
+        run: |
+          {
+            echo '### Coverage'
+            echo '```'
+            cargo llvm-cov report --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov
+          path: lcov.info
+          retention-days: 14
+
+  commits:
+    name: commits (conventional, no co-author, PR title)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install cocogitto
+        uses: cocogitto/cocogitto-action@52d0023b4396897f1815648e553db2ab8d782f3a # v4.2.0
+        with:
+          install-only: true
+      - name: Conventional Commits (PR range)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: cog check --ignore-merge-commits "${BASE_SHA}..${HEAD_SHA}"
+      - name: No Co-authored-by in PR commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git log --format=%B "${BASE_SHA}..${HEAD_SHA}" | scripts/no-coauthor.sh
+      - name: No Co-authored-by in PR title and body
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | scripts/no-coauthor.sh
+      - name: Conventional Commits and no co-author (pushed commits)
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          # New branches report an all-zero "before"; fall back to the tip commit.
+          case "$BEFORE_SHA" in
+            0000000000000000000000000000000000000000) range="${AFTER_SHA}~1..${AFTER_SHA}" ;;
+            *) range="${BEFORE_SHA}..${AFTER_SHA}" ;;
+          esac
+          cog check --ignore-merge-commits "$range"
+          git log --format=%B "$range" | scripts/no-coauthor.sh
+      - name: Semantic PR title
+        if: github.event_name == 'pull_request'
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            docs
+            test
+            build
+            ci
+            chore
+            style
+            revert

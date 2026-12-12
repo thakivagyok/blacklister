@@ -1,0 +1,19 @@
+{% if subject_prefix %}{{ subject_prefix }} {% endif %}
+{% if type == "scan.digest" %}
+blacklister: {{ digest.listed_count }} new listing{{ "" if digest.listed_count == 1 else "s" }}, {{ digest.cleared_count }} cleared
+{%- if digest.changed_count %}, {{ digest.changed_count }} changed{% endif %}
+{%- if digest.health_changes %}, {{ digest.health_changes|length }} RBL health change{{ "" if digest.health_changes|length == 1 else "s" }}{% endif %}
+{%- if digest.failure %}, scan failed{% endif %}
+{% elif type == "listing.listed" %}
+blacklister: {{ data.ip }} listed on {{ data.rbl.name }}{% if data.severity %} ({{ data.severity }}){% endif %}
+{% elif type == "listing.changed" %}
+blacklister: {{ data.ip }} listing on {{ data.rbl.name }} changed{% if data.severity %} ({{ data.previous_severity or "unknown" }} -> {{ data.severity }}){% endif %}
+{% elif type == "listing.cleared" %}
+blacklister: {{ data.ip }} cleared from {{ data.rbl.name }}
+{% elif type == "rbl.health_changed" %}
+blacklister: RBL {{ data.rbl.name }} is {{ data.to }}
+{% elif type == "scan.failed" %}
+blacklister: {{ data.trigger }} scan failed
+{% else %}
+blacklister: test notification
+{% endif %}

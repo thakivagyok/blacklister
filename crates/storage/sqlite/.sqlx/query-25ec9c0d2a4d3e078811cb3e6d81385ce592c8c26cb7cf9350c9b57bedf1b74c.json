@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM scan_runs WHERE finished_at IS NOT NULL AND finished_at < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "25ec9c0d2a4d3e078811cb3e6d81385ce592c8c26cb7cf9350c9b57bedf1b74c"
+}

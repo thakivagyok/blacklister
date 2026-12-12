@@ -1,0 +1,37 @@
+---
+source: crates/blacklister/src/api/resources/events/tests.rs
+expression: "redact(items[2].clone(), &[\"id\", \"event_id\", \"rbl_id\"])"
+---
+{
+  "data": {
+    "codes": [
+      "127.0.0.2"
+    ],
+    "event_id": "[event_id]",
+    "from": "not_listed",
+    "ip": "2001:db8::5",
+    "labels": [
+      "mail"
+    ],
+    "meanings": [
+      "listed"
+    ],
+    "occurred_at": "2026-12-12T00:05:00Z",
+    "rbl": {
+      "id": "[id]",
+      "name": "dnsbl.example.net",
+      "zone": "dnsbl.example.net"
+    },
+    "severity": "medium",
+    "to": "listed",
+    "txt": []
+  },
+  "id": "[id]",
+  "ip": "2001:db8::5",
+  "occurred_at": "2026-12-12T00:05:00Z",
+  "rbl_id": "[rbl_id]",
+  "scan_id": null,
+  "severity": "medium",
+  "source": "scan",
+  "type": "listing.listed"
+}

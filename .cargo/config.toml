@@ -1,0 +1,8 @@
+[build]
+# Every warning fails the build: locally, in the hooks and in CI alike. Unlike
+# `RUSTFLAGS=-Dwarnings` this does not change the compiler flags, so it does not invalidate
+# the build cache.
+warnings = "deny"
+
+[registry]
+global-min-publish-age = "3 days"

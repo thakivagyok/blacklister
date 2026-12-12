@@ -1,0 +1,83 @@
+name: Release
+
+# release-plz keeps a release PR open on main (version bump + CHANGELOG.md from Conventional
+# Commits). Merging it makes the `release` job create the vX.Y.Z tag and GitHub release; the
+# tag then triggers image.yml.
+#
+# Required setup (once):
+#   - A GitHub App installed on this repository with Contents and Pull requests
+#     (read and write) permissions. Store its ID in the repository variable
+#     RELEASE_APP_ID and its private key in the secret RELEASE_APP_PRIVATE_KEY.
+#   - Why an App token and not GITHUB_TOKEN: events created with GITHUB_TOKEN do not start
+#     other workflows, so the release PR would get no CI and the tag would never build the
+#     image. https://release-plz.dev/docs/github/token
+#   - Repository settings: squash merge with "PR title" as the commit message, and allow
+#     the release PR title is already a Conventional Commit, so it passes the PR checks.
+
+on:
+  push:
+    branches: [main]
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions: {}
+
+jobs:
+  release-pr:
+    name: release PR
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    # Forks have no App credentials.
+    if: ${{ !github.event.repository.fork }}
+    permissions:
+      contents: read
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: release
+      - uses: release-plz/action@c9b2af555d8665af2c6ade3b71b996702975ee79 # v0.5.149
+        with:
+          command: release-pr
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+
+  release:
+    name: tag and GitHub release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    if: ${{ !github.event.repository.fork }}
+    permissions:
+      contents: read
+    steps:
+      - name: Generate GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          token: ${{ steps.app-token.outputs.token }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: release
+      - uses: release-plz/action@c9b2af555d8665af2c6ade3b71b996702975ee79 # v0.5.149
+        with:
+          command: release
+        env:
+          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}

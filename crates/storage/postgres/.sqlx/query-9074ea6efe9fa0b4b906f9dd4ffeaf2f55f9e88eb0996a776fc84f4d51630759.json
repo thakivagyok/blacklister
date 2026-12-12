@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE api_keys AS k\n             SET last_used_at = u.used_at\n             FROM (SELECT id, max(used_at) AS used_at\n                   FROM UNNEST($1::uuid[], $2::timestamptz[]) AS input (id, used_at)\n                   GROUP BY id) AS u\n             WHERE k.id = u.id AND (k.last_used_at IS NULL OR k.last_used_at < u.used_at)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "UuidArray",
+        "TimestamptzArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9074ea6efe9fa0b4b906f9dd4ffeaf2f55f9e88eb0996a776fc84f4d51630759"
+}

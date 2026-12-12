@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO rbl_probes (rbl_id, kind, address, outcome, passed, detail,\n                                         duration_ms, at)\n                 SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8\n                 WHERE EXISTS (SELECT 1 FROM rbls WHERE id = ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "7332794ff0ba74c5536ed5d8b8c31122c86d9e039ed0d9c8a352def68b74c785"
+}

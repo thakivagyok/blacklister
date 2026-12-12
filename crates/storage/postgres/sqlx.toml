@@ -1,0 +1,19 @@
+# Per-crate sqlx configuration (sqlx 0.9, feature `sqlx-toml`).
+#
+# The workspace has two backends with different SQL dialects. Each reads its own database URL,
+# so the compile-time checked macros and `cargo sqlx prepare` of one crate never see the
+# other's database. Run sqlx-cli from inside this directory, never with `--workspace`.
+
+[common]
+database-url-var = "POSTGRES_DATABASE_URL"
+
+[migrate]
+# `./` prefix: `sqlx::migrate!()` rejects bare relative names ("paths relative to the current
+# file's directory are not currently supported").
+migrations-dir = "./migrations"
+
+# `timestamptz` columns and parameters use jiff through the `jiff-sqlx` wrapper type; sqlx has
+# no built-in jiff mapping. Arrays are listed separately because the override is by type name.
+[macros.type-overrides]
+"TIMESTAMPTZ" = "jiff_sqlx::Timestamp"
+"TIMESTAMPTZ[]" = "Vec<jiff_sqlx::Timestamp>"

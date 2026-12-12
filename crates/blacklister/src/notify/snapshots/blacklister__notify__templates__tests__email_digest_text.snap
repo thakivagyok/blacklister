@@ -1,0 +1,40 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.text
+---
+Scan digest
+
+Scan 01900000-0000-7000-8000-000000000009 (schedule) completed.
+Started 2027-01-15T08:00:00Z, finished 2027-01-15T08:00:30Z.
+2 addresses, 40 of 40 checks, 0 errors.
+2 new listing(s), 1 cleared, 1 changed.
+
+== Severity: critical ==
+[LISTED]  198.41.0.4 on Spamhaus ZEN (zen.spamhaus.org)
+    codes: 127.0.0.2
+    meaning: SBL (Spamhaus Block List)
+    TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4
+    labels: mail
+[CHANGED] 198.41.0.4 on Spamhaus ZEN (zen.spamhaus.org)
+    codes: 127.0.0.2, 127.0.0.4, 127.0.0.10
+    meaning: SBL (Spamhaus Block List); XBL (Exploits Block List); PBL (Policy Block List, ISP maintained)
+    previously: 127.0.0.10 (info)
+    TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4
+    labels: mail
+
+== Severity: medium ==
+[LISTED]  198.41.0.4 on SpamCop (bl.spamcop.net)
+    codes: 127.0.0.2
+    meaning: SBL (Spamhaus Block List)
+    TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4
+    labels: mail
+
+== Severity: unknown ==
+[CLEARED] 192.33.4.12 on Custom list (rbl.example.org)
+    labels: mail
+
+== RBL health ==
+Barracuda (b.barracudacentral.org): up -> down (127.0.0.2 (PositiveV4): test point is not listed)
+
+--
+blacklister notification 01900000-0000-7000-8000-00000000002a, created 2027-01-15T08:00:40Z

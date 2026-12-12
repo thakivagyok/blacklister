@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO listing_state\n             (family, ip, rbl_id, status, since, pending_status, pending_count, pending_since,\n              consecutive_errors, severity, last_checked_at, last_success_at, last_answer,\n              last_error, last_scan_id)\n         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15\n         WHERE EXISTS (SELECT 1 FROM rbls WHERE id = ?3)\n         ON CONFLICT (family, ip, rbl_id) DO UPDATE SET\n             status = excluded.status,\n             since = excluded.since,\n             pending_status = excluded.pending_status,\n             pending_count = excluded.pending_count,\n             pending_since = excluded.pending_since,\n             consecutive_errors = excluded.consecutive_errors,\n             severity = excluded.severity,\n             last_checked_at = excluded.last_checked_at,\n             last_success_at = excluded.last_success_at,\n             last_answer = excluded.last_answer,\n             last_error = excluded.last_error,\n             last_scan_id = excluded.last_scan_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 15
+    },
+    "nullable": []
+  },
+  "hash": "ef85c1b879f4c44ad307174525ee6c26ea94eca2bc1f4545cb61b037624cf88f"
+}

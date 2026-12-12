@@ -1,0 +1,31 @@
+---
+source: crates/core/src/domain/observation.rs
+expression: "vec![answers([lo(2)]), DnsOutcome::NxDomain, DnsOutcome::NoData,\nDnsOutcome::ServFail, DnsOutcome::Refused, DnsOutcome::Timeout,\nDnsOutcome::transport(\"boom\"),]"
+---
+[
+  {
+    "result": "answers",
+    "addresses": [
+      "127.0.0.2"
+    ]
+  },
+  {
+    "result": "nx_domain"
+  },
+  {
+    "result": "no_data"
+  },
+  {
+    "result": "serv_fail"
+  },
+  {
+    "result": "refused"
+  },
+  {
+    "result": "timeout"
+  },
+  {
+    "result": "transport",
+    "message": "boom"
+  }
+]

@@ -1,0 +1,41 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: message
+---
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "198.41.0.4 listing on Spamhaus ZEN changed",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": ":red_circle: `198.41.0.4` is still listed on *Spamhaus ZEN* (`zen.spamhaus.org`), but its return codes or severity changed\n*Severity:* info → critical\n      codes: `127.0.0.2, 127.0.0.4, 127.0.0.10` SBL (Spamhaus Block List); XBL (Exploits Block List); PBL (Policy Block List, ISP maintained)\n      previously: `127.0.0.10` (info)\n      TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4\n*Labels:* mail",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "Detected at 2027-01-15T08:00:10Z",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    },
+    {
+      "elements": [
+        {
+          "text": "notification `01900000-0000-7000-8000-00000000002a`",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "blacklister: 198.41.0.4 listing on Spamhaus ZEN changed (info -&gt; critical)"
+}

@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications\n             SET status = 'dead', locked_until = NULL, last_http_status = $2, last_error = $3\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "979d1ed5fef45a29603b80bda9aa44b9a0164b49995a196d9c284e05d152ba8c"
+}

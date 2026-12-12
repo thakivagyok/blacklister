@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT health FROM rbls WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "health",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "health"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "587cb5ca79541118ed4b5500f5767959978b04d216f3c116043709459a07479f"
+}

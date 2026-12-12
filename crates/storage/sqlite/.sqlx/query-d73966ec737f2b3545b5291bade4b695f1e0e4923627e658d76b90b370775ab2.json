@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO events\n             (id, type, occurred_at, source, family, ip, rbl_id, scan_id, from_state, to_state,\n              severity, body)\n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)\n         ON CONFLICT (id) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "d73966ec737f2b3545b5291bade4b695f1e0e4923627e658d76b90b370775ab2"
+}

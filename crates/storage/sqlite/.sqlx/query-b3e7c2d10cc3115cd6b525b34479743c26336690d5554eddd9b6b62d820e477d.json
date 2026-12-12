@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT scan_id, source, body FROM events WHERE scan_id = ?1 ORDER BY occurred_at, id",
+  "describe": {
+    "columns": [
+      {
+        "name": "scan_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "scan_id"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "b3e7c2d10cc3115cd6b525b34479743c26336690d5554eddd9b6b62d820e477d"
+}

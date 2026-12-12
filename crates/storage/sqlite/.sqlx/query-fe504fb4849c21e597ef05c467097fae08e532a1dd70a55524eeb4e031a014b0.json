@@ -1,0 +1,50 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT scan_id, source, body FROM events\n             WHERE (?1 IS NULL OR type = ?1)\n               AND (?2 IS NULL OR (family = ?2 AND ip = ?3))\n               AND (?4 IS NULL OR rbl_id = ?4)\n               AND (?5 IS NULL OR scan_id = ?5)\n               AND (?6 IS NULL OR occurred_at >= ?6)\n               AND (?7 IS NULL OR occurred_at < ?7)\n               AND (?8 IS NULL OR (occurred_at, id) < (?8, ?9))\n             ORDER BY occurred_at DESC, id DESC\n             LIMIT ?10",
+  "describe": {
+    "columns": [
+      {
+        "name": "scan_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "scan_id"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "body",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "events",
+            "name": "body"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 10
+    },
+    "nullable": [
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "fe504fb4849c21e597ef05c467097fae08e532a1dd70a55524eeb4e031a014b0"
+}

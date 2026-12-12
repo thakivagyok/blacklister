@@ -1,0 +1,21 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT COUNT(*) AS \"count!: i64\" FROM listing_state AS s\n               WHERE s.rbl_id = ?1 AND s.status = 'listed' AND EXISTS (\n                   SELECT 1 FROM targets t\n                   WHERE t.enabled = 1 AND t.family = s.family\n                     AND t.net_start <= s.ip AND t.net_end >= s.ip)",
+  "describe": {
+    "columns": [
+      {
+        "name": "count!: i64",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e0f0f42b7d5990d9bba9aaa34b3c427ee9f65a40d3202aa4c7c82de52be7764e"
+}
