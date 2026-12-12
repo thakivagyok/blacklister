@@ -1,0 +1,284 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, "feat/**"]
+
+# The pinned toolchain and warnings-as-errors (`build.warnings = "deny"`) come from
+# rust-toolchain.toml and .cargo/config.toml, so local builds, hooks and CI agree and no
+# RUSTFLAGS override invalidates the build cache.
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  SQLX_OFFLINE: "true"
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  check:
+    name: check (fmt, clippy, typos, tombi, deny)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: check
+          tools: typos,tombi
+      - name: rustfmt
+        run: cargo fmt --all -- --check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: typos
+        run: typos
+      - name: tombi (TOML formatting)
+        run: tombi format --check
+      - name: cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@bf6969bd3a28ab1842040f7b8c52369e73543eba # v2.1.5
+        with:
+          command: check
+      - name: rustdoc (broken intra-doc links are denied)
+        run: cargo doc --workspace --no-deps --all-features
+
+  test-sqlite:
+    name: test (sqlite)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test-sqlite
+          tools: cargo-nextest
+      - name: nextest (SQLite backend only)
+        run: >-
+          cargo nextest run
+          -p blacklister-core -p storage-sqlite -p blacklister
+          --no-default-features --features sqlite
+      - name: doc tests
+        run: >-
+          cargo test --doc
+          -p blacklister-core -p storage-sqlite -p blacklister
+          --no-default-features --features sqlite
+
+  test-postgres:
+    name: test (postgres)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: blacklister_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # The storage contract suite uses this server instead of starting testcontainers.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/blacklister_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: test-postgres
+          tools: cargo-nextest
+      - name: nextest (Postgres backend only)
+        run: >-
+          cargo nextest run
+          -p blacklister-core -p storage-postgres -p blacklister
+          --no-default-features --features postgres
+      - name: nextest (full workspace, both backends)
+        run: cargo nextest run --workspace --all-features
+
+  sqlx-offline-check:
+    name: sqlx offline metadata (${{ matrix.crate }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - crate: storage-sqlite
+            dir: crates/storage/sqlite
+            # Must match the variable named in the crate's sqlx.toml.
+            url: sqlite:///tmp/sqlx-check.db
+          - crate: storage-postgres
+            dir: crates/storage/postgres
+            url: postgres://postgres:postgres@localhost:5432/sqlx_check
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      # NOTE: each crate's sqlx.toml may rename the URL variable read by the query macros;
+      # keep this name in step with it (sqlx-cli itself receives --database-url below).
+      DATABASE_URL: ${{ matrix.url }}
+      SQLX_OFFLINE: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: sqlx-${{ matrix.crate }}
+      - name: Install sqlx-cli
+        uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3.0.8
+        with:
+          tool: sqlx-cli
+          no-default-features: true
+          features: rustls,sqlite,postgres,sqlx-toml
+      - name: Create database and apply migrations
+        working-directory: ${{ matrix.dir }}
+        run: |
+          cargo sqlx database create --database-url "$DATABASE_URL"
+          cargo sqlx migrate run --database-url "$DATABASE_URL"
+      - name: Check .sqlx metadata is up to date
+        # Run per crate on purpose; never --workspace, the dialects must not mix.
+        working-directory: ${{ matrix.dir }}
+        run: cargo sqlx prepare --check --database-url "$DATABASE_URL" -- --all-targets
+
+  coverage:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: blacklister_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/blacklister_test
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache-key: coverage
+          tools: cargo-nextest,cargo-llvm-cov
+      - name: Collect coverage
+        run: cargo llvm-cov nextest --workspace --all-features --lcov --output-path lcov.info
+      - name: Summary
+        run: |
+          {
+            echo '### Coverage'
+            echo '```'
+            cargo llvm-cov report --summary-only
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lcov
+          path: lcov.info
+          retention-days: 14
+
+  commits:
+    name: commits (conventional, no co-author, PR title)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install cocogitto
+        uses: cocogitto/cocogitto-action@52d0023b4396897f1815648e553db2ab8d782f3a # v4.2.0
+        with:
+          install-only: true
+      - name: Conventional Commits (PR range)
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: cog check --ignore-merge-commits "${BASE_SHA}..${HEAD_SHA}"
+      - name: No Co-authored-by in PR commit messages
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: git log --format=%B "${BASE_SHA}..${HEAD_SHA}" | scripts/no-coauthor.sh
+      - name: No Co-authored-by in PR title and body
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY" | scripts/no-coauthor.sh
+      - name: Conventional Commits and no co-author (pushed commits)
+        if: github.event_name == 'push'
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          AFTER_SHA: ${{ github.sha }}
+        run: |
+          # New branches report an all-zero "before"; fall back to the tip commit.
+          case "$BEFORE_SHA" in
+            0000000000000000000000000000000000000000) range="${AFTER_SHA}~1..${AFTER_SHA}" ;;
+            *) range="${BEFORE_SHA}..${AFTER_SHA}" ;;
+          esac
+          cog check --ignore-merge-commits "$range"
+          git log --format=%B "$range" | scripts/no-coauthor.sh
+      - name: Semantic PR title
+        if: github.event_name == 'pull_request'
+        uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          types: |
+            feat
+            fix
+            perf
+            refactor
+            docs
+            test
+            build
+            ci
+            chore
+            style
+            revert

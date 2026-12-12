@@ -1,0 +1,32 @@
+name: Set up Rust
+description: >-
+  Install the toolchain pinned in rust-toolchain.toml (rustup 1.28 no longer does this
+  implicitly) and restore the cargo/target cache.
+
+inputs:
+  cache-key:
+    description: Extra cache key to keep jobs with different feature sets apart.
+    default: ""
+  tools:
+    description: Comma-separated tools for taiki-e/install-action (e.g. cargo-nextest).
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - name: Install pinned toolchain
+      shell: bash
+      run: |
+        rustup show active-toolchain || rustup toolchain install
+        rustup show active-toolchain
+    - name: Cache cargo and target
+      uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
+      with:
+        shared-key: ${{ inputs.cache-key }}
+        # Only main writes the cache; PRs read it (keeps the 10 GB budget useful).
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+    - name: Install tools
+      if: inputs.tools != ''
+      uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0
+      with:
+        tool: ${{ inputs.tools }}
