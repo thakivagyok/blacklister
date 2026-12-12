@@ -545,7 +545,6 @@ async fn test_requires_the_engine() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn test_probes_the_zone() {
     let app = TestApp::with_engine().await;
     let rbl = app.seed_rbl("bl.example.org").await;

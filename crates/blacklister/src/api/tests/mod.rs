@@ -11,6 +11,7 @@ use std::{
     collections::BTreeSet,
     net::{IpAddr, SocketAddr},
     sync::Arc,
+    time::Duration,
 };
 
 use axum::{
@@ -21,7 +22,7 @@ use axum::{
 };
 use blacklister_core::{
     domain::{Cidr, RblDefinition, RblZone, Severity},
-    engine::{Engine, EngineConfig},
+    engine::{Engine, EngineConfig, EngineHandle},
     storage::{KeyRepo, NewRbl, NewTarget, Rbl, RblRepo, RblSource, Scope, Target, TargetRepo},
     testkit::{MemoryStore, TestDeps},
 };
@@ -63,6 +64,18 @@ fn secrets() -> ApiSecrets {
     }
 }
 
+/// Waits until `engine` leads and has finished its startup scan.
+async fn settle(engine: &EngineHandle<TestDeps>) {
+    for _ in 0..500 {
+        let status = engine.status();
+        if status.is_leader && status.current_scan.is_none() && status.last_success_at.is_some() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the engine did not settle: {:?}", engine.status());
+}
+
 impl TestApp {
     /// Default configuration, no engine.
     pub(crate) async fn new() -> Self {
@@ -77,8 +90,9 @@ impl TestApp {
         Self::finish(deps, state).await
     }
 
-    /// Default configuration with a real engine over the same fakes. Requires the engine
-    /// implementation; tests using it are `#[ignore]`d until it lands.
+    /// Default configuration with a real engine over the same fakes. Returns once the engine
+    /// leads and its startup scan (of no targets) has finished, so no scan is running and
+    /// the health prober stays idle for `health_interval`.
     pub(crate) async fn with_engine() -> Self {
         let deps = Arc::new(TestDeps::new());
         let engine = Engine::start(
@@ -87,6 +101,7 @@ impl TestApp {
             CancellationToken::new(),
             TaskTracker::new(),
         );
+        settle(&engine).await;
         let state = AppState::new(
             Arc::clone(&deps),
             engine,

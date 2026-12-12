@@ -553,7 +553,6 @@ async fn test_requires_the_engine() {
 }
 
 #[tokio::test]
-#[ignore = "requires engine implementation"]
 async fn test_sends_a_message() {
     let app = TestApp::with_engine().await;
     let channel = create(&app, &webhook()).await;
