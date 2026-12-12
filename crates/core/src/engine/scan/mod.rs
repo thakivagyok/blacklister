@@ -21,4 +21,6 @@ pub(super) mod ondemand;
 mod prober;
 mod runner;
 pub(super) mod scheduler;
+#[cfg(test)]
+mod tests;
 mod writer;
