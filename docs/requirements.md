@@ -107,14 +107,16 @@ in-memory store, SQLite and Postgres.
    `dns::public::tests::well_known_resolvers_are_detected`.
 
 8. **A curated catalog of RBL zones with their return codes, severities and quirks is seeded
-   idempotently at start; Spamhaus ZEN uses the DQS zone when `dns.spamhaus_dqs_key` is set;
-   built-in zones can be disabled but not deleted.** *Built*.
+   idempotently at start; Spamhaus ZEN uses the DQS zone when `dns.spamhaus_dqs_key` is set
+   and is enabled by default either way, with its usage terms documented; built-in zones can
+   be disabled but not deleted.** *Built*.
 
    Held by [`domain/catalog.rs`](../crates/core/src/domain/catalog.rs) and
    [`wiring/bootstrap.rs`](../crates/blacklister/src/wiring/bootstrap.rs). Tests:
    `domain::catalog::tests::catalog_is_valid_and_has_unique_zones`,
    `domain::catalog::tests::a_dqs_key_selects_the_dqs_zone_without_the_key`, storage contract test
    `rbls_seed_is_idempotent`, `api::resources::rbls::tests::builtin_rbls_cannot_be_deleted`.
+   Decision [0016](decisions.md#0016-spamhaus-zen-stays-enabled-by-default-with-its-terms-documented).
 
 ## RBL health
 
@@ -943,12 +945,6 @@ in-memory store, SQLite and Postgres.
 
 ## Current known limitations
 
-- **Spamhaus ZEN is enabled by default on the public mirrors.** May fall short of §8 for
-  commercial deployments: without `dns.spamhaus_dqs_key` the catalog queries
-  `zen.spamhaus.org`, whose free use is limited by Spamhaus's terms. Whether ZEN stays
-  enabled by default, or needs a key, is open:
-  *clarification [2026-12-12](clarifications.md) (Spamhaus licensing for commercial
-  monitoring)*.
 - **Releases cannot be cut yet.** Falls short of §75. The release workflow needs a GitHub App
   (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) that does not exist yet, so no release PR,
   tag or published image is produced: *clarification [2026-12-12](clarifications.md)

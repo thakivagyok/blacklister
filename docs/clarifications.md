@@ -1,7 +1,7 @@
 # Pending clarifications
 
 Questions waiting on a person: the owner's answer, or an artifact only someone outside this
-repository can produce. **2 are open.**
+repository can produce. **1 is open.**
 
 | The blocker is | Lives in |
 |---|---|
@@ -33,6 +33,9 @@ repository can produce. **2 are open.**
 - 2026-12-12: *Publishing the metrics port in compose* closed. Answer: listen on the compose
   network and publish on host loopback, port 9464. Decision
   [0015](decisions.md#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface).
+- 2026-12-12: *Spamhaus licensing for commercial monitoring* closed. Answer: keep ZEN enabled
+  and document the terms. Decision
+  [0016](decisions.md#0016-spamhaus-zen-stays-enabled-by-default-with-its-terms-documented).
 
 ## Open questions
 
@@ -54,26 +57,5 @@ set from inside the repository.
 squash-merge setting in place?
 
 **What answering it unblocks:** The first release pull request and the first signed image.
-
-**Answer:**
-
-### [2026-12-12] Spamhaus licensing for commercial monitoring
-
-**Context:** The built-in catalog queries Spamhaus `zen` through a private resolver, or
-through the DQS hostname when a DQS key is configured (decision
-[0009](decisions.md#0009-ship-a-private-recursive-resolver-unbound)). The free public mirrors
-are licensed for low-volume, non-commercial use; monitoring third-party addresses for a fee
-may need a paid DQS subscription.
-
-**Options:**
-
-1. Document that commercial use needs a DQS subscription, and keep `zen` enabled by default.
-2. Ship `zen` disabled unless a DQS key is configured.
-
-**Question for the owner:** What should the README and the default catalog say about
-Spamhaus licensing?
-
-**What answering it unblocks:** The licensing note in the README and possibly the default
-catalog.
 
 **Answer:**

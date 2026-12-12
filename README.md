@@ -163,6 +163,16 @@ key and set it in `[dns]`. Without it the health check marks the zone `down` and
 instead of pretending everything is clean.
 </details>
 
+<details>
+<summary><b>Using it commercially?</b> Check Spamhaus's terms.</summary>
+
+Spamhaus ZEN is enabled by default. Its free public mirrors are for non-commercial use by
+small and medium organisations, and the free DQS for non-commercial small organisations and
+individuals, up to 100,000 queries a day. Monitoring addresses for customers, or as an ISP,
+needs a paid Spamhaus subscription; otherwise disable the zone. See
+[Spamhaus terms](docs/operations/deploy.md#spamhaus-terms).
+</details>
+
 ### One-off checks, no server needed
 
 `blacklister check` looks an address up on every catalog zone without a running server (it

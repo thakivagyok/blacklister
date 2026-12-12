@@ -202,6 +202,31 @@ scopes through `POST /api/v1/api-keys` (admin), and keep the bootstrap key offli
 The API reference is served at `http://127.0.0.1:3000/docs`; the OpenAPI document at
 `/api/v1/openapi.json`.
 
+## Spamhaus terms
+
+Spamhaus ZEN is in the built-in catalog and enabled by default. Spamhaus decides who may query
+it for free; as of December 2026 its terms say:
+
+- The public mirrors (`zen.spamhaus.org`) are free for non-commercial use by small and medium
+  sized organisations, at volumes reasonable for that use, queried through a resolver on
+  your own network. The bundled unbound is one.
+- The free Data Query Service (`zen.dq.spamhaus.net` with a key) is for non-commercial small
+  organisations and individuals, up to 100,000 queries a day.
+- Commercial use, such as monitoring addresses for customers or as an ISP, needs a paid
+  subscription.
+
+Each scan sends one ZEN query per monitored address, plus a few health probes, so the daily
+volume is about the number of addresses times the scans per day. Read the current terms
+([public mirrors](https://www.spamhaus.org/blocklists/dnsbl-fair-use-policy/),
+[free DQS](https://www.spamhaus.com/terms-of-use-fair-use-policy-for-free-data-query-service/))
+before you rely on them. If your use does not qualify, get a subscription and set its key
+(next section), or disable the zone (`admin`):
+
+```sh
+curl -s -X PATCH -H "Authorization: Bearer $BLK" -H 'Content-Type: application/json' \
+  -d '{"enabled":false}' http://127.0.0.1:3000/api/v1/rbls/<id-of-zen.spamhaus.org>
+```
+
 ## Use a Spamhaus DQS key
 
 Spamhaus may answer error codes to queries from cloud and hosting ranges even through your own
@@ -248,9 +273,6 @@ that.
    ```
 
 6. Check the new zone's health with `GET /api/v1/rbls/{id}/health` after the next probe round.
-
-The key becomes part of the zone name. It therefore appears in API responses, events,
-notifications, logs and the `rbl` label of the metrics. Treat those as containing the key.
 
 ## Put a reverse proxy in front
 

@@ -38,6 +38,7 @@ are not proposed again as new ideas. What the system must do today is in
 | [0013](#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup) | DroneBL's testing class reads as not listed on every lookup | Accepted, built |
 | [0014](#0014-allowlisted-internal-webhook-receivers-may-use-plain-http) | Allowlisted internal webhook receivers may use plain http | Accepted, built |
 | [0015](#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface) | The compose stack publishes metrics on the host loopback interface | Accepted, built |
+| [0016](#0016-spamhaus-zen-stays-enabled-by-default-with-its-terms-documented) | Spamhaus ZEN stays enabled by default, with its terms documented | Accepted, built |
 
 ---
 
@@ -719,3 +720,40 @@ Most operators already run Prometheus; shipping one adds a service to maintain f
 ### When to revisit
 
 If the metrics ever carry addresses or other data that the host's users should not see.
+
+---
+
+## 0016. Spamhaus ZEN stays enabled by default, with its terms documented
+
+**Status:** Accepted, built · **Date:** 2026-12-12 · **Decided by:** thakivagyok
+
+### Context
+
+Spamhaus's free public mirrors are for non-commercial use by small and medium organisations,
+and its free Data Query Service for non-commercial small organisations and individuals, up to
+100,000 queries a day; commercial use needs a paid subscription (fair use policies of the
+public mirrors and the free DQS, read on 2026-12-12). The catalog enabled ZEN by default
+without saying so. Raised as *clarification [2026-12-12] (Spamhaus licensing for commercial
+monitoring)*; the owner asked for a recommendation and took it.
+
+### Decision
+
+ZEN stays enabled by default, on the public mirror or on the DQS zone when a key is set. The
+README, the example configuration and [deploy](operations/deploy.md#spamhaus-terms) state the
+terms, how to estimate the query volume, and how to disable the zone.
+
+### Rejected: ship ZEN disabled unless a DQS key is set
+
+ZEN is the list whose listings matter most for mail delivery. A monitor that skips it by
+default looks clean while an address is blocked, and most operators of a self-hosted monitor
+for their own servers qualify for free use.
+
+### Consequences
+
+- Operators who use blacklister commercially must act: buy a subscription or disable the zone.
+- When Spamhaus refuses queries, ZEN is marked down and its lookups are errors, never clean
+  results (§13), so a refusal is visible.
+
+### When to revisit
+
+If Spamhaus changes its terms, or blacklister is offered as a hosted service.

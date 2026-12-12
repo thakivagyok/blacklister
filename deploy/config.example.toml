@@ -56,6 +56,8 @@ cache_max_negative_ttl_secs = 30
 # Optional Spamhaus DQS key. When set, the catalog uses zen.dq.spamhaus.net, which works
 # from cloud egress ranges where the public mirrors answer error codes. The key is added to
 # each query on the wire only; zone names, events, logs and metrics never contain it.
+# Free use of Spamhaus (public mirrors and free DQS) is non-commercial only; commercial use
+# needs a paid key. See "Spamhaus terms" in docs/operations/deploy.md.
 # spamhaus_dqs_key = ""
 # spamhaus_dqs_key_file = "/run/secrets/spamhaus_dqs_key"
 
