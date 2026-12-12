@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT notification_id, attempt, started_at AS \"started_at: Ts\", duration_ms,\n                      outcome, http_status, error\n               FROM delivery_attempts\n               WHERE notification_id = ?1\n               ORDER BY started_at, seq",
+  "describe": {
+    "columns": [
+      {
+        "name": "notification_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "notification_id"
+          }
+        }
+      },
+      {
+        "name": "attempt",
+        "ordinal": 1,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "attempt"
+          }
+        }
+      },
+      {
+        "name": "started_at: Ts",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "name": "outcome",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "name": "http_status",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "http_status"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "delivery_attempts",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true
+    ]
+  },
+  "hash": "699e00a4b363c982368f82ce1cd2c65f56eb29a2f66a1c07982df7c8b6feafd6"
+}

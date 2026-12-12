@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE api_keys SET last_used_at = ?2\n                 WHERE id = ?1 AND (last_used_at IS NULL OR last_used_at < ?2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": []
+  },
+  "hash": "c625cc4c22158b9e692ef6332a93caec408b63bfd4ed89dec9d36d11b810f5a3"
+}

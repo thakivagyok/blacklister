@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT epoch FROM leases WHERE name = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "epoch",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "leases",
+            "name": "epoch"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e3751fa0e46dab28986e860bacd86cf54d511c3826f958c84a9705f5e28237ce"
+}

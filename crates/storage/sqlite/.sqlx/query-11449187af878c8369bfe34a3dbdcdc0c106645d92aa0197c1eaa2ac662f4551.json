@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM rbl_probes WHERE at < ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "11449187af878c8369bfe34a3dbdcdc0c106645d92aa0197c1eaa2ac662f4551"
+}

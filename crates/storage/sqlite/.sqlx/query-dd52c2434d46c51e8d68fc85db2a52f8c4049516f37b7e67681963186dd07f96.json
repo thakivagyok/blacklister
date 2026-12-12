@@ -1,0 +1,122 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT seq, rbl_id, kind, address, outcome, passed AS \"passed: bool\", detail,\n                      duration_ms, at AS \"at: Ts\"\n               FROM rbl_probes\n               WHERE rbl_id = ?1 AND (?2 IS NULL OR (at, seq) < (?2, ?3))\n               ORDER BY at DESC, seq DESC\n               LIMIT ?4",
+  "describe": {
+    "columns": [
+      {
+        "name": "seq",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "seq"
+          }
+        }
+      },
+      {
+        "name": "rbl_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "rbl_id"
+          }
+        }
+      },
+      {
+        "name": "kind",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "kind"
+          }
+        }
+      },
+      {
+        "name": "address",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "address"
+          }
+        }
+      },
+      {
+        "name": "outcome",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "outcome"
+          }
+        }
+      },
+      {
+        "name": "passed: bool",
+        "ordinal": 5,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "passed"
+          }
+        }
+      },
+      {
+        "name": "detail",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "detail"
+          }
+        }
+      },
+      {
+        "name": "duration_ms",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "duration_ms"
+          }
+        }
+      },
+      {
+        "name": "at: Ts",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbl_probes",
+            "name": "at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "dd52c2434d46c51e8d68fc85db2a52f8c4049516f37b7e67681963186dd07f96"
+}

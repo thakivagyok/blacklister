@@ -10,10 +10,16 @@ repository.workspace = true
 
 [dependencies]
 blacklister-core.workspace = true
+jiff.workspace = true
+jiff-sqlx = { workspace = true, features = ["sqlite"] }
+serde.workspace = true
+serde_json.workspace = true
 sqlx = { workspace = true, features = ["sqlite"] }
 
 [dev-dependencies]
 blacklister-core = { workspace = true, features = ["testkit"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread"] }
 
 [lints]
 workspace = true

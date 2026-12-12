@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO rbls\n             (id, zone, name, families, listed_codes, error_codes, ignored_codes, fetch_txt,\n              confirm_listed, confirm_cleared, max_qps, max_concurrency, health_overrides,\n              enabled, source, health, health_reason, health_checked_at, created_at, updated_at)\n         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17,\n                 ?18, ?19, ?20)\n         ON CONFLICT (zone) DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 20
+    },
+    "nullable": []
+  },
+  "hash": "f6ba515241d47932657efcfdea4dc6bc6168c8c6076e2084c39de00fc6692a91"
+}

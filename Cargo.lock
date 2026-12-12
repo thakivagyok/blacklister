@@ -748,6 +748,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "jiff-sqlx"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a4996ad290ff7f7081becdda47e28556fbebb81618c599eac5d09182b5a60e38"
+dependencies = [
+ "jiff",
+ "sqlx",
+]
+
+[[package]]
 name = "jiff-static"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1491,7 +1501,13 @@ name = "storage-sqlite"
 version = "0.1.0"
 dependencies = [
  "blacklister-core",
+ "jiff",
+ "jiff-sqlx",
+ "serde",
+ "serde_json",
  "sqlx",
+ "tempfile",
+ "tokio",
 ]
 
 [[package]]

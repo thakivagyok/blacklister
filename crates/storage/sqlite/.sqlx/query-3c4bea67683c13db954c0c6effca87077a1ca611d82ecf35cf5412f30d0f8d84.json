@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO notifications\n             (id, channel_id, dedupe_key, payload, status, attempts, next_attempt_at, created_at)\n         SELECT ?1, ?2, ?3, ?4, ?5, 0, ?6, ?6\n         WHERE EXISTS (SELECT 1 FROM channels WHERE id = ?2)\n         ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 6
+    },
+    "nullable": []
+  },
+  "hash": "3c4bea67683c13db954c0c6effca87077a1ca611d82ecf35cf5412f30d0f8d84"
+}

@@ -1,0 +1,194 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT s.family, s.ip, s.rbl_id, s.status, s.since AS \"since: Ts\",\n                      s.pending_status, s.pending_count, s.pending_since AS \"pending_since: Ts\",\n                      s.consecutive_errors, s.severity,\n                      s.last_checked_at AS \"last_checked_at: Ts\",\n                      s.last_success_at AS \"last_success_at: Ts\",\n                      s.last_answer, s.last_error, s.last_scan_id\n               FROM listing_state AS s WHERE s.family = ?1 AND s.ip = ?2 ORDER BY s.rbl_id",
+  "describe": {
+    "columns": [
+      {
+        "name": "family",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "family"
+          }
+        }
+      },
+      {
+        "name": "ip",
+        "ordinal": 1,
+        "type_info": "Blob",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "ip"
+          }
+        }
+      },
+      {
+        "name": "rbl_id",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "rbl_id"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "since: Ts",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "since"
+          }
+        }
+      },
+      {
+        "name": "pending_status",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "pending_status"
+          }
+        }
+      },
+      {
+        "name": "pending_count",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "pending_count"
+          }
+        }
+      },
+      {
+        "name": "pending_since: Ts",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "pending_since"
+          }
+        }
+      },
+      {
+        "name": "consecutive_errors",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "consecutive_errors"
+          }
+        }
+      },
+      {
+        "name": "severity",
+        "ordinal": 9,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "severity"
+          }
+        }
+      },
+      {
+        "name": "last_checked_at: Ts",
+        "ordinal": 10,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_checked_at"
+          }
+        }
+      },
+      {
+        "name": "last_success_at: Ts",
+        "ordinal": 11,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_success_at"
+          }
+        }
+      },
+      {
+        "name": "last_answer",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_answer"
+          }
+        }
+      },
+      {
+        "name": "last_error",
+        "ordinal": 13,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_error"
+          }
+        }
+      },
+      {
+        "name": "last_scan_id",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "listing_state",
+            "name": "last_scan_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 2
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      true,
+      true,
+      false,
+      true,
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "419d73caf89a435d6a5c1716681321814c5c994dbaa8bbeccb490311dda9c691"
+}

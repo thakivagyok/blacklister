@@ -1,0 +1,230 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, trigger, status, notify AS \"notify: bool\", requested_by, scope,\n                      lease_epoch, started_at AS \"started_at: Ts\",\n                      finished_at AS \"finished_at: Ts\", ips_total, checks_total, checks_done,\n                      listed, not_listed, errors, skipped, transitions, error\n               FROM scan_runs WHERE id = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "trigger",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "trigger"
+          }
+        }
+      },
+      {
+        "name": "status",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "status"
+          }
+        }
+      },
+      {
+        "name": "notify: bool",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "notify"
+          }
+        }
+      },
+      {
+        "name": "requested_by",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "requested_by"
+          }
+        }
+      },
+      {
+        "name": "scope",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "scope"
+          }
+        }
+      },
+      {
+        "name": "lease_epoch",
+        "ordinal": 6,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "lease_epoch"
+          }
+        }
+      },
+      {
+        "name": "started_at: Ts",
+        "ordinal": 7,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "started_at"
+          }
+        }
+      },
+      {
+        "name": "finished_at: Ts",
+        "ordinal": 8,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "finished_at"
+          }
+        }
+      },
+      {
+        "name": "ips_total",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "ips_total"
+          }
+        }
+      },
+      {
+        "name": "checks_total",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "checks_total"
+          }
+        }
+      },
+      {
+        "name": "checks_done",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "checks_done"
+          }
+        }
+      },
+      {
+        "name": "listed",
+        "ordinal": 12,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "listed"
+          }
+        }
+      },
+      {
+        "name": "not_listed",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "not_listed"
+          }
+        }
+      },
+      {
+        "name": "errors",
+        "ordinal": 14,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "errors"
+          }
+        }
+      },
+      {
+        "name": "skipped",
+        "ordinal": 15,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "skipped"
+          }
+        }
+      },
+      {
+        "name": "transitions",
+        "ordinal": 16,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "transitions"
+          }
+        }
+      },
+      {
+        "name": "error",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "scan_runs",
+            "name": "error"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "af96a9c080771c6c0fe9e0a666ebd98c88058c832b4c1f1523413b91caf19dff"
+}

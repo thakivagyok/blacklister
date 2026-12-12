@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, actor_key_id, action, resource, resource_id, diff, at AS \"at: Ts\"\n               FROM audit_log\n               WHERE (?1 IS NULL OR actor_key_id = ?1)\n                 AND (?2 IS NULL OR resource = ?2)\n                 AND (?3 IS NULL OR resource_id = ?3)\n                 AND (?4 IS NULL OR at >= ?4)\n                 AND (?5 IS NULL OR at < ?5)\n                 AND (?6 IS NULL OR (at, id) < (?6, ?7))\n               ORDER BY at DESC, id DESC\n               LIMIT ?8",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "actor_key_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "actor_key_id"
+          }
+        }
+      },
+      {
+        "name": "action",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "action"
+          }
+        }
+      },
+      {
+        "name": "resource",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "resource"
+          }
+        }
+      },
+      {
+        "name": "resource_id",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "resource_id"
+          }
+        }
+      },
+      {
+        "name": "diff",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "diff"
+          }
+        }
+      },
+      {
+        "name": "at: Ts",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "audit_log",
+            "name": "at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": [
+      false,
+      true,
+      false,
+      false,
+      true,
+      true,
+      false
+    ]
+  },
+  "hash": "927824e5cc6f9631b4a5240d7911998cc5e8c27fb7643ce344439577cb031567"
+}
