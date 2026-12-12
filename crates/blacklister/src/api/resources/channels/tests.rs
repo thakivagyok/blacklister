@@ -708,3 +708,65 @@ async fn test_sends_a_message() {
         .await
         .assert_status(StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn enabling_a_channel_wakes_the_outbox() {
+    use std::time::Duration;
+
+    use blacklister_core::{
+        domain::{NotificationData, NotificationId, NotificationPayload, TestMessage},
+        engine::{EngineConfig, OutboxConfig},
+        storage::{NewNotification, OutboxRepo},
+    };
+
+    // The dispatcher would not poll again within the test: only a wake-up delivers.
+    let app = TestApp::with_engine_config(EngineConfig {
+        outbox: OutboxConfig {
+            poll_interval: Duration::from_hours(1),
+            ..OutboxConfig::default()
+        },
+        ..EngineConfig::default()
+    })
+    .await;
+    let mut body = webhook();
+    body["enabled"] = json!(false);
+    let channel = create(&app, &body).await;
+    let id = id_of(&channel);
+    let now = app.state.now();
+    app.store()
+        .enqueue_notification(NewNotification {
+            id: NotificationId::generate(),
+            channel_id: id,
+            dedupe_key: "event:1".to_owned(),
+            payload: NotificationPayload {
+                timestamp: now,
+                data: NotificationData::Test(TestMessage {
+                    channel_id: id,
+                    message: "hello".to_owned(),
+                }),
+            },
+            suppressed: false,
+            created_at: now,
+        })
+        .await
+        .unwrap();
+    // Waking the dispatcher while the channel is disabled delivers nothing (paused)...
+    app.state.engine().unwrap().wake_outbox();
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    assert_eq!(app.deps.notifier.sent_count(), 0);
+
+    // ...enabling it delivers right away.
+    app.patch(&format!("/api/v1/channels/{id}"))
+        .token(&app.admin)
+        .json(&json!({ "enabled": true }))
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+    for _ in 0..200 {
+        if app.deps.notifier.sent_count() == 1 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    panic!("the notification was not delivered after enabling the channel");
+}

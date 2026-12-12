@@ -756,6 +756,7 @@ impl UpdateChannel {
 }
 
 /// Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.
+/// Enabling a disabled channel delivers the notifications it kept while disabled.
 #[utoipa::path(
     patch,
     path = "/api/v1/channels/{id}",
@@ -778,8 +779,17 @@ pub(crate) async fn update_channel<D: Deps>(
     let current = state.store().get_channel(id).await?;
     let patch = input.into_patch(&state, &current)?;
     let secret_changed = patch.secret.is_some();
+    let was_enabled = current.enabled;
     let before = ChannelDto::from(current);
     let after = ChannelDto::from(state.store().update_channel(id, patch, state.now()).await?);
+    // Notifications queued while the channel was disabled are delivered now, not at the
+    // dispatcher's next poll.
+    if !was_enabled
+        && after.enabled
+        && let Ok(engine) = state.engine()
+    {
+        engine.wake_outbox();
+    }
     audit(
         &state,
         auth.principal(),

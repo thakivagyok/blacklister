@@ -4955,7 +4955,7 @@ expression: document(&app).await
             ]
           }
         ],
-        "summary": "Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.",
+        "summary": "Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.\nEnabling a disabled channel delivers the notifications it kept while disabled.",
         "tags": [
           "channels"
         ]
