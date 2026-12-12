@@ -206,8 +206,8 @@ blacklister import-legacy --sqlite old.db \
 4. `GET /api/v1/check?ip=` and `GET /` keep working for one release with `Deprecation`
    and `Sunset` headers when `[legacy] enabled = true`.
 
-The NestJS code and its [usage guide](docs/usage-guide.md) remain in the repository until
-the cutover. The image name `ghcr.io/thakivagyok/blacklister` is unchanged.
+The NestJS code has been removed; it remains in the git history (last commit `ce25f32` on
+`main` before the rewrite). The image name `ghcr.io/thakivagyok/blacklister` is unchanged.
 
 ## Releases and supply chain
 

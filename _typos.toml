@@ -1,9 +1,7 @@
 [files]
 extend-exclude = [
-  "pnpm-lock.yaml",
   "Cargo.lock",
   "**/.sqlx/*.json",
-  "prisma/migrations/**",
   "CHANGELOG.md",
   "*.svg",
 ]
