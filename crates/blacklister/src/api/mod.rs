@@ -59,7 +59,7 @@ pub(crate) const OPENAPI_PATH: &str = "/api/v1/openapi.json";
 /// Path of the Scalar API reference.
 pub(crate) const DOCS_PATH: &str = "/docs";
 
-/// Builds the `/api/v1` routes (protected and legacy) plus the ops routes, and the `OpenAPI`
+/// Builds the `/api/v1` routes plus the ops routes, and the `OpenAPI`
 /// document describing exactly those routes.
 fn api_routes<D: Deps>(state: &AppState<D>) -> (Router<AppState<D>>, utoipa::openapi::OpenApi) {
     let config = state.config();
@@ -80,7 +80,6 @@ fn api_routes<D: Deps>(state: &AppState<D>) -> (Router<AppState<D>>, utoipa::ope
 
     let (router, document) = OpenApiRouter::with_openapi(openapi::ApiDoc::openapi())
         .merge(protected)
-        .merge(resources::public_routes::<D>(config))
         .layer(no_store())
         .layer(from_fn_with_state(state.clone(), ratelimit::limit_per_ip::<D>))
         // Health probes are neither authenticated nor rate limited.
@@ -160,7 +159,6 @@ pub(crate) fn router<D: Deps>(state: AppState<D>) -> Router {
     .layer(SetSensitiveRequestHeadersLayer::new([
         header::AUTHORIZATION,
         header::COOKIE,
-        error::headers::X_API_KEY,
     ]))
 }
 

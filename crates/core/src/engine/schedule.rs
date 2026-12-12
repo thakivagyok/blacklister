@@ -27,7 +27,7 @@ pub enum ScheduleError {
 /// When scheduled scans run.
 ///
 /// Parsed once at configuration time, so an invalid pattern is a startup error instead of a
-/// crash loop (plan section 1, "broken scheduling").
+/// crash loop.
 ///
 /// ```
 /// use blacklister_core::engine::ScanSchedule;

@@ -18,7 +18,6 @@ mod channels;
 mod checks;
 mod events;
 mod keys;
-mod legacy;
 mod listings;
 mod notifications;
 mod rbls;
@@ -51,7 +50,7 @@ use super::{
 
 /// Routes that require authentication (all of `/api/v1` except the docs).
 pub(super) fn protected_routes<D: Deps>(config: &ApiConfig) -> OpenApiRouter<AppState<D>> {
-    let routes = OpenApiRouter::new()
+    OpenApiRouter::new()
         .merge(targets::routes::<D>(config))
         .merge(checks::routes::<D>())
         .merge(listings::routes::<D>())
@@ -63,21 +62,7 @@ pub(super) fn protected_routes<D: Deps>(config: &ApiConfig) -> OpenApiRouter<App
         .merge(keys::routes::<D>())
         .merge(account::routes::<D>())
         .merge(stats::routes::<D>())
-        .merge(audit::routes::<D>());
-    if config.legacy.enabled {
-        routes.merge(legacy::protected_routes::<D>())
-    } else {
-        routes
-    }
-}
-
-/// Rate-limited routes without authentication (the legacy status page, if enabled).
-pub(super) fn public_routes<D: Deps>(config: &ApiConfig) -> OpenApiRouter<AppState<D>> {
-    if config.legacy.enabled {
-        legacy::public_routes::<D>()
-    } else {
-        OpenApiRouter::new()
-    }
+        .merge(audit::routes::<D>())
 }
 
 /// `201 Created` with a `Location` header and a JSON body.
@@ -102,7 +87,7 @@ pub(super) async fn audit<D: Deps>(
     diff: Option<serde_json::Value>,
 ) {
     let entry = NewAuditEntry {
-        actor_key_id: principal.actor(),
+        actor_key_id: Some(principal.actor()),
         action: action.to_owned(),
         resource: resource.to_owned(),
         resource_id,

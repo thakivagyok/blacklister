@@ -6,7 +6,7 @@
 //! claim after a crash) under the session's epoch whenever a slot is free and it was woken
 //! by `EngineContext::outbox_wake`, a finished delivery or the
 //! [`OutboxConfig::poll_interval`] tick. Each claimed row is sent once through
-//! [`Notifier::send`] and its result recorded explicitly (plan section 6):
+//! [`Notifier::send`] and its result recorded explicitly:
 //!
 //! - delivered: `mark_delivered`;
 //! - retryable (5xx, 429, timeout, network): `mark_retry` at `now + delay`, where the delay

@@ -15,7 +15,7 @@ CREATE TABLE events_new (
             'scan.failed'
         )),
     occurred_at TEXT    NOT NULL,
-    source      TEXT    NOT NULL CHECK (source IN ('scan', 'baseline', 'legacy', 'health')),
+    source      TEXT    NOT NULL CHECK (source IN ('scan', 'baseline', 'health')),
     family      INTEGER CHECK (family IN (4, 6)),
     ip          BLOB    CHECK (length(ip) = 16),
     -- No foreign keys: events outlive both their RBL (they keep a snapshot of the zone) and

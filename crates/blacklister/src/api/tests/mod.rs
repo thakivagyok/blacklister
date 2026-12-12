@@ -37,8 +37,6 @@ use super::{
 };
 use crate::crypto::apikey::{self, testing::pepper_ring};
 
-/// The legacy key every test app accepts.
-pub(crate) const LEGACY_KEY: &str = "legacy-secret-key";
 /// Default client address of test requests.
 pub(crate) const PEER: &str = "198.51.100.10:40000";
 
@@ -60,7 +58,6 @@ pub(crate) struct TestApp {
 fn secrets() -> ApiSecrets {
     ApiSecrets {
         peppers: pepper_ring(&[("p2", b"test-pepper-two"), ("p1", b"test-pepper-one")]),
-        legacy_key: Some(LEGACY_KEY.as_bytes().to_vec()),
     }
 }
 

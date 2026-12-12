@@ -1,4 +1,4 @@
-//! In-house rate limiting on `governor` (plan section 7).
+//! In-house rate limiting on `governor`.
 //!
 //! Keyed GCRA buckets:
 //!
@@ -8,10 +8,7 @@
 //!   credentials being checked, so guessing is throttled even if a guess is right. Failures
 //!   of well-formed `blk_` tokens are charged per client *and key id*, so a client sharing an
 //!   address (NAT, proxy) with someone who keeps failing still gets in with a valid key;
-//!   failures of legacy and malformed tokens are charged per client;
-//! - **legacy failures**, one bucket for every client together, charged after a failed
-//!   legacy-key attempt. The legacy `API_KEY` is an arbitrary operator-chosen string, so it is
-//!   protected from guessing spread over many addresses as well;
+//!   failures of malformed tokens are charged per client;
 //! - **per key**, charged after successful authentication.
 //!
 //! A *client* is an IPv4 address or an IPv6 prefix (`/64` by default): one host usually owns a
@@ -40,7 +37,7 @@ use axum::{
 };
 use blacklister_core::ports::Deps;
 use governor::{
-    DefaultDirectRateLimiter, Quota, RateLimiter,
+    Quota, RateLimiter,
     clock::{Clock, DefaultClock},
     middleware::StateInformationMiddleware,
     nanos::Nanos,
@@ -95,13 +92,11 @@ const FORCED_PRUNE_INTERVAL: Duration = Duration::from_secs(1);
 pub(crate) struct RateLimitConfig {
     /// Every API request, per client.
     pub(crate) per_ip: RateQuota,
-    /// Failed authentications, per client (legacy and malformed tokens) or per client and
-    /// key id (well-formed `blk_` tokens).
+    /// Failed authentications, per client (malformed tokens) or per client and key id
+    /// (well-formed `blk_` tokens).
     pub(crate) auth_failures: RateQuota,
     /// Authenticated requests, per key.
     pub(crate) per_key: RateQuota,
-    /// Failed legacy-key authentications, all clients together.
-    pub(crate) legacy_failures: RateQuota,
     /// IPv6 addresses in one prefix of this length are one client (`128`: per address).
     pub(crate) ipv6_prefix_len: u8,
     /// Most clients (or keys) tracked per bucket family.
@@ -120,7 +115,6 @@ impl Default for RateLimitConfig {
             per_ip: RateQuota::new(n(300), Duration::from_mins(1)),
             auth_failures: RateQuota::new(n(10), Duration::from_mins(10)),
             per_key: RateQuota::new(n(600), Duration::from_mins(1)),
-            legacy_failures: RateQuota::new(n(30), Duration::from_mins(10)),
             ipv6_prefix_len: DEFAULT_IPV6_PREFIX_LEN,
             max_tracked: DEFAULT_MAX_TRACKED,
         }
@@ -212,7 +206,7 @@ struct Bucket<K: Hash + Eq + Clone> {
 /// The outcome of charging a bucket.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct RateState {
-    /// Name of the policy (`ip`, `key`, `auth`, `legacy-auth`).
+    /// Name of the policy (`ip`, `key`, `auth`).
     pub(crate) policy: &'static str,
     /// The quota.
     pub(crate) quota: RateQuota,
@@ -291,7 +285,7 @@ impl<K: Hash + Eq + Clone> Bucket<K> {
 /// Who a failed authentication is charged to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub(crate) enum FailureScope {
-    /// A legacy or malformed credential: the client.
+    /// A malformed credential: the client.
     Client(IpAddr),
     /// A well-formed `blk_` token: the client together with the key id it names.
     Key(IpAddr, String),
@@ -304,9 +298,7 @@ pub(crate) struct RateLimiters {
     per_ip: Bucket<IpAddr>,
     auth_failures: Bucket<FailureScope>,
     per_key: Bucket<String>,
-    legacy_failures: DefaultDirectRateLimiter<StateInformationMiddleware>,
     penalty_box: Mutex<HashMap<FailureScope, Instant>>,
-    legacy_penalty: Mutex<Option<Instant>>,
 }
 
 impl RateLimiters {
@@ -317,10 +309,7 @@ impl RateLimiters {
             per_ip: Bucket::new("ip", config.per_ip, config.max_tracked),
             auth_failures: Bucket::new("auth", config.auth_failures, config.max_tracked),
             per_key: Bucket::new("key", config.per_key, config.max_tracked),
-            legacy_failures: RateLimiter::direct(config.legacy_failures.to_governor())
-                .with_middleware(),
             penalty_box: Mutex::new(HashMap::new()),
-            legacy_penalty: Mutex::new(None),
         }
     }
 
@@ -385,39 +374,6 @@ impl RateLimiters {
         if boxed.len() < self.config.max_tracked.get() || boxed.contains_key(&scope) {
             boxed.insert(scope, now + wait);
         }
-        Some(wait)
-    }
-
-    /// If legacy-key attempts are blocked for every client, for how long.
-    pub(crate) fn legacy_penalty(&self) -> Option<Duration> {
-        let now = Instant::now();
-        let mut until = self
-            .legacy_penalty
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner);
-        match *until {
-            Some(at) if at > now => Some(at - now),
-            Some(_) => {
-                *until = None;
-                None
-            }
-            None => None,
-        }
-    }
-
-    /// Charges a failed legacy-key attempt to the global budget. Returns the time to wait if
-    /// the budget is now exhausted (legacy keys are then refused for every client).
-    pub(crate) fn charge_legacy_failure(&self) -> Option<Duration> {
-        let Err(not_until) = self.legacy_failures.check() else {
-            return None;
-        };
-        let wait = not_until
-            .wait_time_from(self.legacy_failures.clock().now())
-            .max(Duration::from_secs(1));
-        *self
-            .legacy_penalty
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now() + wait);
         Some(wait)
     }
 
@@ -662,19 +618,6 @@ mod tests {
                 .len()
                 <= 2
         );
-    }
-
-    #[test]
-    fn legacy_failures_have_a_global_budget() {
-        let limiters = RateLimiters::new(RateLimitConfig {
-            legacy_failures: quota(2, 60),
-            ..RateLimitConfig::default()
-        });
-        assert_eq!(limiters.legacy_penalty(), None);
-        assert_eq!(limiters.charge_legacy_failure(), None);
-        assert_eq!(limiters.charge_legacy_failure(), None);
-        assert!(limiters.charge_legacy_failure().is_some());
-        assert!(limiters.legacy_penalty().is_some());
     }
 
     #[test]

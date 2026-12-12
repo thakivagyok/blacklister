@@ -1,4 +1,4 @@
-//! The cross-cutting middleware stack (plan section 7, outermost first):
+//! The cross-cutting middleware stack (outermost first):
 //!
 //! 1. sensitive headers are masked for every later layer;
 //! 2. request id (`x-request-id`, `UUIDv7` unless the client sent one) and a tracing span

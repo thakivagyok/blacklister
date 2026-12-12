@@ -127,7 +127,7 @@ pub(crate) struct ScanStatsDto {
     get,
     path = "/api/v1/stats",
     tag = "stats",
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses((status = 200, description = "Aggregate numbers", body = StatsDto)),
 )]
 pub(crate) async fn get_stats<D: Deps>(

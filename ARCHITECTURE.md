@@ -1,8 +1,6 @@
 # Architecture
 
-This is the condensed view. The reasoning behind each decision is in [docs/adr](docs/adr);
-the full design, data model and milestones are in
-[docs/rust-rewrite-plan.md](docs/rust-rewrite-plan.md).
+This is the condensed view. The reasoning behind each decision is in [docs/adr](docs/adr).
 
 ## Workspace layout
 
@@ -26,10 +24,10 @@ crates/
     sqlite/                storage-sqlite (SqliteStore): migrations/, .sqlx/, sqlx.toml
     postgres/              storage-postgres (PgStore): migrations/, .sqlx/, sqlx.toml
   blacklister/             the binary: api/, cli/, config/, crypto/ (keyrings), dns/ (hickory),
-                           legacy/ (NestJS import), notify/, wiring/ (AnyStore, commands)
+                           notify/, wiring/ (AnyStore, commands)
 deploy/                    Dockerfile, compose.yaml, unbound.conf, config.example.toml, alerts
 scripts/                   no-coauthor.sh (commit-msg rule), sqlx-prepare.sh (offline metadata)
-docs/                      ADRs, plan
+docs/                      ADRs, README assets
 ```
 
 `blacklister-core` never compiles sqlx, so domain and engine tests build fast and run

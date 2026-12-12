@@ -165,7 +165,7 @@ pub(crate) struct NotificationQuery {
     path = "/api/v1/notifications",
     tag = "notifications",
     params(NotificationQuery, PageParams),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of notifications, newest first", body = PageBody<NotificationDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -195,7 +195,7 @@ pub(crate) async fn list_notifications<D: Deps>(
     path = "/api/v1/notifications/{id}",
     tag = "notifications",
     params(("id" = uuid::Uuid, Path, description = "Notification id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "The notification", body = NotificationDetailDto),
         (status = 404, description = "No such notification", body = Problem, content_type = "application/problem+json"),
@@ -216,7 +216,7 @@ pub(crate) async fn get_notification<D: Deps>(
     path = "/api/v1/notifications/{id}/retry",
     tag = "notifications",
     params(("id" = uuid::Uuid, Path, description = "Notification id")),
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 200, description = "The revived notification", body = NotificationDto),
         (status = 404, description = "No such notification", body = Problem, content_type = "application/problem+json"),

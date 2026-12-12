@@ -1,4 +1,4 @@
-//! Metrics of the scan side, emitted through the `metrics` facade (plan section 9). The
+//! Metrics of the scan side, emitted through the `metrics` facade. The
 //! binary installs the Prometheus exporter; without one these calls are no-ops. No metric
 //! carries an IP address label.
 

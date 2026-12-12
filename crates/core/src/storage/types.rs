@@ -850,7 +850,7 @@ pub enum Scope {
     /// Everything, including keys and the audit log.
     #[serde(rename = "admin")]
     Admin,
-    /// Run on-demand checks only (the imported legacy key).
+    /// Run on-demand checks only.
     #[serde(rename = "checks:run")]
     ChecksRun,
 }
@@ -1036,7 +1036,7 @@ pub struct AuditFilter {
 
 const DAY: Duration = Duration::from_hours(24);
 
-/// How long each kind of row is kept (plan section 4).
+/// How long each kind of row is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct RetentionPolicy {
     /// Events (400 days).

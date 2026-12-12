@@ -1,4 +1,4 @@
--- Initial schema of the SQLite backend (plan section 4).
+-- Initial schema of the SQLite backend.
 --
 -- Conventions:
 -- - Every table is STRICT.
@@ -127,7 +127,7 @@ CREATE TABLE events (
     type        TEXT    NOT NULL
         CHECK (type IN ('listing.listed', 'listing.cleared', 'rbl.health_changed', 'scan.failed')),
     occurred_at TEXT    NOT NULL,
-    source      TEXT    NOT NULL CHECK (source IN ('scan', 'baseline', 'legacy', 'health')),
+    source      TEXT    NOT NULL CHECK (source IN ('scan', 'baseline', 'health')),
     family      INTEGER CHECK (family IN (4, 6)),
     ip          BLOB    CHECK (length(ip) = 16),
     -- No foreign keys: events outlive both their RBL (they keep a snapshot of the zone) and

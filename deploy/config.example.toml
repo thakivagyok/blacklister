@@ -142,13 +142,10 @@ allow_private_targets = false
 # Per-replica request budgets.
 rate_limit_per_ip_per_minute = 600
 rate_limit_per_key_per_minute = 1200
-# Failed authentications are charged to a stricter bucket: per client for legacy and
-# malformed credentials, per client and key id for well-formed blk_ tokens (so a valid key
-# still works from an address shared with someone who keeps failing).
+# Failed authentications are charged to a stricter bucket: per client for malformed
+# credentials, per client and key id for well-formed blk_ tokens (so a valid key still
+# works from an address shared with someone who keeps failing).
 auth_failure_limit_per_minute = 10
-# Failed attempts with the legacy API_KEY, all clients together. Once exhausted, legacy
-# keys are refused everywhere until the budget refills (blk_ keys are unaffected).
-legacy_key_failure_limit_per_minute = 30
 # IPv6 clients are rate limited per prefix of this length (32-128); a host usually owns a
 # whole /64.
 rate_limit_ipv6_prefix_len = 64
@@ -179,12 +176,3 @@ notifications_days = 90
 delivery_attempts_days = 30
 rbl_probes_days = 7
 orphaned_state_days = 30
-
-[legacy]
-# Serve the NestJS endpoints (GET /api/v1/check?ip=, GET /) with Deprecation and Sunset
-# headers, and accept the API_KEY imported by `blacklister import-legacy` (scope
-# checks:run). Removed one release after v1.0.
-enabled = false
-# The old API_KEY, read by `import-legacy` when neither --api-key nor API_KEY is given.
-# api_key = ""
-# api_key_file = "/run/secrets/legacy_api_key"

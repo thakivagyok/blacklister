@@ -21,8 +21,6 @@ use super::{
     serve,
     store::{AnyStore, open_existing_store, open_store},
 };
-#[cfg(feature = "sqlite")]
-use crate::legacy::{ImportOptions, ImportPlan, ImportReport};
 use crate::{
     cli::{CheckRequest, keys::CreatedKey, keys::NewKeyRequest},
     config::Config,
@@ -179,28 +177,6 @@ pub(crate) async fn create_key(
 pub(crate) async fn list_keys(config: &Config) -> anyhow::Result<Vec<ApiKey>> {
     with_store(config, async |store| {
         Ok(crate::cli::keys::list_keys(store).await?)
-    })
-    .await
-}
-
-/// `blacklister import-legacy`: migrate and seed the built-in catalog (so legacy zones can be
-/// matched), then import the plan.
-#[cfg(feature = "sqlite")]
-pub(crate) async fn import_legacy(
-    config: &Config,
-    plan: ImportPlan,
-    options: ImportOptions,
-) -> anyhow::Result<ImportReport> {
-    with_store(config, async |store| {
-        prepare_store(store, config, true).await?;
-        Ok(crate::legacy::import(
-            store,
-            &plan,
-            &config.security.peppers,
-            options,
-            Timestamp::now(),
-        )
-        .await?)
     })
     .await
 }

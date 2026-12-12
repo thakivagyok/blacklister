@@ -112,7 +112,7 @@ pub(crate) struct TargetQuery {
     path = "/api/v1/targets",
     tag = "targets",
     params(TargetQuery, PageParams),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of targets, oldest first", body = PageBody<TargetDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -254,7 +254,7 @@ impl CreateTarget {
     path = "/api/v1/targets",
     tag = "targets",
     request_body = CreateTarget,
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 201, description = "Created", body = TargetDto,
             headers(("Location" = String, description = "URL of the new target"))),
@@ -293,7 +293,7 @@ pub(crate) async fn create_target<D: Deps>(
     path = "/api/v1/targets/{id}",
     tag = "targets",
     params(("id" = uuid::Uuid, Path, description = "Target id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "The target", body = TargetDto),
         (status = 404, description = "No such target", body = Problem, content_type = "application/problem+json"),
@@ -330,7 +330,7 @@ pub(crate) struct UpdateTarget {
     tag = "targets",
     params(("id" = uuid::Uuid, Path, description = "Target id")),
     request_body = UpdateTarget,
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 200, description = "The updated target", body = TargetDto),
         (status = 404, description = "No such target", body = Problem, content_type = "application/problem+json"),
@@ -389,7 +389,7 @@ pub(crate) async fn update_target<D: Deps>(
     path = "/api/v1/targets/{id}",
     tag = "targets",
     params(("id" = uuid::Uuid, Path, description = "Target id")),
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such target", body = Problem, content_type = "application/problem+json"),
@@ -441,7 +441,7 @@ pub(crate) struct ImportResult {
     path = "/api/v1/targets/import",
     tag = "targets",
     request_body = ImportTargets,
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 200, description = "Imported", body = ImportResult),
         (status = 413, description = "Body larger than 10 MiB", body = Problem, content_type = "application/problem+json"),

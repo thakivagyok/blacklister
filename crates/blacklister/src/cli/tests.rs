@@ -22,14 +22,7 @@ fn command_definition_is_consistent() {
 
 #[test]
 fn help_snapshots() {
-    // The snapshot lists `import-legacy`, which exists only with the `sqlite` feature.
-    #[cfg(feature = "sqlite")]
-    {
-        insta::assert_snapshot!("help", help(&["--help"]));
-        insta::assert_snapshot!("help_import_legacy", help(&["import-legacy", "--help"]));
-    }
-    #[cfg(not(feature = "sqlite"))]
-    assert!(!help(&["--help"]).contains("import-legacy"));
+    insta::assert_snapshot!("help", help(&["--help"]));
     insta::assert_snapshot!("help_keys_create", help(&["keys", "create", "--help"]));
     insta::assert_snapshot!("help_healthcheck", help(&["healthcheck", "--help"]));
     insta::assert_snapshot!("help_check", help(&["check", "--help"]));
@@ -111,37 +104,6 @@ fn keys_create_requires_name_and_scope() {
         parse(&["keys", "list"]).unwrap().command,
         Command::Keys(KeysCommand::List)
     );
-}
-
-#[test]
-#[cfg(feature = "sqlite")]
-fn import_legacy_arguments() {
-    let cli = parse(&[
-        "import-legacy",
-        "--sqlite",
-        "old.db",
-        "--monitored-ips",
-        "192.0.2.1,198.51.100.0/24",
-        "--rbls",
-        "zen.spamhaus.org",
-        "--dry-run",
-    ])
-    .unwrap();
-    let Command::ImportLegacy(args) = cli.command else {
-        panic!("unexpected command");
-    };
-    assert_eq!(args.sqlite, PathBuf::from("old.db"));
-    assert_eq!(args.monitored_ips, "192.0.2.1,198.51.100.0/24");
-    assert_eq!(args.rbls, "zen.spamhaus.org");
-    assert!(args.dry_run);
-
-    // An empty `$RBL_DOMAINS_TO_USE` is accepted and means "all zones".
-    let cli = parse(&["import-legacy", "--sqlite", "old.db", "--rbls", ""]).unwrap();
-    let Command::ImportLegacy(args) = cli.command else {
-        panic!("unexpected command");
-    };
-    assert_eq!((args.monitored_ips.as_str(), args.rbls.as_str()), ("", ""));
-    assert!(parse(&["import-legacy"]).is_err());
 }
 
 #[test]

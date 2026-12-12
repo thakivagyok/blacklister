@@ -54,7 +54,7 @@ pub(crate) struct EventQuery {
     path = "/api/v1/events",
     tag = "events",
     params(EventQuery, PageParams),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of events, newest first", body = PageBody<EventDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),

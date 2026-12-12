@@ -343,7 +343,6 @@ Docker and Kubernetes secrets. Every option is documented in
 | `[security]` | API-key pepper and encryption keyrings, trusted proxies, rate limits |
 | `[observability]` | metrics address, log format and level |
 | `[retention]` | how long each kind of record is kept |
-| `[legacy]` | endpoints compatible with the NestJS version, for one release |
 
 Targets, zones, channels and API keys are runtime data, managed through the API and CLI.
 
@@ -358,7 +357,6 @@ blacklister migrate            apply database migrations
 blacklister db backup <path>   consistent SQLite backup while running
 blacklister keys create|list   manage API keys
 blacklister secrets rotate     re-encrypt channel secrets under the active key
-blacklister import-legacy      migrate data from the NestJS version
 blacklister healthcheck        container health probe
 ```
 </details>
@@ -404,35 +402,6 @@ just ci       # everything CI runs
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, [docs/adr](docs/adr) for the
 decisions behind it, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
-
-## 🔁 Coming from the NestJS version?
-
-<details>
-<summary><b>Migration guide</b></summary>
-
-This is a ground-up redesign, not a port: the old version counted resolver refusals as
-clean, committed state before sending alerts, and let one failing zone keep an address
-listed forever. [docs/rust-rewrite-plan.md](docs/rust-rewrite-plan.md) has the full story.
-
-History, targets and the API key are imported; listing state is not, because the old
-"clean" results cannot be trusted.
-
-```sh
-blacklister import-legacy --sqlite old.db \
-  --monitored-ips "$MONITORED_IPS" --rbls "$RBL_DOMAINS_TO_USE" --dry-run
-```
-
-1. Run the import without `--dry-run` while the server is stopped. Targets come from the
-   old environment variable, history becomes `legacy` events (zones missing from the new
-   catalog are reported and skipped), and the old `API_KEY` becomes a `checks:run` key named
-   `legacy`. Re-running is safe.
-2. Run a baseline scan (`POST /api/v1/scans` with `{"baseline": true}`, `admin` scope) to
-   establish state without sending notifications.
-3. Compare listings with the old version for a while. Its code is in the git history
-   (`ce25f32` on `main`); the image name `ghcr.io/thakivagyok/blacklister` is unchanged.
-4. `GET /api/v1/check?ip=` and `GET /` keep working for one release, with `Deprecation` and
-   `Sunset` headers, while `[legacy] enabled = true`.
-</details>
 
 ## License
 

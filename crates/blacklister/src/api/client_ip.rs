@@ -1,4 +1,4 @@
-//! Client address resolution (plan section 7, "Proxy trust").
+//! Client address resolution behind trusted proxies.
 //!
 //! By default the client is the socket peer and forwarding headers are ignored, so they
 //! cannot be spoofed to dodge rate limits. When `trusted_proxies` is configured and the peer

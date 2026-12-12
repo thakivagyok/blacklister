@@ -17,7 +17,6 @@ prefer otherwise.
 |---|---|
 | Latest `1.x` release | yes |
 | Older minor releases | security fixes only for the previous minor, for 90 days after the next minor |
-| The legacy NestJS version (pre-1.0) | no; migrate using the steps in the README |
 
 ## Threat model summary
 
@@ -37,11 +36,10 @@ constant time, and unknown ids cost the same computation as known ones. Keys hav
 creation. Rate limiting runs before authentication (IPv6 clients are counted per `/64` by
 default, and the number of tracked clients is bounded). Failed attempts are charged to a
 stricter bucket, so key guessing is throttled: per client and key id for well-formed `blk_`
-tokens (a valid key keeps working from an address shared with a failing client), per client
-for legacy and malformed credentials, and, for the arbitrary legacy `API_KEY`, also to one
-global budget so that guessing spread over many addresses is throttled too. Admin mutations are written to an
-audit log with the acting key. The first admin key is created from the CLI
-(`blacklister keys create --scope admin`), never through an open endpoint.
+tokens (a valid key keeps working from an address shared with a failing client) and per
+client for malformed credentials. Admin mutations are written to an audit log with the
+acting key. The first admin key is created from the CLI (`blacklister keys create --scope
+admin`), never through an open endpoint.
 
 **Client address and proxies.** Forwarding headers are ignored unless the peer is in
 `trusted_proxies`. Even then only the one header named by `security.client_ip_header`

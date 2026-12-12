@@ -8,8 +8,6 @@ mod cli;
 mod config;
 mod crypto;
 mod dns;
-#[cfg(feature = "sqlite")]
-mod legacy;
 mod notify;
 mod wiring;
 

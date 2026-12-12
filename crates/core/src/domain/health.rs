@@ -1,8 +1,8 @@
 //! RBL health evaluation from test-point probes (RFC 5782 section 5).
 //!
 //! A healthy zone lists `127.0.0.2`, does not list `127.0.0.1` and does not list a random
-//! documentation address. A resolver that silently filters a zone (the legacy 8.8.8.8 and
-//! Spamhaus problem) fails the first check; a wildcarding zone or resolver fails the others.
+//! documentation address. A resolver that silently filters a zone (a public resolver querying
+//! Spamhaus, for example) fails the first check; a wildcarding zone or resolver fails the others.
 //!
 //! One probe round is judged by [`evaluate_health`]. The zone health that is stored and
 //! reported follows from the previous health and the round through [`next_health`], which

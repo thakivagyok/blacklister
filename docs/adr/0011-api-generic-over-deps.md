@@ -6,10 +6,10 @@
 
 ## Context
 
-ADR 0003 and plan section 3.1 assumed that axum handlers registered with
-`utoipa_axum::routes!` must be concrete, non-generic functions, so `AppState`, handlers and
-OpenAPI routes would be written against the binary's one `ProdDeps` (with `AnyStore`). Plan
-section 16 listed that claim as unverified. A concrete-only API cannot run against
+ADR 0003 assumed that axum handlers registered with `utoipa_axum::routes!` must be
+concrete, non-generic functions, so `AppState`, handlers and OpenAPI routes would be written
+against the binary's one `ProdDeps` (with `AnyStore`). That claim was unverified. A
+concrete-only API cannot run against
 `TestDeps` (in-memory store, fake clock), so every API test would need a real database or a
 second, test-only bundle wired into the production types.
 
@@ -29,7 +29,7 @@ A spike against utoipa 6.0, utoipa-gen 6.0.1 and utoipa-axum 0.3.0 showed:
 ## Decision
 
 - `AppState<D: Deps>` holds `Arc<D>` (store, clock), the engine handle, the API configuration,
-  the secrets (pepper ring, legacy key), the channel secret sealer, the rate limiters and the
+  the secrets (pepper ring), the channel secret sealer, the rate limiters and the
   key usage buffer. Handlers and middleware are generic over `D`.
 - Routes are registered with `utoipa_axum::router::OpenApiRouter` and `routes!(handler)`
   (no turbofish); every handler takes `State<AppState<D>>`. The OpenAPI document is produced

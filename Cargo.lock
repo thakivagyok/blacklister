@@ -353,7 +353,6 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2",
- "sqlx",
  "standardwebhooks",
  "storage-postgres",
  "storage-sqlite",

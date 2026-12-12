@@ -22,12 +22,12 @@ use garde::Validate as _;
 use serde::de::DeserializeOwned;
 
 use super::{
-    Config, DatabaseConfig, DatabaseUrl, DnsSettings, EmailSettings, LegacySettings,
-    NotifySettings, ObservabilitySettings, RblDefaults, ScanSettings, SecretString,
-    SecuritySettings, ServerConfig, SmtpCredentials,
+    Config, DatabaseConfig, DatabaseUrl, DnsSettings, EmailSettings, NotifySettings,
+    ObservabilitySettings, RblDefaults, ScanSettings, SecretString, SecuritySettings, ServerConfig,
+    SmtpCredentials,
     raw::{
-        LogFormat, Problem, RawConfig, RawDatabase, RawDns, RawEmail, RawLegacy, RawNotify,
-        RawObservability, RawRetention, RawScan, RawSecurity, RawServer, SECTIONS,
+        LogFormat, Problem, RawConfig, RawDatabase, RawDns, RawEmail, RawNotify, RawObservability,
+        RawRetention, RawScan, RawSecurity, RawServer, SECTIONS,
     },
     validate,
 };
@@ -189,7 +189,6 @@ fn extract(figment: &Figment) -> Result<RawConfig, Vec<Problem>> {
         security: section::<RawSecurity>(figment, "security", &mut problems),
         observability: section::<RawObservability>(figment, "observability", &mut problems),
         retention: section::<RawRetention>(figment, "retention", &mut problems),
-        legacy: section::<RawLegacy>(figment, "legacy", &mut problems),
     };
     if problems.is_empty() {
         Ok(raw)
@@ -310,7 +309,6 @@ fn convert(raw: RawConfig) -> Result<Config, Problem> {
         security,
         observability,
         retention,
-        legacy,
     } = raw;
     Ok(Config {
         server: convert_server(&server)?,
@@ -328,10 +326,6 @@ fn convert(raw: RawConfig) -> Result<Config, Problem> {
             log_level: observability.log_level,
         },
         retention: convert_retention(&retention),
-        legacy: LegacySettings {
-            enabled: legacy.enabled,
-            api_key: legacy.api_key,
-        },
     })
 }
 
@@ -502,10 +496,6 @@ fn convert_security(security: RawSecurity) -> Result<SecuritySettings, Problem> 
         auth_failure_limit_per_minute: non_zero_u32(
             "security.auth_failure_limit_per_minute",
             security.auth_failure_limit_per_minute,
-        )?,
-        legacy_key_failure_limit_per_minute: non_zero_u32(
-            "security.legacy_key_failure_limit_per_minute",
-            security.legacy_key_failure_limit_per_minute,
         )?,
         rate_limit_ipv6_prefix_len: security.rate_limit_ipv6_prefix_len,
         rate_limit_max_tracked_clients: at(

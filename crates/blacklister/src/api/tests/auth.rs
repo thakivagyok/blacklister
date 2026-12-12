@@ -6,7 +6,7 @@ use axum::http::StatusCode;
 use blacklister_core::storage::{ApiKeyPatch, KeyRepo, PageRequest, Scope};
 use serde_json::json;
 
-use super::{LEGACY_KEY, TestApp};
+use super::TestApp;
 use crate::crypto::apikey::{self, testing::test_pepper};
 
 #[tokio::test]
@@ -22,7 +22,7 @@ async fn missing_credentials_are_401_with_a_challenge() {
 }
 
 #[tokio::test]
-async fn bearer_and_x_api_key_both_authenticate() {
+async fn only_bearer_tokens_authenticate() {
     let app = TestApp::new().await;
     app.get("/api/v1/targets")
         .token(&app.read)
@@ -33,7 +33,12 @@ async fn bearer_and_x_api_key_both_authenticate() {
         .header("x-api-key", &app.read)
         .send()
         .await
-        .assert_status(StatusCode::OK);
+        .assert_status(StatusCode::UNAUTHORIZED);
+    app.get("/api/v1/targets")
+        .token("not-a-generated-key")
+        .send()
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]
@@ -194,73 +199,6 @@ async fn scopes_are_enforced() {
         .send()
         .await
         .assert_status(StatusCode::CREATED);
-}
-
-#[tokio::test]
-async fn the_legacy_key_only_runs_checks() {
-    let app = TestApp::new().await;
-    let response = app
-        .get("/api/v1/targets")
-        .header("x-api-key", LEGACY_KEY)
-        .send()
-        .await;
-    response.assert_status(StatusCode::FORBIDDEN);
-    assert_eq!(response.problem("forbidden")["required_scope"], "read");
-
-    // A wrong legacy key is a failed authentication, not a forbidden one.
-    app.get("/api/v1/targets")
-        .header("x-api-key", "legacy-secret-kez")
-        .send()
-        .await
-        .assert_status(StatusCode::UNAUTHORIZED);
-}
-
-#[tokio::test]
-async fn an_imported_legacy_record_is_authoritative() {
-    let app = TestApp::new().await;
-    let (pepper_id, pepper) = app.state.secrets().peppers.active();
-    let record = app
-        .store()
-        .create_api_key(
-            blacklister_core::storage::NewApiKey {
-                key_id: apikey::LEGACY_KEY_ID.to_owned(),
-                hash: apikey::hash_secret(pepper, "imported-old-key").to_vec(),
-                pepper_id: pepper_id.to_string(),
-                scopes: BTreeSet::from([Scope::ChecksRun]),
-                name: apikey::LEGACY_KEY_ID.to_owned(),
-                expires_at: None,
-            },
-            app.state.now(),
-        )
-        .await
-        .unwrap();
-
-    let me = app
-        .get("/api/v1/me")
-        .header("x-api-key", "imported-old-key")
-        .send()
-        .await;
-    me.assert_status(StatusCode::OK);
-    assert_eq!(me.json()["legacy"], true);
-    assert_eq!(me.json()["scopes"], json!(["checks:run"]));
-    // With a record, the configured raw key no longer applies.
-    app.get("/api/v1/me")
-        .header("x-api-key", LEGACY_KEY)
-        .send()
-        .await
-        .assert_status(StatusCode::UNAUTHORIZED);
-
-    // Revoking the record through the API locks the legacy key out.
-    app.delete(&format!("/api/v1/api-keys/{}", record.id))
-        .token(&app.admin)
-        .send()
-        .await
-        .assert_status(StatusCode::NO_CONTENT);
-    app.get("/api/v1/me")
-        .header("x-api-key", "imported-old-key")
-        .send()
-        .await
-        .assert_status(StatusCode::UNAUTHORIZED);
 }
 
 #[tokio::test]

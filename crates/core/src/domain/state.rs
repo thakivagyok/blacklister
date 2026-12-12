@@ -137,7 +137,7 @@ pub struct Step {
 
 /// Advances the state of one (IP, RBL) pair by one observation.
 ///
-/// Rules (plan section 3.3):
+/// Rules:
 ///
 /// - An error never changes `status`. It increments `consecutive_errors` and neither advances
 ///   nor resets a pending change.
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn an_error_on_a_listed_pair_does_not_clear_or_keep_it_sticky() {
-        // Legacy bug: an error kept listings sticky forever, or cleared them. Neither happens.
+        // An error must neither keep a listing sticky forever nor clear it.
         let cfg = config(1, 2);
         let (end, transitions) = run(
             state(ListingStatus::Listed),

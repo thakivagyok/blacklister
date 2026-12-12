@@ -154,8 +154,6 @@ mirror_enum! {
         Scan = "scan",
         /// A baseline scan.
         Baseline = "baseline",
-        /// Imported from the legacy database.
-        Legacy = "legacy",
         /// The RBL health prober.
         Health = "health",
     }
@@ -180,7 +178,7 @@ mirror_enum! {
         Write = "write",
         /// Everything, including keys and the audit log.
         Admin = "admin",
-        /// On-demand checks only (the imported legacy key).
+        /// On-demand checks only.
         ChecksRun = "checks:run",
     }
 }

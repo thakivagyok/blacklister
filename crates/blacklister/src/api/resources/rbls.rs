@@ -254,7 +254,7 @@ pub(crate) struct RblQuery {
     path = "/api/v1/rbls",
     tag = "rbls",
     params(RblQuery),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "Every matching RBL, ordered by zone", body = PageBody<RblDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -606,7 +606,7 @@ fn validate_definition(definition: &RblDefinition) -> Result<(), ApiError> {
     path = "/api/v1/rbls",
     tag = "rbls",
     request_body = CreateRbl,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 201, description = "Created", body = RblDto,
             headers(("Location" = String, description = "URL of the new RBL"))),
@@ -659,7 +659,7 @@ pub(crate) async fn create_rbl<D: Deps>(
     path = "/api/v1/rbls/{id}",
     tag = "rbls",
     params(("id" = uuid::Uuid, Path, description = "RBL id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "The RBL", body = RblDto),
         (status = 404, description = "No such RBL", body = Problem, content_type = "application/problem+json"),
@@ -680,7 +680,7 @@ pub(crate) async fn get_rbl<D: Deps>(
     tag = "rbls",
     params(("id" = uuid::Uuid, Path, description = "RBL id")),
     request_body = UpdateRbl,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "The updated RBL", body = RblDto),
         (status = 404, description = "No such RBL", body = Problem, content_type = "application/problem+json"),
@@ -734,7 +734,7 @@ pub(crate) async fn update_rbl<D: Deps>(
     path = "/api/v1/rbls/{id}",
     tag = "rbls",
     params(("id" = uuid::Uuid, Path, description = "RBL id")),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such RBL", body = Problem, content_type = "application/problem+json"),
@@ -823,7 +823,7 @@ pub(crate) struct RblHealthDto {
     path = "/api/v1/rbls/{id}/health",
     tag = "rbls",
     params(("id" = uuid::Uuid, Path, description = "RBL id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "Health and recent probes", body = RblHealthDto),
         (status = 404, description = "No such RBL", body = Problem, content_type = "application/problem+json"),
@@ -954,7 +954,7 @@ impl From<RblTestReport> for RblTestReportDto {
     tag = "rbls",
     params(("id" = uuid::Uuid, Path, description = "RBL id")),
     request_body = TestRbl,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "Test report", body = RblTestReportDto),
         (status = 404, description = "No such RBL", body = Problem, content_type = "application/problem+json"),

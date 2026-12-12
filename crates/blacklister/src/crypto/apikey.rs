@@ -12,10 +12,6 @@
 //! can be rotated. Verification compares in constant time, and a lookup of an unknown
 //! `key_id` still performs the same HMAC computation ([`dummy_verify`]) so that response
 //! times do not reveal which key ids exist.
-//!
-//! The imported legacy `API_KEY` of the `NestJS` version (an arbitrary string without the
-//! `blk_` prefix) is matched by [`verify_legacy`] and authenticates as [`LEGACY_KEY_ID`] with
-//! the `checks:run` scope only.
 
 use std::{collections::BTreeSet, fmt};
 
@@ -23,7 +19,7 @@ use blacklister_core::storage::{NewApiKey, Scope};
 use hmac::{Hmac, KeyInit, Mac};
 use jiff::Timestamp;
 use rand::distr::{Alphanumeric, SampleString};
-use sha2::{Digest, Sha256};
+use sha2::Sha256;
 use subtle::ConstantTimeEq;
 
 use super::keyring::{KeyId, Pepper};
@@ -39,10 +35,6 @@ pub(crate) const CHECKSUM_LEN: usize = 6;
 /// Total length of a token: `blk_` + id + `_` + secret + `_` + checksum.
 pub(crate) const TOKEN_LEN: usize =
     TOKEN_PREFIX.len() + 1 + KEY_ID_LEN + 1 + SECRET_LEN + 1 + CHECKSUM_LEN;
-
-/// The principal id of the imported legacy key. It is not a valid generated key id (too
-/// short), so it can never collide with one.
-pub(crate) const LEGACY_KEY_ID: &str = "legacy";
 
 const BASE62: &[u8; 62] = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
 
@@ -151,8 +143,8 @@ impl fmt::Debug for ParsedToken<'_> {
     }
 }
 
-/// Whether `token` looks like a generated token (as opposed to a legacy key).
-pub(crate) fn has_token_prefix(token: &str) -> bool {
+/// Whether `token` starts with the `blk_` prefix.
+fn has_token_prefix(token: &str) -> bool {
     token
         .strip_prefix(TOKEN_PREFIX)
         .is_some_and(|rest| rest.starts_with('_'))
@@ -210,16 +202,6 @@ pub(crate) fn dummy_verify(pepper: &Pepper, secret: &str) -> bool {
     // Keep the comparison observable so it is not optimized away, but never authenticate.
     std::hint::black_box(verify(pepper, secret, &DUMMY_HASH));
     false
-}
-
-/// Compares a presented key with the configured legacy key in constant time.
-///
-/// Both sides are hashed first, so the comparison does not leak the length of the
-/// configured key either.
-pub(crate) fn verify_legacy(configured: &[u8], presented: &[u8]) -> bool {
-    let configured = Sha256::digest(configured);
-    let presented = Sha256::digest(presented);
-    bool::from(configured.as_slice().ct_eq(presented.as_slice()))
 }
 
 /// CRC32 of `body` as fixed-width base62.
@@ -328,7 +310,7 @@ mod tests {
         let (id, pepper) = pepper();
         let key = generate((&id, &pepper), BTreeSet::new());
         let token = key.token.expose();
-        assert_eq!(parse("legacy-key"), Err(TokenError::Prefix));
+        assert_eq!(parse("some-other-key"), Err(TokenError::Prefix));
         assert_eq!(parse("blkx_abc"), Err(TokenError::Prefix));
         assert_eq!(parse(&token[..token.len() - 1]), Err(TokenError::Malformed));
         assert_eq!(parse(&format!("{token}0")), Err(TokenError::Malformed));
@@ -365,14 +347,6 @@ mod tests {
             hex,
             "5bdcc146bf60754e6a042426089575c75a003f089d2739839dec58b964ec3843"
         );
-    }
-
-    #[test]
-    fn legacy_keys_compare_exactly() {
-        assert!(verify_legacy(b"old-secret", b"old-secret"));
-        assert!(!verify_legacy(b"old-secret", b"old-secreT"));
-        assert!(!verify_legacy(b"old-secret", b"old-secret "));
-        assert!(!verify_legacy(b"old-secret", b""));
     }
 
     #[test]

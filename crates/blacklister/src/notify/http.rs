@@ -380,7 +380,7 @@ pub(crate) fn ensure_crypto_provider() {
     if rustls::crypto::CryptoProvider::get_default().is_none() {
         #[expect(
             deprecated,
-            reason = "ring is the build's only crypto backend (plan section 10); rustls deprecated \
+            reason = "ring is the build's only crypto backend; rustls deprecated \
                       its provider for lacking post-quantum key exchange"
         )]
         let provider = rustls::crypto::ring::default_provider();

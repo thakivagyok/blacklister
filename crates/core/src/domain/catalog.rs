@@ -1,4 +1,4 @@
-//! The built-in RBL catalog (plan section 3.4), seeded on first boot and editable afterwards.
+//! The built-in RBL catalog, seeded on first boot and editable afterwards.
 
 use std::{collections::BTreeMap, net::Ipv4Addr};
 

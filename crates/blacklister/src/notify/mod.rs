@@ -3,7 +3,7 @@
 //! minijinja templates, and the outbound SSRF guard built on `domain::is_global`.
 //!
 //! [`ChannelNotifier`] is the single entry point. It picks the transport with an exhaustive
-//! `match` over [`ChannelConfig`] (enum dispatch, plan section 3.1), obtains the plaintext
+//! `match` over [`ChannelConfig`] (enum dispatch), obtains the plaintext
 //! channel secret through a [`SecretProvider`], renders the payload and performs exactly one
 //! delivery attempt whose result is checked explicitly (SMTP reply code, HTTP status).
 

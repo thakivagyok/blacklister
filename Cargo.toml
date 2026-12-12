@@ -14,7 +14,7 @@ license = "MIT"
 publish = false
 repository = "https://github.com/thakivagyok/blacklister"
 
-# Every dependency of the project is declared here once (plan section 10). Feature sets are the
+# Every dependency of the project is declared here once. Feature sets are the
 # minimum shared by all users; a package adds what only it needs next to `workspace = true`.
 [workspace.dependencies]
 # Internal packages

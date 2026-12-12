@@ -5,7 +5,7 @@ use std::{
     fmt,
     num::{NonZeroU8, NonZeroU32},
     sync::{Arc, Mutex, PoisonError},
-    time::{Duration, Instant},
+    time::Duration,
 };
 
 use blacklister_core::{
@@ -33,28 +33,6 @@ use crate::crypto::keyring::PepperRing;
 pub(crate) const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
 /// Body limit of `POST /targets/import`.
 pub(crate) const DEFAULT_IMPORT_BODY_LIMIT: usize = 10 * 1024 * 1024;
-
-/// The legacy endpoints: whether they are served, and their deprecation and sunset
-/// (`Deprecation` / `Sunset` headers).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct LegacyConfig {
-    /// Serve `GET /api/v1/check` and `GET /` and accept raw legacy keys.
-    pub(crate) enabled: bool,
-    /// When the legacy endpoints were deprecated (RFC 9745).
-    pub(crate) deprecated_at: Timestamp,
-    /// When they will be removed (RFC 8594).
-    pub(crate) sunset_at: Timestamp,
-}
-
-impl Default for LegacyConfig {
-    fn default() -> Self {
-        Self {
-            enabled: true,
-            deprecated_at: Timestamp::constant(1_798_761_600, 0), // 2027-01-01T00:00:00Z
-            sunset_at: Timestamp::constant(1_814_400_000, 0),     // 2027-07-01T00:00:00Z
-        }
-    }
-}
 
 /// Limits of RBLs created through the API without explicit values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -119,8 +97,6 @@ pub(crate) struct ApiConfig {
     pub(crate) sse_progress_interval: Duration,
     /// How often idle rate limit buckets are pruned and key usage is flushed.
     pub(crate) maintenance_interval: Duration,
-    /// Legacy endpoint deprecation.
-    pub(crate) legacy: LegacyConfig,
 }
 
 impl Default for ApiConfig {
@@ -139,30 +115,15 @@ impl Default for ApiConfig {
             sse_keep_alive: Duration::from_secs(15),
             sse_progress_interval: Duration::from_millis(500),
             maintenance_interval: Duration::from_mins(1),
-            legacy: LegacyConfig::default(),
         }
     }
 }
 
 /// Secret settings of the API. `Debug` redacts them.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub(crate) struct ApiSecrets {
     /// Peppers of API key hashes.
     pub(crate) peppers: PepperRing,
-    /// The imported legacy `API_KEY`, if any.
-    pub(crate) legacy_key: Option<Vec<u8>>,
-}
-
-impl fmt::Debug for ApiSecrets {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("ApiSecrets")
-            .field("peppers", &self.peppers)
-            .field(
-                "legacy_key",
-                &self.legacy_key.as_ref().map(|_| "<redacted>"),
-            )
-            .finish()
-    }
 }
 
 /// Coalesces `last_used_at` writes: uses are collected in memory and flushed periodically
@@ -196,7 +157,6 @@ struct Inner<D: Deps> {
     trusted_proxies: TrustedProxies,
     limiters: RateLimiters,
     key_usage: KeyUsage,
-    started: Instant,
     draining: CancellationToken,
 }
 
@@ -270,7 +230,6 @@ impl<D: Deps> AppState<D> {
                 secrets,
                 sealer,
                 key_usage: KeyUsage::default(),
-                started: Instant::now(),
                 draining: CancellationToken::new(),
             }),
         }
@@ -322,11 +281,6 @@ impl<D: Deps> AppState<D> {
     /// The pending key usage.
     pub(crate) fn key_usage(&self) -> &KeyUsage {
         &self.inner.key_usage
-    }
-
-    /// Time since the state was created (the legacy status endpoint reports it as uptime).
-    pub(crate) fn uptime(&self) -> Duration {
-        self.inner.started.elapsed()
     }
 
     /// Marks the process as shutting down, before the listener stops accepting connections:

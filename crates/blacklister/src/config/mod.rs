@@ -59,8 +59,6 @@ pub(crate) struct Config {
     pub(crate) observability: ObservabilitySettings,
     /// `[retention]`.
     pub(crate) retention: RetentionPolicy,
-    /// `[legacy]`.
-    pub(crate) legacy: LegacySettings,
 }
 
 /// The HTTP server.
@@ -252,10 +250,8 @@ pub(crate) struct SecuritySettings {
     pub(crate) rate_limit_per_ip_per_minute: NonZeroU32,
     /// Requests per minute per API key.
     pub(crate) rate_limit_per_key_per_minute: NonZeroU32,
-    /// Failed authentications per minute per client (and key id for `blk_` tokens).
+    /// Failed authentications per minute per client (and key id for well-formed tokens).
     pub(crate) auth_failure_limit_per_minute: NonZeroU32,
-    /// Failed legacy-key authentications per minute, all clients together.
-    pub(crate) legacy_key_failure_limit_per_minute: NonZeroU32,
     /// IPv6 clients are counted per prefix of this length.
     pub(crate) rate_limit_ipv6_prefix_len: u8,
     /// Most clients each rate limit bucket family tracks.
@@ -271,17 +267,6 @@ pub(crate) struct ObservabilitySettings {
     pub(crate) log_format: LogFormat,
     /// `tracing` `EnvFilter` directives.
     pub(crate) log_level: String,
-}
-
-/// Compatibility with the `NestJS` version, kept for one release.
-#[derive(Debug, Clone)]
-pub(crate) struct LegacySettings {
-    /// Serve `GET /api/v1/check` and `GET /` (with `Deprecation` and `Sunset` headers) and
-    /// accept the key imported by `import-legacy`.
-    pub(crate) enabled: bool,
-    /// The old `API_KEY`: accepted by the legacy endpoints until `import-legacy` stores it as
-    /// a key record, and imported by `import-legacy` when `--api-key` is not given.
-    pub(crate) api_key: Option<SecretString>,
 }
 
 impl Config {

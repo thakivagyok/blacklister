@@ -1,5 +1,5 @@
 //! `blacklister serve`: starts the store, the engine, the API and the metrics listener, and
-//! stops them again in the order of plan section 3.2.
+//! stops them again in order.
 //!
 //! Shutdown, once SIGTERM or SIGINT arrives (all of it within `server.shutdown_timeout`):
 //!

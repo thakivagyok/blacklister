@@ -104,7 +104,7 @@ pub(crate) struct CreatedApiKey {
     path = "/api/v1/api-keys",
     tag = "api-keys",
     params(PageParams),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "One page of keys", body = PageBody<ApiKeyDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -164,7 +164,7 @@ fn validate_expiry(expires_at: Option<Timestamp>, now: Timestamp, errors: &mut V
     path = "/api/v1/api-keys",
     tag = "api-keys",
     request_body = CreateApiKey,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 201, description = "Created; the body holds the token", body = CreatedApiKey,
             headers(("Location" = String, description = "URL of the new key"))),
@@ -213,7 +213,7 @@ pub(crate) async fn create_api_key<D: Deps>(
     path = "/api/v1/api-keys/{id}",
     tag = "api-keys",
     params(("id" = uuid::Uuid, Path, description = "Key record id")),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "The key", body = ApiKeyDto),
         (status = 404, description = "No such key", body = Problem, content_type = "application/problem+json"),
@@ -248,7 +248,7 @@ pub(crate) struct UpdateApiKey {
     tag = "api-keys",
     params(("id" = uuid::Uuid, Path, description = "Key record id")),
     request_body = UpdateApiKey,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "The updated key", body = ApiKeyDto),
         (status = 404, description = "No such key", body = Problem, content_type = "application/problem+json"),
@@ -303,7 +303,7 @@ pub(crate) async fn update_api_key<D: Deps>(
     path = "/api/v1/api-keys/{id}",
     tag = "api-keys",
     params(("id" = uuid::Uuid, Path, description = "Key record id")),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 204, description = "Revoked"),
         (status = 404, description = "No such key", body = Problem, content_type = "application/problem+json"),

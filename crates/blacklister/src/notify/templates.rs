@@ -217,7 +217,7 @@ impl Templates {
     not(test),
     expect(
         dead_code,
-        reason = "per-channel template overrides are a v1.1 API feature (plan section 15)"
+        reason = "per-channel template overrides are a planned v1.1 API feature"
     )
 )]
 pub(crate) fn compile_check(kind: TemplateKind, source: &str) -> Result<(), TemplateError> {

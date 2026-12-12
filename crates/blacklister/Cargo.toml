@@ -11,8 +11,7 @@ repository.workspace = true
 [features]
 default = ["postgres", "sqlite"]
 postgres = ["dep:storage-postgres"]
-# `import-legacy` reads the NestJS SQLite database, so it needs the SQLite driver too.
-sqlite = ["dep:storage-sqlite", "dep:sqlx"]
+sqlite = ["dep:storage-sqlite"]
 # The in-process fake DNS server (`dns::testing`) outside of `cfg(test)`, for end-to-end tests.
 test-dns = []
 
@@ -43,7 +42,6 @@ rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-sqlx = { workspace = true, optional = true, features = ["sqlite"] }
 storage-postgres = { workspace = true, optional = true }
 storage-sqlite = { workspace = true, optional = true }
 subtle.workspace = true

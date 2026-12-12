@@ -211,7 +211,7 @@ impl Cidr {
     }
 
     /// Checks that no address of the block is private, loopback, link-local or otherwise
-    /// reserved (the target guard, plan section 7).
+    /// reserved (the target guard).
     ///
     /// ```
     /// use blacklister_core::domain::Cidr;

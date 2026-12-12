@@ -57,8 +57,8 @@ pub(crate) fn parse_resolver(value: &str) -> Result<SocketAddr, String> {
 /// Parses a resolver and rejects public resolvers unless they are allowed.
 pub(crate) fn check_resolver(value: &str, allow_public: bool) -> Result<SocketAddr, String> {
     let addr = parse_resolver(value)?;
-    // DNSBL operators refuse or blind queries from well-known public resolvers (plan
-    // section 1: every Spamhaus zone looks clean through 8.8.8.8).
+    // DNSBL operators refuse or blind queries from well-known public resolvers (every
+    // Spamhaus zone looks clean through 8.8.8.8).
     if !allow_public && let Some(provider) = public_resolver(addr.ip()) {
         return Err(format!(
             "{} is a public resolver ({provider}); DNSBLs refuse or blind those. Use a private \
@@ -318,13 +318,6 @@ pub(super) fn keyring_active(
             keys.keys().cloned().collect::<Vec<_>>().join(", ")
         ))),
         Some(_) => Ok(()),
-    }
-}
-
-pub(super) fn legacy_api_key(value: &Option<SecretString>, (): &()) -> garde::Result {
-    match value {
-        Some(key) if key.expose().trim().is_empty() => Err(invalid("must not be empty")),
-        _ => Ok(()),
     }
 }
 

@@ -249,7 +249,7 @@ impl CheckQuery {
         ("ip" = String, Path, description = "IPv4 or IPv6 address", example = "198.51.100.7"),
         CheckQuery,
     ),
-    security(("bearer" = ["checks:run"]), ("api_key" = ["checks:run"])),
+    security(("bearer" = ["checks:run"])),
     responses(
         (status = 200, description = "The result", body = IpCheckDto),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -311,7 +311,7 @@ pub(crate) struct CheckBatchDto {
     path = "/api/v1/checks",
     tag = "checks",
     request_body = CheckRequest,
-    security(("bearer" = ["checks:run"]), ("api_key" = ["checks:run"])),
+    security(("bearer" = ["checks:run"])),
     responses(
         (status = 200, description = "The results", body = CheckBatchDto),
         (status = 422, description = "Invalid fields", body = Problem, content_type = "application/problem+json"),

@@ -3,7 +3,7 @@
 //! [`run`] is active only while this replica leads. At the start of every leader session and
 //! then every `EngineConfig::janitor_interval` (hourly by default) it calls
 //! [`MaintenanceRepo::apply_retention`] with `EngineConfig::retention`, which enforces every
-//! retention period of plan section 4 (events and audit log 400 days, scan runs and resolved
+//! retention period (events and audit log 400 days, scan runs and resolved
 //! notifications 90 days, delivery attempts 30 days, probes 7 days), prunes listing rows whose
 //! address is no longer covered by an enabled target 30 days after their last check, and
 //! runs backend housekeeping (`PRAGMA optimize` on SQLite).

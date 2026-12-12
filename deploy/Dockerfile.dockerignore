@@ -1,5 +1,4 @@
-# Used only by deploy/Dockerfile (BuildKit prefers <Dockerfile>.dockerignore over the
-# root .dockerignore, which keeps serving the legacy TypeScript image).
+# Used by deploy/Dockerfile (BuildKit picks up <Dockerfile>.dockerignore automatically).
 # Allow-list: everything is excluded unless re-included below.
 *
 

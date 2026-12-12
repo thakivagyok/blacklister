@@ -509,16 +509,10 @@ impl From<EngineError> for ApiError {
 pub(crate) mod headers {
     use super::HeaderName;
 
-    /// Legacy API key header.
-    pub(crate) const X_API_KEY: HeaderName = HeaderName::from_static("x-api-key");
     /// IETF rate limit policy header.
     pub(crate) const RATELIMIT_POLICY: HeaderName = HeaderName::from_static("ratelimit-policy");
     /// IETF rate limit state header.
     pub(crate) const RATELIMIT: HeaderName = HeaderName::from_static("ratelimit");
-    /// RFC 9745 deprecation header.
-    pub(crate) const DEPRECATION: HeaderName = HeaderName::from_static("deprecation");
-    /// RFC 8594 sunset header.
-    pub(crate) const SUNSET: HeaderName = HeaderName::from_static("sunset");
     /// Request id header.
     pub(crate) const X_REQUEST_ID: HeaderName = HeaderName::from_static("x-request-id");
 }

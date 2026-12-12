@@ -1,7 +1,7 @@
 //! Authentication and scope checks.
 //!
 //! [`authenticate`] runs as middleware in front of every protected route: it takes the token
-//! from `Authorization: Bearer` (or `X-API-Key` for legacy clients), verifies it and stores
+//! from `Authorization: Bearer`, verifies it and stores
 //! the [`Principal`] in the request extensions. Handlers then declare the scope they need
 //! with an [`Auth`] extractor, such as `Auth<RequireWrite>`.
 //!
@@ -10,9 +10,8 @@
 //! - a well-formed `blk_` token is charged per client *and key id*, and only that pair's
 //!   penalty is checked before the token is verified, so a valid key keeps working from an
 //!   address shared with someone who keeps failing;
-//! - a legacy or malformed credential is charged per client and refused while the client is
-//!   in the penalty box; legacy keys additionally share one global failure budget, because
-//!   the legacy `API_KEY` is an arbitrary string that could be guessed from many addresses.
+//! - a malformed credential is charged per client and refused while the client is in the
+//!   penalty box.
 
 use std::{collections::BTreeSet, marker::PhantomData, net::IpAddr, time::Duration};
 
@@ -31,17 +30,19 @@ use jiff::Timestamp;
 
 use super::{
     client_ip::ClientIp,
-    error::{ApiError, headers},
+    error::ApiError,
     ratelimit::{FailureScope, RateState},
     state::AppState,
 };
-use crate::crypto::apikey::{self, LEGACY_KEY_ID, TokenError};
+use crate::crypto::apikey::{self, TokenError};
 
 /// Who is calling.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Principal {
-    /// Which key authenticated.
-    pub(crate) identity: Identity,
+    /// Record id of the key.
+    pub(crate) id: ApiKeyId,
+    /// Public key id.
+    pub(crate) key_id: String,
     /// Display name of the key.
     pub(crate) name: String,
     /// Granted scopes.
@@ -50,31 +51,7 @@ pub(crate) struct Principal {
     pub(crate) expires_at: Option<Timestamp>,
 }
 
-/// The kind of credential that authenticated.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub(crate) enum Identity {
-    /// A generated `blk_` key.
-    Key {
-        /// Record id.
-        id: ApiKeyId,
-        /// Public key id.
-        key_id: String,
-    },
-    /// The imported legacy key.
-    Legacy,
-}
-
 impl Principal {
-    /// The legacy key principal: `checks:run` only.
-    fn legacy() -> Self {
-        Self {
-            identity: Identity::Legacy,
-            name: LEGACY_KEY_ID.to_owned(),
-            scopes: BTreeSet::from([Scope::ChecksRun]),
-            expires_at: None,
-        }
-    }
-
     /// Whether the principal may do what `required` grants. `admin` implies `write`, which
     /// implies `read`; any of them implies `checks:run`.
     pub(crate) fn has(&self, required: Scope) -> bool {
@@ -96,20 +73,14 @@ impl Principal {
         }
     }
 
-    /// The record id for audit entries; `None` for the legacy key.
-    pub(crate) const fn actor(&self) -> Option<ApiKeyId> {
-        match &self.identity {
-            Identity::Key { id, .. } => Some(*id),
-            Identity::Legacy => None,
-        }
+    /// The record id for audit entries.
+    pub(crate) const fn actor(&self) -> ApiKeyId {
+        self.id
     }
 
     /// The per-key rate limit bucket.
     pub(crate) fn rate_limit_key(&self) -> String {
-        match &self.identity {
-            Identity::Key { key_id, .. } => key_id.clone(),
-            Identity::Legacy => LEGACY_KEY_ID.to_owned(),
-        }
+        self.key_id.clone()
     }
 }
 
@@ -182,7 +153,7 @@ impl<R: Requirement, S: Send + Sync> FromRequestParts<S> for Auth<R> {
     }
 }
 
-/// The presented credential, if any. `Authorization: Bearer` wins over `X-API-Key`.
+/// The presented credential, if any.
 fn credential(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
     if let Some(value) = headers.get(header::AUTHORIZATION) {
         let value = value
@@ -196,15 +167,6 @@ fn credential(headers: &HeaderMap) -> Result<Option<&str>, ApiError> {
         }
         return Ok(Some(token.trim()));
     }
-    if let Some(value) = headers.get(headers::X_API_KEY) {
-        let value = value
-            .to_str()
-            .map_err(|_| ApiError::Unauthorized("malformed X-API-Key header".to_owned()))?;
-        if value.trim().is_empty() {
-            return Err(ApiError::Unauthorized("empty X-API-Key header".to_owned()));
-        }
-        return Ok(Some(value.trim()));
-    }
     Ok(None)
 }
 
@@ -216,8 +178,6 @@ enum Rejected {
     WrongSecret,
     UnknownPepper,
     Inactive,
-    NoLegacyKey,
-    LegacyDisabled,
 }
 
 impl Rejected {
@@ -231,8 +191,6 @@ impl Rejected {
             Self::WrongSecret => "wrong secret",
             Self::UnknownPepper => "unknown pepper",
             Self::Inactive => "revoked or expired key",
-            Self::NoLegacyKey => "no legacy key configured",
-            Self::LegacyDisabled => "legacy keys are disabled (legacy.enabled = false)",
         }
     }
 }
@@ -244,9 +202,6 @@ async fn verify<D: Deps>(
     token: &str,
 ) -> Result<Result<Principal, Rejected>, ApiError> {
     let peppers = &state.secrets().peppers;
-    if !apikey::has_token_prefix(token) {
-        return verify_legacy(state, token).await;
-    }
     let parsed = match apikey::parse(token) {
         Ok(parsed) => parsed,
         Err(error) => return Ok(Err(Rejected::Malformed(error))),
@@ -271,56 +226,12 @@ async fn verify<D: Deps>(
         return Ok(Err(Rejected::Inactive));
     }
     Ok(Ok(Principal {
-        identity: Identity::Key {
-            id: key.id,
-            key_id: key.key_id,
-        },
+        id: key.id,
+        key_id: key.key_id,
         name: key.name,
         scopes: key.scopes,
         expires_at: key.expires_at,
     }))
-}
-
-/// Verifies a raw legacy key (no `blk_` prefix). Always rejected while the legacy
-/// compatibility is disabled.
-///
-/// The key imported by `blacklister import-legacy` (an API key record with key id
-/// [`LEGACY_KEY_ID`], hashed like generated keys) is authoritative: if it exists, the token
-/// must match its hash and the record must be active, so revoking it through the API works.
-/// Without a record, the raw key configured in [`ApiSecrets::legacy_key`] is compared in
-/// constant time. Either way the principal gets `checks:run` only.
-///
-/// [`ApiSecrets::legacy_key`]: super::state::ApiSecrets::legacy_key
-async fn verify_legacy<D: Deps>(
-    state: &AppState<D>,
-    token: &str,
-) -> Result<Result<Principal, Rejected>, ApiError> {
-    if !state.config().legacy.enabled {
-        return Ok(Err(Rejected::LegacyDisabled));
-    }
-    let peppers = &state.secrets().peppers;
-    if let Some(key) = state.store().find_api_key(LEGACY_KEY_ID).await? {
-        let Some(pepper) = peppers.get(&key.pepper_id) else {
-            apikey::dummy_verify(peppers.active().1, token);
-            tracing::error!(
-                pepper_id = %key.pepper_id,
-                "the legacy key was hashed with a pepper that is not configured"
-            );
-            return Ok(Err(Rejected::UnknownPepper));
-        };
-        if !apikey::verify(pepper, token, &key.hash) {
-            return Ok(Err(Rejected::WrongSecret));
-        }
-        if !key.is_active(state.now()) {
-            return Ok(Err(Rejected::Inactive));
-        }
-        return Ok(Ok(Principal::legacy()));
-    }
-    Ok(match &state.secrets().legacy_key {
-        Some(legacy) if apikey::verify_legacy(legacy, token.as_bytes()) => Ok(Principal::legacy()),
-        Some(_) => Err(Rejected::WrongSecret),
-        None => Err(Rejected::NoLegacyKey),
-    })
 }
 
 /// How a presented credential is accounted for by the failure buckets.
@@ -328,17 +239,12 @@ async fn verify_legacy<D: Deps>(
 enum CredentialKind {
     /// A syntactically valid `blk_` token (checksum included) naming this key id.
     Token(String),
-    /// A raw legacy key (no `blk_` prefix).
-    Legacy,
-    /// Anything else: a malformed `blk_` token or an unusable header.
+    /// Anything else: not a `blk_` token, a malformed one or an unusable header.
     Malformed,
 }
 
 impl CredentialKind {
     fn of(token: &str) -> Self {
-        if !apikey::has_token_prefix(token) {
-            return Self::Legacy;
-        }
         apikey::parse(token).map_or(Self::Malformed, |parsed| {
             Self::Token(parsed.key_id.to_owned())
         })
@@ -348,7 +254,7 @@ impl CredentialKind {
     fn scope(&self, ip: IpAddr) -> FailureScope {
         match self {
             Self::Token(key_id) => FailureScope::Key(ip, key_id.clone()),
-            Self::Legacy | Self::Malformed => FailureScope::Client(ip),
+            Self::Malformed => FailureScope::Client(ip),
         }
     }
 }
@@ -382,16 +288,9 @@ pub(crate) async fn authenticate<D: Deps>(
     if let Some(wait) = state.limiters().penalty(&scope) {
         return penalty_response(&state, wait);
     }
-    if kind == CredentialKind::Legacy
-        && let Some(wait) = state.limiters().legacy_penalty()
-    {
-        return legacy_penalty_response(&state, wait);
-    }
     match verify(&state, &token).await {
         Ok(Ok(principal)) => {
-            if let Some(id) = principal.actor() {
-                state.key_usage().record(id, state.now());
-            }
+            state.key_usage().record(principal.actor(), state.now());
             tracing::Span::current().record("enduser.id", principal.rate_limit_key());
             request.extensions_mut().insert(principal);
             next.run(request).await
@@ -409,22 +308,16 @@ pub(crate) async fn authenticate<D: Deps>(
     }
 }
 
-/// Charges a failed attempt and answers `401`, or `429` once a failure budget is gone.
+/// Charges a failed attempt and answers `401`, or `429` once the failure budget is gone.
 fn failed<D: Deps>(
     state: &AppState<D>,
     ip: IpAddr,
     kind: &CredentialKind,
     error: ApiError,
 ) -> Response {
-    let limiters = state.limiters();
-    let penalty = limiters.charge_auth_failure(&kind.scope(ip));
-    let legacy_penalty = (*kind == CredentialKind::Legacy)
-        .then(|| limiters.charge_legacy_failure())
-        .flatten();
-    match (penalty, legacy_penalty) {
-        (Some(wait), _) => penalty_response(state, wait),
-        (None, Some(wait)) => legacy_penalty_response(state, wait),
-        (None, None) => error.into_response(),
+    match state.limiters().charge_auth_failure(&kind.scope(ip)) {
+        Some(wait) => penalty_response(state, wait),
+        None => error.into_response(),
     }
 }
 
@@ -437,25 +330,14 @@ fn penalty_response<D: Deps>(state: &AppState<D>, wait: Duration) -> Response {
     })
 }
 
-fn legacy_penalty_response<D: Deps>(state: &AppState<D>, wait: Duration) -> Response {
-    super::ratelimit::limited_response(&RateState {
-        policy: "legacy-auth",
-        quota: state.limiters().config().legacy_failures,
-        remaining: 0,
-        reset: wait,
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn principal(scopes: &[Scope]) -> Principal {
         Principal {
-            identity: Identity::Key {
-                id: ApiKeyId::generate(),
-                key_id: "abcdefgh".to_owned(),
-            },
+            id: ApiKeyId::generate(),
+            key_id: "abcdefgh".to_owned(),
             name: "t".to_owned(),
             scopes: scopes.iter().copied().collect(),
             expires_at: None,
@@ -471,19 +353,17 @@ mod tests {
         let read = principal(&[Scope::Read]);
         assert!(read.has(Scope::Read) && !read.has(Scope::Write));
         assert!(read.has(Scope::ChecksRun));
-        let legacy = Principal::legacy();
-        assert!(legacy.has(Scope::ChecksRun) && !legacy.has(Scope::Read));
-        assert_eq!(legacy.actor(), None);
-        assert_eq!(legacy.rate_limit_key(), "legacy");
+        let checks = principal(&[Scope::ChecksRun]);
+        assert!(checks.has(Scope::ChecksRun) && !checks.has(Scope::Read));
         assert!(!principal(&[]).has(Scope::ChecksRun));
     }
 
     #[test]
-    fn credentials_are_taken_from_bearer_or_x_api_key() {
+    fn credentials_are_taken_from_the_bearer_header() {
         let mut headers = HeaderMap::new();
         assert_eq!(credential(&headers).unwrap(), None);
-        headers.insert(headers::X_API_KEY, "legacy-key".parse().unwrap());
-        assert_eq!(credential(&headers).unwrap(), Some("legacy-key"));
+        headers.insert("x-api-key", "blk_z".parse().unwrap());
+        assert_eq!(credential(&headers).unwrap(), None);
         headers.insert(header::AUTHORIZATION, "Bearer blk_x".parse().unwrap());
         assert_eq!(credential(&headers).unwrap(), Some("blk_x"));
         headers.insert(header::AUTHORIZATION, "bearer  blk_y ".parse().unwrap());

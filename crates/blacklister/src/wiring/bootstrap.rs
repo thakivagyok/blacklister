@@ -53,7 +53,7 @@ pub(crate) async fn prepare_store(
     Ok(())
 }
 
-/// Seeds the built-in catalog (plan section 3.4) without touching existing rows, and returns
+/// Seeds the built-in catalog without touching existing rows, and returns
 /// how many zones were added. With a Spamhaus DQS key the DQS zone is seeded instead of the
 /// public ZEN mirror.
 pub(crate) async fn seed_catalog(

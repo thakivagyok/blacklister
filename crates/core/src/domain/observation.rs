@@ -1,7 +1,7 @@
 //! Turning one DNS result into an [`Observation`].
 //!
-//! This is the part that must be right: the legacy implementation treated every answer that
-//! was not `127.0.0.x` as "not listed" and so reported filtered resolvers as clean.
+//! This is the part that must be right: an answer that is not a known return code is never
+//! "not listed", otherwise a filtering resolver would make every address look clean.
 
 use std::net::Ipv4Addr;
 
@@ -216,7 +216,7 @@ impl Observation {
 
 /// Classifies a DNS result against a zone definition, ignoring zone health.
 ///
-/// Rules, first match wins (plan section 3.3):
+/// Rules, first match wins:
 ///
 /// 1. any A record outside `127.0.0.0/8`: [`ObservationError::Hijacked`];
 /// 2. any A record in `error_codes`: [`ObservationError::Refused`];
@@ -403,7 +403,7 @@ mod tests {
         rbl
     }
 
-    /// Every row of the precedence table in plan section 3.3, in order.
+    /// Every row of the precedence table of `classify_answer`, in order.
     #[test]
     #[expect(
         clippy::too_many_lines,

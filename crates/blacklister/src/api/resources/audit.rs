@@ -30,7 +30,7 @@ pub(crate) struct AuditEntryDto {
     /// Entry id.
     #[schema(value_type = uuid::Uuid)]
     id: AuditId,
-    /// Record id of the acting API key; `null` for the CLI or the legacy key.
+    /// Record id of the acting API key; `null` for the CLI.
     #[schema(value_type = Option<uuid::Uuid>)]
     actor_key_id: Option<ApiKeyId>,
     /// What was done, such as `target.create` or `api_key.revoke`.
@@ -87,7 +87,7 @@ pub(crate) struct AuditQuery {
     path = "/api/v1/audit-log",
     tag = "audit",
     params(AuditQuery, PageParams),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "One page of entries, newest first", body = PageBody<AuditEntryDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),

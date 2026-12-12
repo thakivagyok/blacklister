@@ -73,7 +73,6 @@ fn defaults_apply_to_a_file_with_only_keyrings() {
             ClientIpHeader::XForwardedFor
         );
         assert_eq!(config.retention, RetentionPolicy::default());
-        assert!(!config.legacy.enabled);
         Ok(())
     });
 }
@@ -178,7 +177,6 @@ fn secrets_are_read_from_files() {
         jail.create_file("smtp_password", "hunter2\n")?;
         jail.create_file("database_url", "postgres://blacklister:pw@db/blacklister\n")?;
         jail.create_file("dqs", "abcdefghij0123456789abcdef\n")?;
-        jail.create_file("legacy_key", "old-api-key\n")?;
         jail.create_file(
             "config.toml",
             "[security]\nactive_pepper = \"p1\"\nactive_encryption_key = \"k2\"\n\
@@ -199,7 +197,6 @@ fn secrets_are_read_from_files() {
         );
         jail.set_env("BLACKLISTER_DATABASE__URL_FILE", path("database_url"));
         jail.set_env("BLACKLISTER_DNS__SPAMHAUS_DQS_KEY_FILE", path("dqs"));
-        jail.set_env("BLACKLISTER_LEGACY__API_KEY_FILE", path("legacy_key"));
 
         let config = Config::load(&sources(jail, Some("config.toml"))).unwrap();
         assert_eq!(
@@ -214,7 +211,6 @@ fn secrets_are_read_from_files() {
             config.dns.spamhaus_dqs_key.unwrap().expose(),
             "abcdefghij0123456789abcdef"
         );
-        assert_eq!(config.legacy.api_key.unwrap().expose(), "old-api-key");
         let ids: Vec<&str> = config
             .security
             .encryption_keys
@@ -380,12 +376,20 @@ fn public_resolvers_can_be_allowed_explicitly() {
 fn numeric_secrets_from_the_environment_stay_text() {
     Jail::expect_with(|jail| {
         jail.clear_env();
-        jail.create_file("config.toml", &keyrings())?;
-        jail.set_env("BLACKLISTER_LEGACY__API_KEY", "0012345");
+        jail.create_file(
+            "config.toml",
+            &format!(
+                "{}\n[notify.email]\nenabled = true\nsmtp_host = \"smtp.example.org\"\n\
+                 username = \"blacklister\"\nfrom = \"Blacklister <alerts@example.org>\"\n",
+                keyrings()
+            ),
+        )?;
+        jail.set_env("BLACKLISTER_NOTIFY__EMAIL__PASSWORD", "0012345");
         let config = Config::load(&sources(jail, Some("config.toml"))).unwrap();
         // The environment provider parses numbers; leading zeros are lost, which is why
         // secrets belong in files. The value is still accepted as text.
-        assert_eq!(config.legacy.api_key.unwrap().expose(), "12345");
+        let credentials = config.notify.email.unwrap().credentials.unwrap();
+        assert_eq!(credentials.password.expose(), "12345");
         Ok(())
     });
 }

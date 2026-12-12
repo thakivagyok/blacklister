@@ -3,7 +3,7 @@
 //! An *event* is a recorded fact (a confirmed listing change, an RBL health change, a failed
 //! scan). A *notification* is a message for one channel: either a single event or the digest
 //! of one scan. Notification payloads serialize to the webhook envelope
-//! `{"type": ..., "timestamp": ..., "data": ...}` of plan section 6.
+//! `{"type": ..., "timestamp": ..., "data": ...}`.
 
 use std::net::{IpAddr, Ipv4Addr};
 
@@ -122,8 +122,6 @@ pub enum EventSource {
     Scan,
     /// A baseline scan (`notify = false`).
     Baseline,
-    /// Imported from the legacy database.
-    Legacy,
     /// The RBL health prober.
     Health,
 }

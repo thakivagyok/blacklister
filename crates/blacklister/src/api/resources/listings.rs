@@ -195,7 +195,7 @@ pub(crate) struct ListingQuery {
     path = "/api/v1/listings",
     tag = "listings",
     params(ListingQuery, PageParams),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of listing rows in the requested order", body = PageBody<ListingDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -275,7 +275,7 @@ fn parse_ip(raw: &str) -> Result<IpAddr, ApiError> {
     path = "/api/v1/ips/{ip}",
     tag = "listings",
     params(("ip" = String, Path, description = "IPv4 or IPv6 address", example = "198.51.100.7")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "The address", body = IpSummaryDto),
         (status = 404, description = "The address is in no enabled target and has no state", body = Problem, content_type = "application/problem+json"),
@@ -320,7 +320,7 @@ pub(crate) async fn get_ip<D: Deps>(
         ("ip" = String, Path, description = "IPv4 or IPv6 address", example = "198.51.100.7"),
         PageParams,
     ),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of events, newest first", body = PageBody<EventDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),

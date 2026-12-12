@@ -163,7 +163,7 @@ impl<D: Deps> Engine<D> {
     }
 }
 
-/// The shutdown order of plan section 3.2 after the root token fired: the scan side
+/// The shutdown order after the root token fired: the scan side
 /// (in-flight DNS, writer drain, finalization), then the dispatcher, then the lease.
 async fn shut_down_in_order<D: Deps, T>(
     ctx: Arc<EngineContext<D>>,

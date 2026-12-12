@@ -10,7 +10,7 @@ use utoipa::{
     openapi::{
         self, Content, Ref, RefOr, ResponseBuilder,
         path::{Operation, PathItem},
-        security::{ApiKey, ApiKeyValue, HttpAuthScheme, HttpBuilder, SecurityScheme},
+        security::{HttpAuthScheme, HttpBuilder, SecurityScheme},
     },
 };
 
@@ -18,8 +18,6 @@ use super::error::{FieldError, PROBLEM_JSON, Problem};
 
 /// Name of the bearer security scheme.
 pub(crate) const BEARER: &str = "bearer";
-/// Name of the `X-API-Key` security scheme.
-pub(crate) const API_KEY: &str = "api_key";
 
 /// Base document; paths are added by the router.
 #[derive(OpenApi)]
@@ -48,8 +46,6 @@ pub(crate) const API_KEY: &str = "api_key";
         (name = "stats", description = "Aggregate numbers"),
         (name = "audit", description = "Audit trail of administrative changes (admin)"),
         (name = "ops", description = "Unauthenticated health endpoints"),
-        (name = "legacy", description = "Endpoints of the previous implementation, kept for \
-            one release with `Deprecation` and `Sunset` headers"),
     ),
 )]
 pub(crate) struct ApiDoc;
@@ -84,14 +80,6 @@ impl Modify for SharedComponents {
                     ))
                     .build(),
             ),
-        );
-        components.add_security_scheme(
-            API_KEY,
-            SecurityScheme::ApiKey(ApiKey::Header(ApiKeyValue::with_description(
-                "X-API-Key",
-                "The same API key in the legacy header; also accepts the imported legacy key \
-                 (`checks:run` only).",
-            ))),
         );
         for (_, name, description) in SHARED_RESPONSES {
             components

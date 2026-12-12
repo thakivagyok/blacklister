@@ -5,7 +5,7 @@
 
 ## Context
 
-The old implementation treated every answer that was not `127.0.0.x` as "not listed". Behind 8.8.8.8 every Spamhaus query returns NXDOMAIN or an error code, so a monitor that cannot see Spamhaus reported all addresses clean, including the 127.0.0.2 test point. Resolver rewriting, refused queries and unknown return codes must not be mistaken for a clean result.
+A naive monitor treats every answer that is not `127.0.0.x` as "not listed". Behind 8.8.8.8 every Spamhaus query returns NXDOMAIN or an error code, so a monitor that cannot see Spamhaus reported all addresses clean, including the 127.0.0.2 test point. Resolver rewriting, refused queries and unknown return codes must not be mistaken for a clean result.
 
 ## Decision
 

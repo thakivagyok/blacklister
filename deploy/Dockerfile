@@ -8,7 +8,7 @@
 #   docker buildx build -f deploy/Dockerfile --platform linux/amd64,linux/arm64 .
 #
 # The build context is the repository root; deploy/Dockerfile.dockerignore (picked up
-# automatically by BuildKit) keeps it small and leaves the legacy TypeScript image alone.
+# automatically by BuildKit) keeps it small.
 
 ARG ZIGBUILD_VERSION=0.24.1
 

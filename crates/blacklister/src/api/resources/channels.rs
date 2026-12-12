@@ -268,7 +268,7 @@ pub(crate) struct ChannelQuery {
     path = "/api/v1/channels",
     tag = "channels",
     params(ChannelQuery),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "Every matching channel, oldest first", body = PageBody<ChannelDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -558,7 +558,7 @@ impl CreateChannel {
     path = "/api/v1/channels",
     tag = "channels",
     request_body = CreateChannel,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 201, description = "Created", body = ChannelDto,
             headers(("Location" = String, description = "URL of the new channel"))),
@@ -613,7 +613,7 @@ pub(crate) async fn create_channel<D: Deps>(
     path = "/api/v1/channels/{id}",
     tag = "channels",
     params(("id" = uuid::Uuid, Path, description = "Channel id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "The channel", body = ChannelDto),
         (status = 404, description = "No such channel", body = Problem, content_type = "application/problem+json"),
@@ -763,7 +763,7 @@ impl UpdateChannel {
     tag = "channels",
     params(("id" = uuid::Uuid, Path, description = "Channel id")),
     request_body = UpdateChannel,
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "The updated channel", body = ChannelDto),
         (status = 404, description = "No such channel", body = Problem, content_type = "application/problem+json"),
@@ -812,7 +812,7 @@ pub(crate) async fn update_channel<D: Deps>(
     path = "/api/v1/channels/{id}",
     tag = "channels",
     params(("id" = uuid::Uuid, Path, description = "Channel id")),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such channel", body = Problem, content_type = "application/problem+json"),
@@ -882,7 +882,7 @@ impl From<DeliveryOutcome> for DeliveryOutcomeDto {
     path = "/api/v1/channels/{id}/test",
     tag = "channels",
     params(("id" = uuid::Uuid, Path, description = "Channel id")),
-    security(("bearer" = ["admin"]), ("api_key" = ["admin"])),
+    security(("bearer" = ["admin"])),
     responses(
         (status = 200, description = "Outcome of the attempt (also when it failed)", body = DeliveryOutcomeDto),
         (status = 404, description = "No such channel", body = Problem, content_type = "application/problem+json"),

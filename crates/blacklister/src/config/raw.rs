@@ -43,12 +43,10 @@ pub(super) struct RawConfig {
     pub(super) observability: RawObservability,
     #[garde(dive)]
     pub(super) retention: RawRetention,
-    #[garde(dive)]
-    pub(super) legacy: RawLegacy,
 }
 
 /// Names of the top-level sections, in file order.
-pub(super) const SECTIONS: [&str; 9] = [
+pub(super) const SECTIONS: [&str; 8] = [
     "server",
     "database",
     "dns",
@@ -57,7 +55,6 @@ pub(super) const SECTIONS: [&str; 9] = [
     "security",
     "observability",
     "retention",
-    "legacy",
 ];
 
 impl RawConfig {
@@ -80,12 +77,6 @@ impl RawConfig {
             "notify.email.password",
             self.notify.email.password.take(),
             self.notify.email.password_file.take().as_deref(),
-            problems,
-        );
-        self.legacy.api_key = resolve_secret(
-            "legacy.api_key",
-            self.legacy.api_key.take(),
-            self.legacy.api_key_file.take().as_deref(),
             problems,
         );
         merge_key_files(
@@ -421,8 +412,6 @@ pub(super) struct RawSecurity {
     pub(super) rate_limit_per_key_per_minute: u32,
     #[garde(range(min = 1))]
     pub(super) auth_failure_limit_per_minute: u32,
-    #[garde(range(min = 1))]
-    pub(super) legacy_key_failure_limit_per_minute: u32,
     #[garde(range(min = 32, max = 128))]
     pub(super) rate_limit_ipv6_prefix_len: u8,
     #[garde(range(min = 1000, max = 10_000_000))]
@@ -444,7 +433,6 @@ impl Default for RawSecurity {
             rate_limit_per_ip_per_minute: 600,
             rate_limit_per_key_per_minute: 1200,
             auth_failure_limit_per_minute: 10,
-            legacy_key_failure_limit_per_minute: 30,
             rate_limit_ipv6_prefix_len: 64,
             rate_limit_max_tracked_clients: 100_000,
         }
@@ -520,16 +508,4 @@ impl Default for RawRetention {
             orphaned_state_days: 30,
         }
     }
-}
-
-/// `[legacy]`: compatibility with the `NestJS` version for one release.
-#[derive(Debug, Default, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
-pub(super) struct RawLegacy {
-    #[garde(skip)]
-    pub(super) enabled: bool,
-    #[garde(custom(validate::legacy_api_key))]
-    pub(super) api_key: Option<SecretString>,
-    #[garde(skip)]
-    pub(super) api_key_file: Option<PathBuf>,
 }

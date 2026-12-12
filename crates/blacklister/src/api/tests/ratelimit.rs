@@ -101,10 +101,9 @@ async fn bad_keys_get_429_after_the_failure_threshold() {
             .starts_with("\"auth\";r=0;")
     );
 
-    // While in the penalty box a legacy key is refused even if right (guessing right does
-    // not help)...
+    // While in the penalty box the client's malformed credentials are refused unchecked...
     app.get("/api/v1/me")
-        .header("x-api-key", super::LEGACY_KEY)
+        .token("not-a-generated-key")
         .send()
         .await
         .assert_status(StatusCode::TOO_MANY_REQUESTS);
@@ -157,60 +156,6 @@ async fn wrong_secrets_for_a_key_id_box_only_that_key_id_from_that_client() {
     app.get("/api/v1/targets")
         .token(&app.read)
         .peer("198.51.100.77")
-        .send()
-        .await
-        .assert_status(StatusCode::OK);
-    // A legacy client behind the same address is not penalised by those failures either.
-    app.get("/api/v1/me")
-        .header("x-api-key", super::LEGACY_KEY)
-        .send()
-        .await
-        .assert_status(StatusCode::OK);
-}
-
-#[tokio::test]
-async fn legacy_key_guessing_has_a_global_budget() {
-    let app = TestApp::with_config(ApiConfig {
-        rate_limits: RateLimitConfig {
-            legacy_failures: quota(3),
-            ..config(100, 100, 100).rate_limits
-        },
-        ..ApiConfig::default()
-    })
-    .await;
-    // Guesses spread over many addresses...
-    for last in 1..=3 {
-        app.get("/api/v1/me")
-            .header("x-api-key", "guess")
-            .peer(&format!("203.0.113.{last}"))
-            .send()
-            .await
-            .assert_status(StatusCode::UNAUTHORIZED);
-    }
-    let response = app
-        .get("/api/v1/me")
-        .header("x-api-key", "guess")
-        .peer("203.0.113.4")
-        .send()
-        .await;
-    response.assert_status(StatusCode::TOO_MANY_REQUESTS);
-    assert!(
-        response
-            .header("ratelimit")
-            .unwrap()
-            .starts_with("\"legacy-auth\";r=0;")
-    );
-    // ...exhaust the legacy budget: even the right legacy key waits...
-    app.get("/api/v1/me")
-        .header("x-api-key", super::LEGACY_KEY)
-        .peer("198.51.100.200")
-        .send()
-        .await
-        .assert_status(StatusCode::TOO_MANY_REQUESTS);
-    // ...while generated keys are unaffected.
-    app.get("/api/v1/targets")
-        .token(&app.read)
-        .peer("198.51.100.200")
         .send()
         .await
         .assert_status(StatusCode::OK);

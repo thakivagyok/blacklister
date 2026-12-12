@@ -178,7 +178,7 @@ pub(crate) struct ScanQuery {
     path = "/api/v1/scans",
     tag = "scans",
     params(ScanQuery, PageParams),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of runs, newest first", body = PageBody<ScanRunDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -208,7 +208,7 @@ pub(crate) async fn list_scans<D: Deps>(
     path = "/api/v1/scans/{id}",
     tag = "scans",
     params(("id" = uuid::Uuid, Path, description = "Scan run id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "The run", body = ScanRunDto),
         (status = 404, description = "No such run", body = Problem, content_type = "application/problem+json"),
@@ -244,7 +244,7 @@ pub(crate) struct ResultQuery {
     path = "/api/v1/scans/{id}/results",
     tag = "scans",
     params(("id" = uuid::Uuid, Path, description = "Scan run id"), ResultQuery, PageParams),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "One page of the run's events, newest first", body = PageBody<EventDto>),
         (status = 400, description = "Malformed query", body = Problem, content_type = "application/problem+json"),
@@ -421,7 +421,7 @@ fn accepted<T: Serialize>(location: &str, body: T) -> Response {
     path = "/api/v1/scans",
     tag = "scans",
     request_body = Option<TriggerScan>,
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 202, description = "Started", body = ScanRunDto,
             headers(("Location" = String, description = "URL of the run"))),
@@ -473,7 +473,7 @@ pub(crate) async fn trigger_scan<D: Deps>(
     path = "/api/v1/scans/{id}/cancel",
     tag = "scans",
     params(("id" = uuid::Uuid, Path, description = "Scan run id")),
-    security(("bearer" = ["write"]), ("api_key" = ["write"])),
+    security(("bearer" = ["write"])),
     responses(
         (status = 202, description = "Cancellation requested", body = ScanRunDto),
         (status = 404, description = "No such run", body = Problem, content_type = "application/problem+json"),
@@ -789,7 +789,7 @@ fn completed_from_run(run: &ScanRun) -> ScanStreamEvent {
     path = "/api/v1/scans/{id}/stream",
     tag = "scans",
     params(("id" = uuid::Uuid, Path, description = "Scan run id")),
-    security(("bearer" = ["read"]), ("api_key" = ["read"])),
+    security(("bearer" = ["read"])),
     responses(
         (status = 200, description = "An event stream; `data` is one of the listed objects", body = ScanStreamData, content_type = "text/event-stream"),
         (status = 404, description = "No such run", body = Problem, content_type = "application/problem+json"),

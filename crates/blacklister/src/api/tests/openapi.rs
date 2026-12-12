@@ -68,7 +68,7 @@ async fn authenticated_operations_document_security_and_shared_errors() {
     let document = document(&app).await;
     for (path, item) in document["paths"].as_object().unwrap() {
         for (method, operation) in item.as_object().unwrap() {
-            let public = path == "/livez" || path == "/readyz" || path == "/";
+            let public = path == "/livez" || path == "/readyz";
             let security = operation.get("security");
             assert_eq!(
                 security.is_none(),
@@ -95,7 +95,7 @@ async fn authenticated_operations_document_security_and_shared_errors() {
     }
 }
 
-/// The v1.0 endpoints of plan section 5, as `(method, path)`.
+/// The v1.0 endpoints, as `(method, path)`.
 const PLANNED: &[(&str, &str)] = &[
     ("GET", "/api/v1/targets"),
     ("POST", "/api/v1/targets"),
@@ -141,8 +141,6 @@ const PLANNED: &[(&str, &str)] = &[
     ("GET", "/api/v1/audit-log"),
     ("GET", "/livez"),
     ("GET", "/readyz"),
-    ("GET", "/api/v1/check"),
-    ("GET", "/"),
 ];
 
 #[tokio::test]

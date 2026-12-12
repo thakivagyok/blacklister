@@ -1,5 +1,5 @@
-# Suggested Prometheus alerting rules for blacklister. Metric names follow
-# docs/rust-rewrite-plan.md section 9. Adjust the scan-interval constant below to your
+# Suggested Prometheus alerting rules for blacklister (metric names as exported on
+# observability.metrics_listen). Adjust the scan-interval constant below to your
 # [scan] cron (default every 4 hours, so 2x interval = 8h).
 groups:
   - name: blacklister

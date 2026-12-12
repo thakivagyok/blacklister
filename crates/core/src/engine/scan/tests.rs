@@ -1,4 +1,4 @@
-//! Engine scenarios with the testkit fakes (plan sections 1 and 12): fake resolver, recording
+//! Engine scenarios with the testkit fakes: fake resolver, recording
 //! notifier, in-memory store and a clock that follows paused tokio time. Leadership is driven
 //! directly through the watch channel the lease loop would publish to.
 

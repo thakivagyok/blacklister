@@ -1,5 +1,5 @@
 //! Command line interface (clap): `serve`, `migrate`, `config check`, `keys`,
-//! `import-legacy`, `healthcheck`, `db backup`, `check` and `secrets rotate`.
+//! `healthcheck`, `db backup`, `check` and `secrets rotate`.
 //!
 //! Parsing and printing live here; commands that need the store, the DNS adapter or the
 //! engine go through [`crate::wiring::commands`]. Exit codes: 0 success, 1 failure (invalid
@@ -71,9 +71,6 @@ pub(crate) enum Command {
     /// Manage API keys.
     #[command(subcommand)]
     Keys(KeysCommand),
-    /// Import targets, listing history and the API key of the legacy version.
-    #[cfg(feature = "sqlite")]
-    ImportLegacy(ImportLegacyArgs),
     /// Probe `/readyz` of a running server (container healthcheck; needs no shell or curl).
     Healthcheck(HealthcheckArgs),
     /// Database maintenance.
@@ -108,29 +105,6 @@ pub(crate) enum KeysCommand {
     Create(keys::CreateKeyArgs),
     /// List API keys (never their secrets).
     List,
-}
-
-/// Arguments of `import-legacy`.
-#[cfg(feature = "sqlite")]
-#[derive(Debug, Args)]
-pub(crate) struct ImportLegacyArgs {
-    /// The SQLite database of the legacy version (the Prisma `DATABASE_URL` file).
-    #[arg(long, value_name = "PATH")]
-    pub(crate) sqlite: PathBuf,
-    /// Comma-separated IP addresses and CIDR blocks: the old `MONITORED_IPS`.
-    #[arg(long, value_name = "LIST", default_value = "")]
-    pub(crate) monitored_ips: String,
-    /// Comma-separated RBL zones: the old `RBL_DOMAINS_TO_USE`. Empty imports the history of
-    /// every zone that exists in the catalog.
-    #[arg(long, value_name = "LIST", default_value = "")]
-    pub(crate) rbls: String,
-    /// The old `API_KEY`, imported as the `legacy` key with scope `checks:run`. Prefer the
-    /// environment variable or `legacy.api_key_file` over the command line.
-    #[arg(long, env = "API_KEY", hide_env_values = true, value_name = "KEY")]
-    pub(crate) api_key: Option<String>,
-    /// Print what would be imported without writing anything.
-    #[arg(long)]
-    pub(crate) dry_run: bool,
 }
 
 /// Arguments of `healthcheck`.
@@ -253,8 +227,6 @@ async fn dispatch(command: Command, config: Config) -> anyhow::Result<ExitCode> 
                 keys::render_list(&commands::list_keys(&config).await?)
             );
         }
-        #[cfg(feature = "sqlite")]
-        Command::ImportLegacy(args) => return import_legacy(&config, args).await,
         Command::Db(DbCommand::Backup { path }) => {
             ensure_absent(&path)?;
             commands::db_backup(&config, &path).await?;
@@ -319,8 +291,7 @@ fn render_summary(config: &Config) -> String {
          schedule:        {}\n  \
          peppers:         {} (active {})\n  \
          encryption keys: {} (active {})\n  \
-         email:           {}\n  \
-         legacy:          {}\n",
+         email:           {}\n",
         config.database.url.kind(),
         config.server.listen,
         config.scan.schedule,
@@ -329,11 +300,6 @@ fn render_summary(config: &Config) -> String {
         ids(config.security.encryption_keys.ids()),
         config.security.encryption_keys.active_id(),
         if config.notify.email.is_some() {
-            "enabled"
-        } else {
-            "disabled"
-        },
-        if config.legacy.enabled {
             "enabled"
         } else {
             "disabled"
@@ -357,46 +323,6 @@ fn render_rotation(report: &crate::crypto::keyring::RotationReport, dry_run: boo
         let _ = writeln!(out, "  failed {channel}: {reason}");
     }
     out
-}
-
-/// `import-legacy`: reads the old database here (no store needed), then imports through the
-/// wiring.
-#[cfg(feature = "sqlite")]
-async fn import_legacy(config: &Config, args: ImportLegacyArgs) -> anyhow::Result<ExitCode> {
-    use anyhow::Context as _;
-
-    use crate::{config::SecretString, legacy};
-
-    let data = legacy::read_database(&args.sqlite).await.with_context(|| {
-        format!(
-            "cannot read the legacy database `{}`",
-            args.sqlite.display()
-        )
-    })?;
-    let api_key = args
-        .api_key
-        .map(SecretString::new)
-        .or_else(|| config.legacy.api_key.clone());
-    let plan = legacy::ImportPlan::build(
-        &data,
-        &legacy::PlanInput {
-            monitored_ips: &args.monitored_ips,
-            rbls: &args.rbls,
-            api_key,
-            limits: config.scan.cidr_limits,
-            allow_private_targets: config.security.allow_private_targets,
-        },
-    );
-    let report = commands::import_legacy(
-        config,
-        plan,
-        legacy::ImportOptions {
-            dry_run: args.dry_run,
-        },
-    )
-    .await?;
-    print!("{report}");
-    Ok(ExitCode::SUCCESS)
 }
 
 /// Rejects paths that would make a command overwrite data.
