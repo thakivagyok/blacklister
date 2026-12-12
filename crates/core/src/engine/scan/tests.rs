@@ -1414,6 +1414,240 @@ async fn health_changes_are_probed_periodically_and_notified() {
     h.shutdown().await;
 }
 
+/// Health events stored so far.
+async fn health_events(deps: &TestDeps) -> Vec<Event> {
+    deps.store
+        .list_events(
+            &EventFilter {
+                kind: Some(EventType::RblHealthChanged),
+                ..EventFilter::default()
+            },
+            &PageRequest::first(50),
+        )
+        .await
+        .unwrap()
+        .items
+}
+
+#[tokio::test(start_paused = true)]
+async fn one_timed_out_probe_is_retried_and_keeps_the_rbl_in_the_scan() {
+    let (deps, epoch) = Harness::deps().await;
+    let a = add_rbl(&deps, simple(ZONE_A)).await;
+    let target = ip("198.41.0.4");
+    add_target(&deps, "198.41.0.4", &[]).await;
+    deps.resolver.list(target, &a.definition.zone, [code(2)]);
+    add_channel(&deps, false).await;
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        h.deps.store.get_rbl(a.id).await.unwrap().health,
+        RblHealthStatus::Up
+    );
+
+    // The next lookup, a probe of the pre-scan round, times out once.
+    resolver.inject(1, &DnsOutcome::Timeout);
+    let run = h.scan().await;
+    assert_eq!(run.counters.skipped, 0);
+    assert_eq!(resolver.a_query_count(target, &a.definition.zone), 1);
+    assert_eq!(kinds(&h.events(run.id).await), [EventType::ListingListed]);
+    let stored = h.deps.store.get_rbl(a.id).await.unwrap();
+    assert_eq!(
+        (stored.health, stored.health_reason),
+        (RblHealthStatus::Up, None)
+    );
+    assert_eq!(health_events(&h.deps).await, Vec::new());
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn persistent_probe_timeouts_take_two_rounds_to_mark_the_zone_down() {
+    let (deps, epoch) = Harness::deps().await;
+    let a = add_rbl(&deps, simple(ZONE_A)).await;
+    let target = ip("198.41.0.4");
+    add_target(&deps, "198.41.0.4", &[]).await;
+    let per_event = add_channel(&deps, false).await;
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+
+    // The positive test point stops answering; regular lookups still work.
+    resolver.set_answer(
+        IpAddr::V4(crate::domain::POSITIVE_TEST_V4),
+        &a.definition.zone,
+        DnsOutcome::Timeout,
+    );
+    let run = h.scan().await;
+    // First inconclusive round: the zone stays up and is scanned.
+    assert_eq!(run.counters.skipped, 0);
+    assert_eq!(resolver.a_query_count(target, &a.definition.zone), 1);
+    let stored = h.deps.store.get_rbl(a.id).await.unwrap();
+    assert_eq!(stored.health, RblHealthStatus::Up);
+    assert!(
+        stored
+            .health_reason
+            .as_deref()
+            .is_some_and(|reason| reason.contains("inconclusive")),
+        "{stored:?}"
+    );
+    assert_eq!(health_events(&h.deps).await, Vec::new());
+    // Every attempt of the probe was a real lookup.
+    assert_eq!(
+        resolver.a_query_count(
+            IpAddr::V4(crate::domain::POSITIVE_TEST_V4),
+            &a.definition.zone
+        ),
+        1 + usize::try_from(super::prober::PROBE_ATTEMPTS).unwrap()
+    );
+
+    // The next (periodic) round fails the same way: now the zone is down, once.
+    tokio::time::sleep(Duration::from_mins(10)).await;
+    let stored = h.deps.store.get_rbl(a.id).await.unwrap();
+    assert_eq!(stored.health, RblHealthStatus::Down);
+    let events = health_events(&h.deps).await;
+    assert_eq!(events.len(), 1);
+    let EventBody::RblHealthChanged(change) = &events[0].body else {
+        panic!("not a health change");
+    };
+    assert_eq!(
+        (change.from, change.to),
+        (RblHealthStatus::Up, RblHealthStatus::Down)
+    );
+    assert!(
+        h.notifications()
+            .await
+            .iter()
+            .any(|n| n.channel_id == per_event.id)
+    );
+
+    // One clean round brings it back.
+    resolver.unlist(
+        IpAddr::V4(crate::domain::POSITIVE_TEST_V4),
+        &a.definition.zone,
+    );
+    resolver.healthy_zone(&a.definition);
+    tokio::time::sleep(Duration::from_mins(10)).await;
+    let stored = h.deps.store.get_rbl(a.id).await.unwrap();
+    assert_eq!(
+        (stored.health, stored.health_reason),
+        (RblHealthStatus::Up, None)
+    );
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn health_changes_notify_during_baseline_scans() {
+    let (deps, epoch) = Harness::deps().await;
+    let a = add_rbl(&deps, simple(ZONE_A)).await;
+    add_target(&deps, "198.41.0.4", &[]).await;
+    let per_event = add_channel(&deps, false).await;
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert_eq!(
+        h.deps.store.get_rbl(a.id).await.unwrap().health,
+        RblHealthStatus::Up
+    );
+
+    // The zone breaks right before a baseline scan, whose pre-scan round sees it first.
+    resolver.override_zone(&a.definition.zone, DnsOutcome::NxDomain);
+    let id = h
+        .handle
+        .trigger_scan(ScanRequest::baseline(None))
+        .await
+        .unwrap();
+    let run = h.wait_run(id).await;
+    assert!(!run.notify);
+    let events = h.events(run.id).await;
+    assert_eq!(kinds(&events), [EventType::RblHealthChanged]);
+    let notifications = h.notifications().await;
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].channel_id, per_event.id);
+    assert!(matches!(
+        notifications[0].payload.data,
+        NotificationData::RblHealthChanged(_)
+    ));
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn ipv6_test_points_are_probed_only_with_ipv6_targets() {
+    let (deps, epoch) = Harness::deps().await;
+    let mut definition = simple(ZONE_A);
+    definition.families = crate::domain::Families::BOTH;
+    let a = add_rbl(&deps, definition).await;
+    // The zone does not implement the IPv6 test point.
+    deps.resolver.unlist(
+        IpAddr::V6(crate::domain::POSITIVE_TEST_V6),
+        &a.definition.zone,
+    );
+    let v4 = ip("198.41.0.4");
+    add_target(&deps, "198.41.0.4", &[]).await;
+    deps.resolver.list(v4, &a.definition.zone, [code(2)]);
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps.clone(), epoch, config());
+    h.lead();
+
+    // IPv4 targets only: the IPv6 test points do not matter.
+    let run = h.scan().await;
+    assert_eq!(run.counters.skipped, 0);
+    assert_eq!(
+        h.deps.store.get_rbl(a.id).await.unwrap().health,
+        RblHealthStatus::Up
+    );
+    assert_eq!(
+        resolver.a_query_count(
+            IpAddr::V6(crate::domain::POSITIVE_TEST_V6),
+            &a.definition.zone
+        ),
+        0
+    );
+    assert_eq!(
+        h.state(v4, &a).await.unwrap().state.status,
+        ListingStatus::Listed
+    );
+
+    // With an IPv6 target the broken IPv6 test point marks the zone down, but only IPv6
+    // lookups are skipped.
+    let v6 = ip("2001:db8:1::1");
+    add_target(&deps, "2001:db8:1::1", &[]).await;
+    resolver.unlist(v4, &a.definition.zone);
+    // Slow lookups, so the subscription below sees the scan's first events.
+    resolver.set_latency(Duration::from_secs(1));
+    let id = h.trigger().await;
+    let mut stream = h.handle.subscribe(id).unwrap();
+    let run = h.wait_run(id).await;
+    assert_eq!(run.counters.skipped, 1);
+    assert_eq!(
+        h.deps.store.get_rbl(a.id).await.unwrap().health,
+        RblHealthStatus::Down
+    );
+    assert_eq!(resolver.a_query_count(v4, &a.definition.zone), 3);
+    assert_eq!(resolver.a_query_count(v6, &a.definition.zone), 0);
+    assert_eq!(
+        h.state(v4, &a).await.unwrap().state.status,
+        ListingStatus::NotListed,
+        "IPv4 lookups are still trusted and clear the listing"
+    );
+    assert_eq!(
+        h.state(v6, &a).await.unwrap().last_error,
+        Some(ObservationError::RblUnhealthy)
+    );
+    let mut reasons = Vec::new();
+    loop {
+        match stream.recv().await {
+            Ok(ScanStreamEvent::RblSkipped { reason, .. }) => reasons.push(reason),
+            Ok(ScanStreamEvent::Completed { .. }) | Err(RecvError::Closed) => break,
+            Ok(_) | Err(RecvError::Lagged(_)) => {}
+        }
+    }
+    assert_eq!(reasons, ["IPv6 health is down"]);
+    h.shutdown().await;
+}
+
 #[tokio::test(start_paused = true)]
 async fn a_failed_scan_records_and_notifies_the_failure() {
     let (deps, epoch) = Harness::deps().await;

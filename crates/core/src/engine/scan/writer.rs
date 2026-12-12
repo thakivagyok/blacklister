@@ -466,7 +466,7 @@ impl<D: Deps> Writer<D> {
                 continue;
             };
             let count = u64::try_from(clears.len()).unwrap_or(u64::MAX);
-            let commit = release_held(
+            let release = release_held(
                 &self.ctx,
                 self.epoch,
                 &self.run,
@@ -480,7 +480,7 @@ impl<D: Deps> Writer<D> {
             let mut transitions = Vec::new();
             for clear in clears {
                 let mut row = clear.row;
-                if commit {
+                if release.commits(row.ip) {
                     row.record(
                         &clear.observation,
                         &clear.step,

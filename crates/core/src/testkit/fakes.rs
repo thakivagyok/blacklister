@@ -155,7 +155,7 @@ impl FakeResolver {
                 })
         };
         let Some(code) = code else { return };
-        for probe in probe_plan(rbl, 0) {
+        for probe in probe_plan(rbl, 0, true) {
             if matches!(probe.kind, ProbeKind::PositiveV4 | ProbeKind::PositiveV6) {
                 self.list(probe.ip, &rbl.zone, [code]);
             }
@@ -636,12 +636,13 @@ mod tests {
             let resolver = FakeResolver::new();
             resolver.healthy_zone(&rbl);
             let mut results = Vec::new();
-            for probe in probe_plan(&rbl, 5) {
+            let plan = probe_plan(&rbl, 5, true);
+            for probe in plan.iter().copied() {
                 let outcome = resolver.lookup_a(&query_name(probe.ip, &rbl.zone)).await;
                 results.push(crate::domain::ProbeResult { probe, outcome });
             }
             assert_eq!(
-                evaluate_health(&rbl, &results).status,
+                evaluate_health(&rbl, &plan, &results).status,
                 crate::domain::RblHealthStatus::Up,
                 "{}",
                 rbl.zone

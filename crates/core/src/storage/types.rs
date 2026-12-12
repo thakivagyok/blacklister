@@ -132,7 +132,9 @@ pub struct Rbl {
     pub source: RblSource,
     /// Current health.
     pub health: RblHealthStatus,
-    /// Why the zone is down, if it is.
+    /// Why the zone is down, if it is. While the zone is not down, a reason records that the
+    /// last probe round failed inconclusively (lookup errors only); a second such round in a
+    /// row takes the zone down ([`next_health`](crate::domain::next_health)).
     pub health_reason: Option<String>,
     /// When health was last evaluated.
     pub health_checked_at: Option<Timestamp>,
@@ -178,7 +180,7 @@ pub struct RblHealthUpdate {
     pub rbl_id: RblId,
     /// New health.
     pub status: RblHealthStatus,
-    /// Why the zone is down; `None` when up.
+    /// Why the zone is down, or why the round was inconclusive; `None` after a clean round.
     pub reason: Option<String>,
     /// When the probes ran.
     pub checked_at: Timestamp,
