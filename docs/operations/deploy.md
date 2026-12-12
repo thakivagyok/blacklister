@@ -295,10 +295,9 @@ Do not route `/metrics` through the proxy; the metrics listener is separate (see
 
 ## Expose metrics to Prometheus
 
-The metrics listener defaults to `127.0.0.1:9090` inside the container, and the compose file
-does not publish it, so an outside Prometheus cannot scrape it as shipped. Set
-`observability.metrics_listen` to `0.0.0.0:9090` and either scrape from the compose network or
-publish the port on the host loopback interface. The steps and a scrape configuration are in
+The compose file has the metrics listener on port 9090 of the container and publishes it on
+the host loopback interface as `127.0.0.1:9464`. A Prometheus on the compose network scrapes
+`blacklister:9090`; one on the host scrapes `127.0.0.1:9464`. The scrape configuration is in
 [metrics.md](metrics.md#scrape-the-metrics). The suggested alerting rules are in
 [`deploy/prometheus/alerts.yml`](../../deploy/prometheus/alerts.yml); each links to its section
 in [runbooks.md](runbooks.md).

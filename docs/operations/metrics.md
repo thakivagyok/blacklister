@@ -12,39 +12,30 @@ blacklister serves Prometheus metrics on a separate listener, `observability.met
 (see [`deploy/config.example.toml`](../../deploy/config.example.toml)), at the path `/metrics`.
 The endpoint has no authentication. The API listener does not serve `/metrics`.
 
-The default is `127.0.0.1:9090`. In the container that is the container's own loopback
-interface, so nothing outside the container can scrape it, and
-[`deploy/compose.yaml`](../../deploy/compose.yaml) publishes no metrics port. To scrape it:
+The default is `127.0.0.1:9090`. [`deploy/compose.yaml`](../../deploy/compose.yaml) overrides
+it with `BLACKLISTER_OBSERVABILITY__METRICS_LISTEN=0.0.0.0:9090`, so the listener is reachable
+in two ways:
 
-1. Make the listener reach the network of the container. In `deploy/config.toml`:
+1. From the compose network `internal` (Docker names it `blacklister_internal`) at
+   `blacklister:9090`, for a Prometheus that runs as a container on that network.
+2. From the host at `127.0.0.1:9464`, the port the compose file publishes on the host
+   loopback interface (`BLACKLISTER_METRICS_PORT` changes it). It is not 9090 so that it does
+   not collide with a Prometheus on the same host.
 
-   ```toml
-   [observability]
-   metrics_listen = "0.0.0.0:9090"
-   ```
+Do not publish the port on a public interface. The metrics contain no IP addresses, but they
+show zone health, outbox sizes and zone names. Outside compose, set
+`observability.metrics_listen` in the configuration file.
 
-   or set `BLACKLISTER_OBSERVABILITY__METRICS_LISTEN=0.0.0.0:9090` in the `environment` of
-   the `blacklister` service.
+To scrape:
 
-2. Choose one way for Prometheus to reach port 9090:
-
-   - Run Prometheus on the compose network `internal` (Docker names it
-     `blacklister_internal`) and scrape `blacklister:9090`.
-   - Or publish the port on the host loopback interface by adding
-     `"127.0.0.1:9090:9090"` to the `ports` of the `blacklister` service, and scrape
-     `127.0.0.1:9090` from the host.
-
-   Do not publish the port on a public interface. The metrics contain no IP addresses, but
-   they show zone health, outbox sizes and zone names.
-
-3. Name the scrape job `blacklister`. The `BlacklisterDown` rule selects
+1. Name the scrape job `blacklister`. The `BlacklisterDown` rule selects
    `up{job="blacklister"}`.
 
    ```yaml
    scrape_configs:
      - job_name: blacklister
        static_configs:
-         - targets: ["blacklister:9090"]
+         - targets: ["blacklister:9090"]   # or "127.0.0.1:9464" from the host
    ```
 
    With several replicas, scrape every replica, not the load balancer. On the compose network
@@ -59,13 +50,7 @@ interface, so nothing outside the container can scrape it, and
            port: 9090
    ```
 
-4. Recreate the container so the new listener address takes effect:
-
-   ```sh
-   docker compose -f deploy/compose.yaml up -d --force-recreate blacklister
-   ```
-
-5. Check that the Prometheus target is `UP`.
+2. Check that the Prometheus target is `UP`.
 
 ## How the values behave
 

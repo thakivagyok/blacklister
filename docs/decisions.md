@@ -37,6 +37,7 @@ are not proposed again as new ideas. What the system must do today is in
 | [0012](#0012-project-knowledge-lives-in-a-decision-log-requirements-clarifications-and-a-work-list) | Project knowledge lives in a decision log, requirements, clarifications and a work list | Accepted, built |
 | [0013](#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup) | DroneBL's testing class reads as not listed on every lookup | Accepted, built |
 | [0014](#0014-allowlisted-internal-webhook-receivers-may-use-plain-http) | Allowlisted internal webhook receivers may use plain http | Accepted, built |
+| [0015](#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface) | The compose stack publishes metrics on the host loopback interface | Accepted, built |
 
 ---
 
@@ -680,3 +681,41 @@ http on a host the operator did not list.
 
 If channels can be created by people who should not reach internal hosts, or a receiver needs
 the payload kept confidential on its network.
+
+---
+
+## 0015. The compose stack publishes metrics on the host loopback interface
+
+**Status:** Accepted, built · **Date:** 2026-12-12 · **Decided by:** thakivagyok
+
+### Context
+
+The metrics listener defaulted to `127.0.0.1:9090` inside the container and the compose file
+published nothing, so no Prometheus could scrape the shipped stack and the shipped alert rules
+had no data. Raised as *clarification [2026-12-12] (Publishing the metrics port in compose)*;
+the owner asked for a recommendation and took it.
+
+### Decision
+
+`deploy/compose.yaml` sets `BLACKLISTER_OBSERVABILITY__METRICS_LISTEN=0.0.0.0:9090`, so the
+listener is reachable on the compose network as `blacklister:9090`, and publishes it on the host
+loopback interface as `127.0.0.1:9464` (`BLACKLISTER_METRICS_PORT`). The binary's default stays
+`127.0.0.1:9090`.
+
+### Rejected: keep metrics private and document the change
+
+Every operator who wants the alerts would make the same two edits; the default should work.
+
+### Rejected: a compose profile with a Prometheus service
+
+Most operators already run Prometheus; shipping one adds a service to maintain for few of them.
+
+### Consequences
+
+- The endpoint has no authentication, so anything on the host and on the compose network can
+  read it. It carries no IP addresses, only zone health, outbox sizes and zone names.
+- The host port is 9464, not 9090, so it does not collide with a Prometheus on the same host.
+
+### When to revisit
+
+If the metrics ever carry addresses or other data that the host's users should not see.

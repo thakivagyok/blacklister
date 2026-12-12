@@ -847,14 +847,16 @@ in-memory store, SQLite and Postgres.
     `api::tests::stack::maintenance_flushes_key_usage_on_shutdown`.
 
 67. **Prometheus metrics are served on a separate listener (`observability.metrics_listen`,
-    loopback by default) and can be scraped by the operator's Prometheus.** *Partly built*:
-    the shipped compose stack leaves the listener on the container's loopback, so nothing
-    outside the container can scrape it (see the limitation below).
+    loopback by default) and can be scraped by the operator's Prometheus. The compose stack
+    serves them on the compose network and on the host loopback interface, never on a public
+    interface.** *Built*.
 
     Held by [`api/ops.rs`](../crates/blacklister/src/api/ops.rs) (`metrics_router`),
-    [`wiring/telemetry.rs`](../crates/blacklister/src/wiring/telemetry.rs) and the rules in
+    [`wiring/telemetry.rs`](../crates/blacklister/src/wiring/telemetry.rs),
+    [`deploy/compose.yaml`](../deploy/compose.yaml) and the rules in
     [`deploy/prometheus/alerts.yml`](../deploy/prometheus/alerts.yml). Test:
-    `api::tests::stack::metrics_are_rendered_for_prometheus`.
+    `api::tests::stack::metrics_are_rendered_for_prometheus`. Decision
+    [0015](decisions.md#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface).
 
 77. **A gauge reflects the current leader term only: the leader re-emits its gauges at every
     lease renewal and forgets them when its term ends, the recorder drops a gauge not set for
@@ -947,12 +949,6 @@ in-memory store, SQLite and Postgres.
   enabled by default, or needs a key, is open:
   *clarification [2026-12-12](clarifications.md) (Spamhaus licensing for commercial
   monitoring)*.
-- **The compose stack's metrics cannot be scraped.** Falls short of §67. The metrics
-  listener defaults to `127.0.0.1:9090` inside the container and
-  [`deploy/compose.yaml`](../deploy/compose.yaml) neither changes it nor publishes a port, so
-  the shipped alert rules have no data. Fixing it means binding the listener to the
-  internal network or publishing it on host loopback: *clarification
-  [2026-12-12](clarifications.md) (Publishing the metrics port in compose)*.
 - **Releases cannot be cut yet.** Falls short of §75. The release workflow needs a GitHub App
   (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) that does not exist yet, so no release PR,
   tag or published image is produced: *clarification [2026-12-12](clarifications.md)

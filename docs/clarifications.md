@@ -1,7 +1,7 @@
 # Pending clarifications
 
 Questions waiting on a person: the owner's answer, or an artifact only someone outside this
-repository can produce. **3 are open.**
+repository can produce. **2 are open.**
 
 | The blocker is | Lives in |
 |---|---|
@@ -30,28 +30,11 @@ repository can produce. **3 are open.**
 - 2026-12-12: *Plain-http webhooks to internal hosts* closed. Answer: the API accepts `http`
   with `allow_internal`; delivery keeps requiring the operator's allowlist. Decision
   [0014](decisions.md#0014-allowlisted-internal-webhook-receivers-may-use-plain-http).
+- 2026-12-12: *Publishing the metrics port in compose* closed. Answer: listen on the compose
+  network and publish on host loopback, port 9464. Decision
+  [0015](decisions.md#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface).
 
 ## Open questions
-
-### [2026-12-12] Publishing the metrics port in compose
-
-**Context:** Metrics listen on `observability.metrics_listen`, `127.0.0.1:9090` inside the
-container by default, and `deploy/compose.yaml` publishes nothing for them. A Prometheus
-outside the container cannot scrape them without a configuration change. The metrics carry no
-IP addresses, but they reveal zone health and outbox sizes.
-
-**Options:**
-
-1. Keep metrics private; document how to change `metrics_listen` and add a port.
-2. Listen on `0.0.0.0:9090` inside the container and publish it to `127.0.0.1` on the host.
-3. Add an optional compose profile with a Prometheus service on the compose network.
-
-**Question for the owner:** How should a default compose deployment expose metrics?
-
-**What answering it unblocks:** The compose file, the example configuration and the metrics
-section of [deploy](operations/deploy.md).
-
-**Answer:**
 
 ### [2026-12-12] Release automation credentials
 

@@ -368,8 +368,10 @@ Either the process is down, or its metrics listener is not reachable from Promet
 
 - The container stopped or restarts in a loop, often because of a configuration or database
   error at startup.
-- The metrics listener is on its default `127.0.0.1:9090`, which only the container itself can
-  reach. See [Scrape the metrics](metrics.md#scrape-the-metrics).
+- The metrics listener is on `127.0.0.1:9090` inside the container, which only the container
+  itself can reach: `observability.metrics_listen` was set back to loopback, or the
+  `BLACKLISTER_OBSERVABILITY__METRICS_LISTEN` line was removed from the compose file. See
+  [Scrape the metrics](metrics.md#scrape-the-metrics).
 - A network or firewall change between Prometheus and the container.
 
 ### Diagnose
