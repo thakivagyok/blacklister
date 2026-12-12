@@ -2,12 +2,14 @@
 
 use std::{
     collections::{HashMap, VecDeque},
+    fmt,
     net::{IpAddr, Ipv4Addr},
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
 
 use jiff::Timestamp;
+use tokio::time::Instant;
 
 use super::MemoryStore;
 use crate::{
@@ -44,6 +46,42 @@ struct ResolverState {
     latency: Duration,
     a_queries: Vec<String>,
     txt_queries: Vec<String>,
+    trackers: Vec<InFlightTracker>,
+}
+
+/// Counts the A lookups in flight whose name matches a predicate.
+struct InFlightTracker {
+    key: String,
+    matches: Box<dyn Fn(&str) -> bool + Send + Sync>,
+    current: usize,
+    peak: usize,
+    starts: Vec<Instant>,
+}
+
+impl fmt::Debug for InFlightTracker {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("InFlightTracker")
+            .field("key", &self.key)
+            .field("current", &self.current)
+            .field("peak", &self.peak)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Ends the tracked lookup of `name` when dropped, also when the lookup is cancelled.
+struct InFlight {
+    state: Arc<Mutex<ResolverState>>,
+    name: String,
+}
+
+impl Drop for InFlight {
+    fn drop(&mut self) {
+        for tracker in &mut lock(&self.state).trackers {
+            if (tracker.matches)(&self.name) {
+                tracker.current = tracker.current.saturating_sub(1);
+            }
+        }
+    }
 }
 
 /// A [`Resolver`] with scripted answers.
@@ -85,6 +123,7 @@ impl FakeResolver {
                 latency: Duration::ZERO,
                 a_queries: Vec::new(),
                 txt_queries: Vec::new(),
+                trackers: Vec::new(),
             })),
         }
     }
@@ -208,6 +247,38 @@ impl FakeResolver {
             .count()
     }
 
+    /// Starts counting the A lookups in flight whose name satisfies `matches`, under `key`
+    /// (see [`Self::peak_in_flight`] and [`Self::lookup_starts`]).
+    pub fn track_in_flight(
+        &self,
+        key: impl Into<String>,
+        matches: impl Fn(&str) -> bool + Send + Sync + 'static,
+    ) {
+        lock(&self.state).trackers.push(InFlightTracker {
+            key: key.into(),
+            matches: Box::new(matches),
+            current: 0,
+            peak: 0,
+            starts: Vec::new(),
+        });
+    }
+
+    /// The most A lookups tracked under `key` that were in flight at the same time; `None` if
+    /// nothing is tracked under `key`.
+    pub fn peak_in_flight(&self, key: &str) -> Option<usize> {
+        Self::tracker(&lock(&self.state), key).map(|tracker| tracker.peak)
+    }
+
+    /// When each A lookup tracked under `key` started, in tokio time; `None` if nothing is
+    /// tracked under `key`.
+    pub fn lookup_starts(&self, key: &str) -> Option<Vec<Instant>> {
+        Self::tracker(&lock(&self.state), key).map(|tracker| tracker.starts.clone())
+    }
+
+    fn tracker<'a>(state: &'a ResolverState, key: &str) -> Option<&'a InFlightTracker> {
+        state.trackers.iter().find(|tracker| tracker.key == key)
+    }
+
     /// Forgets the query log (scripted answers stay).
     pub fn clear_queries(&self) {
         let mut state = lock(&self.state);
@@ -231,9 +302,21 @@ fn zone_match<'a, T>(table: &'a HashMap<String, T>, name: &str) -> Option<&'a T>
 
 impl Resolver for FakeResolver {
     async fn lookup_a(&self, name: &QueryName) -> DnsOutcome {
+        let _in_flight = InFlight {
+            state: Arc::clone(&self.state),
+            name: name.as_str().to_owned(),
+        };
         let (latency, outcome) = {
             let mut state = lock(&self.state);
             state.a_queries.push(name.as_str().to_owned());
+            let now = Instant::now();
+            for tracker in &mut state.trackers {
+                if (tracker.matches)(name.as_str()) {
+                    tracker.current += 1;
+                    tracker.peak = tracker.peak.max(tracker.current);
+                    tracker.starts.push(now);
+                }
+            }
             let outcome = if let Some(injected) = state.injected.pop_front() {
                 injected
             } else if let Some(outcome) = zone_match(&state.zone_overrides, name.as_str()) {
@@ -409,7 +492,7 @@ impl Notifier for FakeNotifier {
 struct ClockState {
     base: Timestamp,
     /// When set, tokio time elapsed since this instant is added to `base`.
-    follow: Option<tokio::time::Instant>,
+    follow: Option<Instant>,
 }
 
 /// A [`Clock`] under test control. Clones share state.
@@ -449,7 +532,7 @@ impl ManualClock {
         Self {
             state: Arc::new(Mutex::new(ClockState {
                 base: start,
-                follow: Some(tokio::time::Instant::now()),
+                follow: Some(Instant::now()),
             })),
         }
     }
@@ -468,7 +551,7 @@ impl ManualClock {
         let mut state = lock(&self.state);
         state.base = now;
         if state.follow.is_some() {
-            state.follow = Some(tokio::time::Instant::now());
+            state.follow = Some(Instant::now());
         }
     }
 }
@@ -654,7 +737,7 @@ mod tests {
     async fn latency_uses_tokio_time() {
         let resolver = FakeResolver::new();
         resolver.set_latency(Duration::from_secs(2));
-        let start = tokio::time::Instant::now();
+        let start = Instant::now();
         let _ = resolver
             .lookup_a(&query_name(ip("198.41.0.4"), &zone("a.example.org")))
             .await;

@@ -4,7 +4,7 @@
 
 use std::{
     net::{IpAddr, Ipv4Addr},
-    num::NonZeroU8,
+    num::{NonZeroU8, NonZeroU32},
     sync::Arc,
     time::Duration,
 };
@@ -1141,6 +1141,89 @@ async fn circuit_breaker_skips_a_failing_rbl() {
         }
     }
     assert!(skipped);
+    h.shutdown().await;
+}
+
+// -------------------------------------------------------------------------------------------
+// Concurrency and rate limits
+// -------------------------------------------------------------------------------------------
+
+/// An RBL with the given per-RBL limits whose scan lookups (not its health probes) the
+/// resolver tracks under the zone name.
+async fn limited_rbl(deps: &TestDeps, zone: &'static str, qps: u32, concurrency: u32) -> Rbl {
+    let mut definition = simple(zone);
+    definition.fetch_txt = false;
+    definition.max_qps = NonZeroU32::new(qps).unwrap();
+    definition.max_concurrency = NonZeroU32::new(concurrency).unwrap();
+    let rbl = add_rbl(deps, definition).await;
+    let suffix = format!(".{zone}.");
+    deps.resolver.track_in_flight(zone, move |name| {
+        name.contains(".0.41.198.") && name.ends_with(&suffix)
+    });
+    rbl
+}
+
+#[tokio::test(start_paused = true)]
+async fn scan_lookups_never_exceed_the_global_concurrency() {
+    let (deps, epoch) = Harness::deps().await;
+    limited_rbl(&deps, ZONE_A, 1000, 8).await;
+    limited_rbl(&deps, ZONE_B, 1000, 8).await;
+    deps.resolver
+        .track_in_flight("all", |name| name.contains(".0.41.198."));
+    deps.resolver.set_latency(Duration::from_secs(1));
+    add_target(&deps, "198.41.0.0/28", &[]).await;
+    let resolver = deps.resolver.clone();
+    let mut config = config();
+    config.dns.max_concurrency = 3;
+    let h = Harness::start(deps, epoch, config);
+    h.lead();
+
+    let run = h.scan().await;
+    assert_eq!(run.status, ScanStatus::Completed);
+    assert_eq!(run.counters.checks_done, 32);
+    assert_eq!(resolver.peak_in_flight("all"), Some(3));
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn scan_lookups_never_exceed_the_concurrency_of_their_rbl() {
+    let (deps, epoch) = Harness::deps().await;
+    limited_rbl(&deps, ZONE_A, 1000, 2).await;
+    limited_rbl(&deps, ZONE_B, 1000, 8).await;
+    deps.resolver.set_latency(Duration::from_secs(1));
+    add_target(&deps, "198.41.0.0/28", &[]).await;
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+
+    let run = h.scan().await;
+    assert_eq!(run.status, ScanStatus::Completed);
+    assert_eq!(resolver.peak_in_flight(ZONE_A), Some(2));
+    // The other RBL is not held back by the slow one.
+    assert_eq!(resolver.peak_in_flight(ZONE_B), Some(8));
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn scan_lookups_are_spaced_by_the_rate_of_their_rbl() {
+    let (deps, epoch) = Harness::deps().await;
+    limited_rbl(&deps, ZONE_A, 4, 8).await;
+    add_target(&deps, "198.41.0.0/29", &[]).await;
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+
+    let run = h.scan().await;
+    assert_eq!(run.status, ScanStatus::Completed);
+    let starts = resolver.lookup_starts(ZONE_A).unwrap();
+    assert_eq!(starts.len(), 8);
+    for pair in starts.windows(2) {
+        assert!(
+            pair[1] - pair[0] >= Duration::from_millis(250),
+            "lookups {:?} apart at 4 per second",
+            pair[1] - pair[0]
+        );
+    }
     h.shutdown().await;
 }
 

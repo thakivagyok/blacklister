@@ -292,8 +292,11 @@ in-memory store, SQLite and Postgres.
     RBL's `max_qps` and `max_concurrency`.** *Built*.
 
     Held by [`engine/scan/runner.rs`](../crates/core/src/engine/scan/runner.rs) and
-    [`engine/scan/limits.rs`](../crates/core/src/engine/scan/limits.rs). Test:
-    `engine::scan::limits::tests::rate_limiter_spaces_slots_evenly`.
+    [`engine/scan/limits.rs`](../crates/core/src/engine/scan/limits.rs). Tests:
+    `engine::scan::limits::tests::rate_limiter_spaces_slots_evenly`,
+    `engine::scan::tests::scan_lookups_never_exceed_the_global_concurrency`,
+    `engine::scan::tests::scan_lookups_never_exceed_the_concurrency_of_their_rbl`,
+    `engine::scan::tests::scan_lookups_are_spaced_by_the_rate_of_their_rbl`.
 
 25. **Every run ends in exactly one finalization (completed, failed, cancelled or
     interrupted): a transient finalization failure is retried, a run whose finalization gave
