@@ -493,7 +493,8 @@ in-memory store, SQLite and Postgres.
 41. **Every response carries the security header set (`nosniff`, `DENY` framing, no
     referrer, a deny-all CSP, HSTS, same-origin COOP and CORP); `/docs` loads Scalar from an
     exact version with a Subresource Integrity hash under a CSP that allows only that script
-    and no inline script.** *Built*.
+    and no inline script, with Scalar's hosted proxy, telemetry, AI agent and hosted-client
+    link turned off.** *Built*.
 
     Held by `security_headers` and the Scalar page in
     [`api/middleware.rs`](../crates/blacklister/src/api/middleware.rs). Tests:

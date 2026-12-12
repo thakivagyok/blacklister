@@ -170,7 +170,9 @@ macro_rules! scalar_integrity {
 ///
 /// The document is embedded as JSON (not executed), the configuration is a data attribute,
 /// and the only script is the pinned bundle, checked with SRI: no inline script, no
-/// `latest` tag, no requests to Scalar's hosted proxy (`proxyUrl` empty) or telemetry.
+/// `latest` tag, no requests to Scalar's hosted proxy (`proxyUrl` empty) or telemetry, and
+/// neither the AI agent nor the link to Scalar's hosted client, which would need
+/// `api.scalar.com` and `client.scalar.com` (the CSP blocks both anyway).
 pub(crate) const DOCS_HTML: &str = concat!(
     r#"<!doctype html>
 <html>
@@ -180,7 +182,7 @@ pub(crate) const DOCS_HTML: &str = concat!(
     <meta name="viewport" content="width=device-width, initial-scale=1"/>
 </head>
 <body>
-<script id="api-reference" type="application/json" data-configuration='{"proxyUrl":"","telemetry":false,"showDeveloperTools":"never"}'>
+<script id="api-reference" type="application/json" data-configuration='{"proxyUrl":"","telemetry":false,"showDeveloperTools":"never","agent":{"disabled":true},"hideClientButton":true}'>
 $spec
 </script>
 <script src=""#,

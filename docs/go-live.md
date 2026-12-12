@@ -44,7 +44,7 @@ questions are in [clarifications](clarifications.md); what the system must do is
 | 4 | First release pull request from release-plz, tag and signed multi-arch image | P0 | `PRE-RELEASE` | ⬜ | Depends on 2 and 3. Then run the cosign command from the README against the published image. |
 | 5 | Deliver email through a real SMTP server | P1 | `PRE-RELEASE` | ⬜ | Email delivery is covered by tests against a fake SMTP server only. Check STARTTLS and implicit TLS, authentication, and a permanent 5xx becoming `dead`. |
 | 6 | Run the compose stack on a Linux host | P1 | `PRE-RELEASE` | ⬜ | Smoke-tested on macOS (OrbStack) only, for SQLite and Postgres. Check secret file permissions and the unbound container on a real Linux Docker host. |
-| 7 | Check that `/docs` renders in a browser | P2 | `NOW` | ⬜ | The Scalar page is served with a pinned script, SRI and a strict CSP; a CSP mistake would show an empty page. |
+| 7 | Check that `/docs` renders in a browser | P2 | `NOW` | ✅ | Checked: the page renders under its CSP and Test Request reaches the API. Scalar's AI agent and hosted-client link needed `api.scalar.com` and `client.scalar.com`, which the CSP blocks, so both are turned off (§41). |
 | 8 | Decide how metrics are exposed in compose | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Publishing the metrics port in compose). |
 | 9 | Align the channels API and delivery on plain-http internal receivers | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Plain-http webhooks to internal hosts). |
 | 10 | Classify DroneBL's testing class outside the health probe | P3 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (DroneBL's answer for the 127.0.0.2 test point). |

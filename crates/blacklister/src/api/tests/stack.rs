@@ -161,6 +161,15 @@ async fn openapi_and_docs_are_served() {
         html.contains(r#""proxyUrl":"""#),
         "the hosted proxy is used"
     );
+    // ...nor to Scalar's AI agent or hosted client, which the CSP would block anyway.
+    assert!(
+        html.contains(r#""agent":{"disabled":true}"#),
+        "the AI agent is on"
+    );
+    assert!(
+        html.contains(r#""hideClientButton":true"#),
+        "the hosted client link is shown"
+    );
     assert!(!html.contains("<script>"), "an inline script");
     let csp = response.header("content-security-policy").unwrap();
     assert!(csp.contains(&format!("script-src {script};")), "{csp}");
