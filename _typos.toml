@@ -14,3 +14,8 @@ extend-ignore-re = [
   "[A-Za-z0-9+/]{32,}={0,2}",
   "blk_[A-Za-z0-9_]+",
 ]
+
+[default.extend-words]
+# Accepted spelling variants and identifiers used in the code.
+unparseable = "unparseable"
+pendings = "pendings"
