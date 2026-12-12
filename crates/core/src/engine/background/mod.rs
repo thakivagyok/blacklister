@@ -6,6 +6,6 @@
 //!   channel tests;
 //! - `janitor`: retention.
 
-mod janitor;
-mod lease;
-mod outbox;
+pub(super) mod janitor;
+pub(super) mod lease;
+pub(super) mod outbox;

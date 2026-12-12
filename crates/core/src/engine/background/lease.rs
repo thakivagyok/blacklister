@@ -11,3 +11,27 @@
 //!
 //! Planned entry point:
 //! `pub(crate) async fn run<D: Deps>(ctx: Arc<EngineContext<D>>, commands: mpsc::Receiver<Command>)`.
+
+use std::sync::Arc;
+
+use tokio::sync::watch;
+use tokio_util::sync::CancellationToken;
+
+use crate::{
+    engine::context::{EngineContext, LeaderSession},
+    ports::Deps,
+};
+
+/// Placeholder with the agreed signature until the engine-background work lands.
+#[expect(
+    clippy::todo,
+    reason = "stub with the agreed signature; implemented by the background side"
+)]
+pub(crate) async fn run<D: Deps>(
+    ctx: Arc<EngineContext<D>>,
+    leader_tx: watch::Sender<Option<LeaderSession>>,
+    cancel: CancellationToken,
+) {
+    let _ = (ctx, leader_tx, cancel);
+    todo!("leader lease loop")
+}
