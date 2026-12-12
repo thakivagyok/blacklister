@@ -7,6 +7,7 @@ use std::{
     time::Duration,
 };
 
+use jiff::Timestamp;
 use tokio::{
     sync::{Notify, mpsc, watch},
     task::JoinHandle,
@@ -14,7 +15,7 @@ use tokio::{
 };
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use super::{lease, outbox};
+use super::{janitor, lease, outbox};
 use crate::{
     domain::{
         ChannelId, NotificationData, NotificationFilter, NotificationId, NotificationPayload,
@@ -27,9 +28,9 @@ use crate::{
     },
     ports::{Clock, DeliveryOutcome},
     storage::{
-        AttemptOutcome, ChannelConfig, ChannelRepo, LEADER_LEASE, Lease, LeaseEpoch, LeaseRepo,
-        NewChannel, NewNotification, Notification, NotificationDetail, NotificationStatus,
-        OutboxRepo,
+        AttemptOutcome, AuditFilter, AuditRepo, ChannelConfig, ChannelRepo, LEADER_LEASE, Lease,
+        LeaseEpoch, LeaseRepo, NewAuditEntry, NewChannel, NewNotification, Notification,
+        NotificationDetail, NotificationStatus, OutboxRepo, PageRequest,
     },
     testkit::TestDeps,
 };
@@ -772,4 +773,82 @@ async fn test_channel_sends_directly() {
             ..
         })
     ));
+}
+
+// ---------------------------------------------------------------------------------------------
+// Janitor
+// ---------------------------------------------------------------------------------------------
+
+async fn audit_at(deps: &TestDeps, at: Timestamp) {
+    deps.store
+        .append_audit(
+            NewAuditEntry {
+                actor_key_id: None,
+                action: "target.create".to_owned(),
+                resource: "target".to_owned(),
+                resource_id: None,
+                diff: None,
+            },
+            at,
+        )
+        .await
+        .unwrap();
+}
+
+async fn audit_count(deps: &TestDeps) -> usize {
+    deps.store
+        .list_audit(&AuditFilter::default(), &PageRequest::default())
+        .await
+        .unwrap()
+        .items
+        .len()
+}
+
+#[tokio::test(start_paused = true)]
+async fn janitor_deletes_expired_rows_only_while_leader() {
+    let deps = TestDeps::following_tokio();
+    let ctx = context(&deps, "a", |_| {});
+    let retention = ctx.config.retention.audit_log;
+    let now = deps.clock.now();
+    audit_at(&deps, now - retention - Duration::from_hours(1)).await;
+    audit_at(&deps, now - retention + Duration::from_mins(150)).await;
+    audit_at(&deps, now).await;
+
+    let (session_tx, session_rx) = watch::channel(None);
+    let cancel = CancellationToken::new();
+    let task = tokio::spawn(janitor::run(Arc::clone(&ctx), session_rx, cancel.clone()));
+
+    // Follower: nothing happens.
+    tokio::time::sleep(Duration::from_hours(2)).await;
+    assert_eq!(audit_count(&deps).await, 3);
+
+    // Leader: the first pass runs at once and deletes only the expired entry...
+    let session = LeaderSession {
+        epoch: LeaseEpoch(1),
+        cancel: CancellationToken::new(),
+    };
+    session_tx.send_replace(Some(session.clone()));
+    wait_until(Duration::from_secs(1), async || {
+        audit_count(&deps).await == 2
+    })
+    .await;
+    // ...and the hourly pass deletes the next one once it expires.
+    wait_until(Duration::from_mins(61), async || {
+        audit_count(&deps).await == 1
+    })
+    .await;
+
+    // Stepped down: expired rows stay.
+    session.cancel.cancel();
+    session_tx.send_replace(None);
+    audit_at(
+        &deps,
+        deps.clock.now() - retention - Duration::from_hours(1),
+    )
+    .await;
+    tokio::time::sleep(Duration::from_hours(3)).await;
+    assert_eq!(audit_count(&deps).await, 2);
+
+    cancel.cancel();
+    task.await.unwrap();
 }
