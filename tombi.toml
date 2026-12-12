@@ -2,7 +2,7 @@
 toml-version = "v1.0.0"
 
 [files]
-exclude = ["target/**", "node_modules/**"]
+exclude = ["target/**", "node_modules/**", "Cargo.lock"]
 
 [format.rules]
 indent-style = "space"
