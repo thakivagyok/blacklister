@@ -150,8 +150,11 @@ The note about repeated notifications in [Restore SQLite](#restore-sqlite) appli
 
 With SQLite and `database.backup_before_migrate = true` (the default), blacklister copies the
 database before it applies migrations to it, to `blacklister-pre-migration-<UTC time>.db` next
-to the database file, that is `/data` in the image. These copies are not removed
-automatically.
+to the database file, that is `/data` in the image. After such a migration, blacklister keeps
+the newest `database.keep_migration_backups` copies (3 by default) and deletes older ones; it
+logs each deletion. Set it to `0` to keep every copy. Only files named exactly
+`blacklister-pre-migration-<UTC time>.db` are deleted: copies you wrote with
+`blacklister db backup` stay until you remove them.
 
 - List them:
 
@@ -161,4 +164,5 @@ automatically.
 
 - Restore one like any other backup (see [Restore SQLite](#restore-sqlite)), using the volume
   path instead of `/backups`.
-- Delete old ones with `busybox rm` as in [Back up SQLite](#back-up-sqlite).
+- Delete one earlier than the next migration would with `busybox rm` as in
+  [Back up SQLite](#back-up-sqlite).

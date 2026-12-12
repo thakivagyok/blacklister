@@ -33,6 +33,10 @@ shutdown_timeout_secs = 30
 max_connections = 10
 # SQLite only: copy the database with VACUUM INTO before applying migrations.
 backup_before_migrate = true
+# SQLite only: after a new pre-migration backup, keep this many of the newest
+# blacklister-pre-migration-*.db files next to the database and delete older ones (0 keeps
+# all, at most 1000). Files written by `blacklister db backup` are never deleted.
+keep_migration_backups = 3
 # Run migrations on start. `blacklister serve --no-migrate` overrides this for one run.
 migrate_on_start = true
 

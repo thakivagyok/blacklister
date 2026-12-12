@@ -716,6 +716,18 @@ in-memory store, SQLite and Postgres.
     `maintenance::tests::pending_migrations_are_applied_after_a_backup` (SQLite crate),
     `wiring::store::tests::backup_copies_the_database_once`.
 
+78. **On SQLite, after a migration that took a new pre-migration backup, only the newest
+    `database.keep_migration_backups` (3; 0 keeps all) files named exactly
+    `blacklister-pre-migration-YYYYMMDDTHHMMSSZ.db` next to the database are kept; files
+    written by `blacklister db backup` and every other file are never deleted, and a failed
+    pruning does not fail the migration.** *Built*.
+
+    Held by `prune_migration_backups` in
+    [`sqlite/src/maintenance.rs`](../crates/storage/sqlite/src/maintenance.rs) and
+    [`wiring/store.rs`](../crates/blacklister/src/wiring/store.rs). Tests:
+    `maintenance::tests::only_exact_backup_names_match` and
+    `maintenance::tests::pruning_keeps_the_newest_backups_and_nothing_else` (SQLite crate).
+
 58. **The leader's janitor applies the `[retention]` periods hourly, deletes dead
     notifications `retention.dead_notifications_days` (30) after their last attempt, and
     prunes listing rows whose address no enabled target covers; it runs only while its

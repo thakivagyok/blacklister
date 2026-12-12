@@ -130,6 +130,9 @@ releases, stop all replicas before you start the new release.
   database file, named `blacklister-pre-migration-<UTC time>.db` (for example
   `blacklister-pre-migration-20261212T000000Z.db`). Nothing is copied when no migration is
   pending or the database is new. Postgres gets no automatic copy; use `pg_dump`.
+- `database.keep_migration_backups` (default `3`, SQLite only): after a migration that wrote a
+  new copy, only this many of the newest pre-migration copies are kept; older ones are deleted
+  and logged. `0` keeps them all.
 
 To migrate in a separate step, for example in a maintenance window:
 

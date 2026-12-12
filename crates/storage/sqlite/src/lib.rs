@@ -31,7 +31,7 @@ use sqlx::{
 };
 
 use self::codec::db;
-pub use self::maintenance::MigrationBackup;
+pub use self::maintenance::{MigrationBackup, prune_migration_backups};
 
 /// Connection settings of a [`SqliteStore`].
 #[derive(Debug, Clone, PartialEq, Eq)]

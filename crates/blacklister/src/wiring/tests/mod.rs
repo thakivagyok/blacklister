@@ -66,6 +66,7 @@ pub(super) fn database_config(url: &str) -> DatabaseConfig {
         url: DatabaseUrl::parse(SecretString::new(url.to_owned())).unwrap(),
         max_connections: NonZeroU32::new(4).unwrap(),
         backup_before_migrate: true,
+        keep_migration_backups: 3,
         migrate_on_start: true,
     }
 }

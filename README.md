@@ -340,7 +340,7 @@ Docker and Kubernetes secrets. Every option is documented in
 | Section | Controls |
 |---|---|
 | `[server]` | listen address, timeouts, body limits, shutdown budget |
-| `[database]` | `sqlite://` or `postgres://` URL, pool size, backup before migrating |
+| `[database]` | `sqlite://` or `postgres://` URL, pool size, backup before migrating and how many such backups to keep |
 | `[dns]` | resolvers, timeouts, cache caps, optional Spamhaus DQS key |
 | `[scan]` | cron and time zone, startup scan, catch-up, concurrency, circuit breaker, mass-clear guard |
 | `[notify]` · `[notify.email]` | retry policy, SMTP, outbound allow-list |

@@ -163,6 +163,8 @@ pub(super) struct RawDatabase {
     pub(super) max_connections: u32,
     #[garde(skip)]
     pub(super) backup_before_migrate: bool,
+    #[garde(range(max = 1000))]
+    pub(super) keep_migration_backups: u32,
     #[garde(skip)]
     pub(super) migrate_on_start: bool,
 }
@@ -174,6 +176,7 @@ impl Default for RawDatabase {
             url_file: None,
             max_connections: 10,
             backup_before_migrate: true,
+            keep_migration_backups: 3,
             migrate_on_start: true,
         }
     }

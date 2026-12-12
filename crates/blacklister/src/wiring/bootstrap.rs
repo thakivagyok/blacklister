@@ -40,10 +40,15 @@ pub(crate) async fn prepare_store(
         {
             MigrationOutcome::Migrated => tracing::info!("database schema is up to date"),
             #[cfg(feature = "sqlite")]
-            MigrationOutcome::BackedUpTo(path) => tracing::info!(
-                backup = %path.display(),
-                "database migrated after a pre-migration backup"
-            ),
+            MigrationOutcome::BackedUpTo { path, pruned } => {
+                tracing::info!(
+                    backup = %path.display(),
+                    "database migrated after a pre-migration backup"
+                );
+                for old in pruned {
+                    tracing::info!(backup = %old.display(), "deleted an old pre-migration backup");
+                }
+            }
         }
     }
     let inserted = seed_catalog(store, &config.dns).await?;

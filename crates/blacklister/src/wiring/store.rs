@@ -25,7 +25,7 @@ use jiff::Timestamp;
 #[cfg(feature = "postgres")]
 use storage_postgres::{PgStore, PgStoreOptions};
 #[cfg(feature = "sqlite")]
-use storage_sqlite::{MigrationBackup, SqliteOptions, SqliteStore};
+use storage_sqlite::{MigrationBackup, SqliteOptions, SqliteStore, prune_migration_backups};
 
 use crate::config::{DatabaseConfig, DatabaseKind};
 
@@ -80,9 +80,15 @@ pub(crate) enum OpenStoreError {
 pub(crate) enum MigrationOutcome {
     /// Migrations ran (or none were pending) without a backup.
     Migrated,
-    /// SQLite: the database was copied to this file before pending migrations were applied.
+    /// SQLite: the database was copied to `path` before pending migrations were applied,
+    /// and the older pre-migration backups in `pruned` were deleted.
     #[cfg(feature = "sqlite")]
-    BackedUpTo(PathBuf),
+    BackedUpTo {
+        /// The new backup.
+        path: PathBuf,
+        /// Older backups deleted to honour `database.keep_migration_backups`.
+        pruned: Vec<PathBuf>,
+    },
 }
 
 /// Opens the backend selected by the scheme of `config.url` (`sqlite:` or
@@ -152,8 +158,9 @@ async fn connect(
 impl AnyStore {
     /// Applies pending migrations. With `config.backup_before_migrate` on a SQLite store,
     /// the database is first copied next to its file with `VACUUM INTO` if it already has
-    /// applied migrations and at least one is pending. Postgres takes no backup (use
-    /// `pg_dump`).
+    /// applied migrations and at least one is pending; after a successful migration only the
+    /// newest `config.keep_migration_backups` of those copies are kept. A failed pruning is
+    /// logged, never fatal. Postgres takes no backup (use `pg_dump`).
     #[cfg_attr(
         not(feature = "sqlite"),
         expect(unused_variables, reason = "only SQLite takes pre-migration backups")
@@ -168,7 +175,17 @@ impl AnyStore {
             Self::Sqlite(store) if config.backup_before_migrate => {
                 let dir = sqlite_backup_dir(config.url.expose());
                 match store.migrate_with_backup(&dir, now).await? {
-                    MigrationBackup::BackedUp(path) => Ok(MigrationOutcome::BackedUpTo(path)),
+                    MigrationBackup::BackedUp(path) => {
+                        let pruned = prune_migration_backups(&dir, config.keep_migration_backups)
+                            .unwrap_or_else(|error| {
+                                tracing::warn!(
+                                    %error,
+                                    "pruning old pre-migration backups failed"
+                                );
+                                Vec::new()
+                            });
+                        Ok(MigrationOutcome::BackedUpTo { path, pruned })
+                    }
                     MigrationBackup::UpToDate | MigrationBackup::NewDatabase => {
                         Ok(MigrationOutcome::Migrated)
                     }

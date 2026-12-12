@@ -126,6 +126,12 @@ pub(crate) struct DatabaseConfig {
         expect(dead_code, reason = "only SQLite takes pre-migration backups")
     )]
     pub(crate) backup_before_migrate: bool,
+    /// SQLite: how many pre-migration backups to keep after taking a new one; 0 keeps all.
+    #[cfg_attr(
+        not(feature = "sqlite"),
+        expect(dead_code, reason = "only SQLite takes pre-migration backups")
+    )]
+    pub(crate) keep_migration_backups: usize,
     /// Run migrations when `serve` starts.
     pub(crate) migrate_on_start: bool,
 }

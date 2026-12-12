@@ -32,9 +32,72 @@ pub enum MigrationBackup {
     BackedUp(PathBuf),
 }
 
+/// File-name prefix of the backups of [`SqliteStore::migrate_with_backup`].
+const BACKUP_PREFIX: &str = "blacklister-pre-migration-";
+/// File-name suffix of the backups of [`SqliteStore::migrate_with_backup`].
+const BACKUP_SUFFIX: &str = ".db";
+
 /// The backup file of [`SqliteStore::migrate_with_backup`] for the time stamp `stamp`.
 fn backup_file_name(dir: &Path, stamp: &str) -> PathBuf {
-    dir.join(format!("blacklister-pre-migration-{stamp}.db"))
+    dir.join(format!("{BACKUP_PREFIX}{stamp}{BACKUP_SUFFIX}"))
+}
+
+/// Whether `name` is exactly the name of a pre-migration backup:
+/// `blacklister-pre-migration-YYYYMMDDTHHMMSSZ.db`.
+fn is_migration_backup(name: &str) -> bool {
+    let Some(stamp) = name
+        .strip_prefix(BACKUP_PREFIX)
+        .and_then(|rest| rest.strip_suffix(BACKUP_SUFFIX))
+    else {
+        return false;
+    };
+    let bytes = stamp.as_bytes();
+    bytes.len() == 16
+        && bytes.iter().enumerate().all(|(index, byte)| match index {
+            8 => *byte == b'T',
+            15 => *byte == b'Z',
+            _ => byte.is_ascii_digit(),
+        })
+}
+
+/// Deletes all but the newest `keep` pre-migration backups in `dir` and returns the deleted
+/// files, oldest first. `keep = 0` keeps every backup.
+///
+/// Only regular files whose name is exactly a pre-migration backup name
+/// (`blacklister-pre-migration-YYYYMMDDTHHMMSSZ.db`) are considered; the time stamp in the
+/// name orders them. Backups written by `blacklister db backup` and every other file are left
+/// alone. A missing `dir` has nothing to prune.
+pub fn prune_migration_backups(dir: &Path, keep: usize) -> Result<Vec<PathBuf>, StoreError> {
+    let io = |action: &str, path: &Path, error: std::io::Error| {
+        StoreError::Backend(format!("cannot {action} {}: {error}", path.display()))
+    };
+    if keep == 0 {
+        return Ok(Vec::new());
+    }
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(io("read", dir, error)),
+    };
+    let mut backups = Vec::new();
+    for entry in entries {
+        let entry = entry.map_err(|error| io("read", dir, error))?;
+        let is_file = entry
+            .file_type()
+            .map_err(|error| io("inspect", &entry.path(), error))?
+            .is_file();
+        if is_file && entry.file_name().to_str().is_some_and(is_migration_backup) {
+            backups.push(entry.path());
+        }
+    }
+    // Same prefix, fixed-width time stamp: the names sort by age.
+    backups.sort();
+    let excess = backups.len().saturating_sub(keep);
+    let pruned: Vec<PathBuf> = backups.into_iter().take(excess).collect();
+    for path in &pruned {
+        std::fs::remove_file(path).map_err(|error| io("delete", path, error))?;
+    }
+    Ok(pruned)
 }
 
 struct LeaseRow {
@@ -415,6 +478,73 @@ mod tests {
                 .await
                 .unwrap();
         columns.iter().any(|name| name == "note")
+    }
+
+    #[test]
+    fn only_exact_backup_names_match() {
+        assert!(is_migration_backup(
+            "blacklister-pre-migration-20261212T000000Z.db"
+        ));
+        for name in [
+            "blacklister-pre-migration-20261212T000000Z.db-wal",
+            "blacklister-pre-migration-20261212T000000.db",
+            "blacklister-pre-migration-2026121xT000000Z.db",
+            "blacklister-pre-migration-latest.db",
+            "blacklister-20261212T000000Z.db",
+            "blacklister.db",
+        ] {
+            assert!(!is_migration_backup(name), "{name}");
+        }
+    }
+
+    #[test]
+    fn pruning_keeps_the_newest_backups_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, name).unwrap();
+            path
+        };
+        let oldest = file("blacklister-pre-migration-20250101T000000Z.db");
+        let older = file("blacklister-pre-migration-20260101T000000Z.db");
+        let newer = file("blacklister-pre-migration-20261201T000000Z.db");
+        let newest = file("blacklister-pre-migration-20261212T000000Z.db");
+        let others = [
+            file("blacklister.db"),
+            file("blacklister-20240101T000000Z.db"),
+            file("blacklister-pre-migration-20200101T000000Z.db.bak"),
+        ];
+        std::fs::create_dir(
+            dir.path()
+                .join("blacklister-pre-migration-20190101T000000Z.db"),
+        )
+        .unwrap();
+
+        assert_eq!(
+            prune_migration_backups(dir.path(), 0).unwrap(),
+            Vec::<PathBuf>::new(),
+            "0 keeps every backup"
+        );
+        assert_eq!(
+            prune_migration_backups(dir.path(), 2).unwrap(),
+            [oldest.clone(), older.clone()]
+        );
+        assert!(!oldest.exists() && !older.exists());
+        assert!(newer.exists() && newest.exists());
+        assert!(others.iter().all(|path| path.exists()));
+        assert!(
+            dir.path()
+                .join("blacklister-pre-migration-20190101T000000Z.db")
+                .is_dir()
+        );
+        assert_eq!(
+            prune_migration_backups(dir.path(), 2).unwrap(),
+            Vec::<PathBuf>::new()
+        );
+        assert_eq!(
+            prune_migration_backups(&dir.path().join("missing"), 1).unwrap(),
+            Vec::<PathBuf>::new()
+        );
     }
 
     #[tokio::test]

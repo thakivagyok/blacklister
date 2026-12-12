@@ -354,6 +354,8 @@ fn convert_database(database: RawDatabase) -> Result<DatabaseConfig, Problem> {
         url: at("database.url", DatabaseUrl::parse(url))?,
         max_connections: non_zero_u32("database.max_connections", database.max_connections)?,
         backup_before_migrate: database.backup_before_migrate,
+        keep_migration_backups: usize::try_from(database.keep_migration_backups)
+            .unwrap_or(usize::MAX),
         migrate_on_start: database.migrate_on_start,
     })
 }
