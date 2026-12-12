@@ -87,8 +87,8 @@ pub(crate) enum MigrationOutcome {
 /// Opens the backend selected by the scheme of `config.url` (`sqlite:` or
 /// `postgres:`/`postgresql:`), creating a missing SQLite file. Does not migrate.
 ///
-/// A scheme whose Cargo feature is disabled is a configuration error
-/// ([`OpenStoreError::BackendDisabled`]).
+/// A scheme whose Cargo feature is disabled is a configuration error (`BackendDisabled`,
+/// which exists only in builds without both backends).
 pub(crate) async fn open_store(config: &DatabaseConfig) -> Result<AnyStore, OpenStoreError> {
     connect(config, true).await
 }
