@@ -31,17 +31,21 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
+use std::net::IpAddr;
+
 use blacklister_core::{
-    domain::RblRef,
+    domain::{Event, EventId, RblId, RblRef, ScanRunId},
     ports::Deps,
     storage::{AuditRepo, NewAuditEntry},
 };
+use jiff::Timestamp;
 use serde::Serialize;
 use utoipa::ToSchema;
 use utoipa_axum::router::OpenApiRouter;
 
 use super::{
     auth::Principal,
+    schemas::{EventSource, EventType, Severity},
     state::{ApiConfig, AppState},
 };
 
@@ -106,7 +110,7 @@ pub(super) async fn audit<D: Deps>(
 pub(crate) struct RblRefDto {
     /// RBL id.
     #[schema(value_type = uuid::Uuid)]
-    pub(crate) id: blacklister_core::domain::RblId,
+    pub(crate) id: RblId,
     /// DNS zone.
     #[schema(example = "zen.spamhaus.org")]
     pub(crate) zone: String,
@@ -120,6 +124,56 @@ impl From<RblRef> for RblRefDto {
             id: rbl.id,
             zone: rbl.zone.to_string(),
             name: rbl.name,
+        }
+    }
+}
+
+/// A recorded event (a listing transition, an RBL health change or a scan failure).
+#[derive(Debug, Clone, PartialEq, Serialize, ToSchema)]
+pub(crate) struct EventDto {
+    /// Event id.
+    #[schema(value_type = uuid::Uuid)]
+    pub(crate) id: EventId,
+    /// Kind of event.
+    #[serde(rename = "type")]
+    pub(crate) kind: EventType,
+    /// When it happened.
+    #[schema(value_type = String, format = DateTime)]
+    pub(crate) occurred_at: Timestamp,
+    /// What produced it.
+    pub(crate) source: EventSource,
+    /// The scan that recorded it, if any.
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub(crate) scan_id: Option<ScanRunId>,
+    /// The address, for listing events.
+    #[schema(value_type = Option<String>, example = "198.51.100.7")]
+    pub(crate) ip: Option<IpAddr>,
+    /// The RBL, for listing and health events.
+    #[schema(value_type = Option<uuid::Uuid>)]
+    pub(crate) rbl_id: Option<RblId>,
+    /// Severity, for listing events.
+    pub(crate) severity: Option<Severity>,
+    /// The type-specific payload (the same `data` object webhooks carry).
+    #[schema(value_type = Object)]
+    pub(crate) data: serde_json::Value,
+}
+
+impl From<Event> for EventDto {
+    fn from(event: Event) -> Self {
+        let data = serde_json::to_value(&event.body)
+            .ok()
+            .and_then(|mut body| body.get_mut("data").map(serde_json::Value::take))
+            .unwrap_or(serde_json::Value::Null);
+        Self {
+            id: event.id(),
+            kind: event.kind().into(),
+            occurred_at: event.occurred_at(),
+            source: event.source.into(),
+            scan_id: event.scan_id,
+            ip: event.ip(),
+            rbl_id: event.rbl_id(),
+            severity: event.severity().map(Into::into),
+            data,
         }
     }
 }
