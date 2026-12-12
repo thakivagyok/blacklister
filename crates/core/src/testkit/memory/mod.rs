@@ -30,8 +30,8 @@ use crate::{
         TargetSet, coalesce,
     },
     storage::{
-        ApiKey, AuditEntry, Channel, Cursor, DeliveryAttempt, LEADER_LEASE, Lease, LeaseEpoch,
-        LeaseRepo, ListingState, MaintenanceRepo, NewNotification, Notification,
+        ApiKey, AuditEntry, Channel, ClaimToken, Cursor, DeliveryAttempt, LEADER_LEASE, Lease,
+        LeaseEpoch, LeaseRepo, ListingState, MaintenanceRepo, NewNotification, Notification,
         NotificationStatus, Page, PageRequest, ProbeRecord, Rbl, RetentionPolicy, RetentionReport,
         ScanRun, StoreError, Target,
     },
@@ -70,6 +70,9 @@ struct State {
     events: BTreeMap<EventId, Event>,
     channels: BTreeMap<ChannelId, Channel>,
     notifications: BTreeMap<NotificationId, Notification>,
+    /// The current claim token of each row ever claimed. Tokens come from `seq`, so a row
+    /// never gets the same token twice.
+    claims: BTreeMap<NotificationId, ClaimToken>,
     attempts: Vec<DeliveryAttempt>,
     keys: BTreeMap<ApiKeyId, ApiKey>,
     leases: BTreeMap<String, Lease>,

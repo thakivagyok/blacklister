@@ -24,9 +24,10 @@ use crate::{
     },
     ports::{Clock, DeliveryOutcome},
     storage::{
-        AttemptOutcome, AuditFilter, AuditRepo, ChannelConfig, ChannelRepo, LEADER_LEASE, Lease,
-        LeaseEpoch, LeaseRepo, NewAuditEntry, NewChannel, NewNotification, Notification,
-        NotificationDetail, NotificationStatus, OutboxRepo, PageRequest,
+        AttemptOutcome, AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelPatch,
+        ChannelRepo, LEADER_LEASE, Lease, LeaseEpoch, LeaseRepo, MarkOutcome, NewAuditEntry,
+        NewChannel, NewNotification, Notification, NotificationDetail, NotificationStatus,
+        OutboxRepo, PageRequest,
     },
     testkit::TestDeps,
 };
@@ -558,10 +559,9 @@ async fn goes_dead_after_max_attempts_and_revive_redelivers() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn permanent_failures_and_disabled_channels_go_dead_at_once() {
+async fn permanent_failures_go_dead_at_once() {
     let outbox = Outbox::start(|_| {}).await;
-    let enabled = outbox.channel(true).await;
-    let disabled = outbox.channel(false).await;
+    let channel = outbox.channel(true).await;
     outbox
         .deps
         .notifier
@@ -569,20 +569,166 @@ async fn permanent_failures_and_disabled_channels_go_dead_at_once() {
             error: "404 Not Found".to_owned(),
             http_status: Some(404),
         });
-    let rejected = outbox.enqueue(enabled).await;
-    let unsendable = outbox.enqueue(disabled).await;
+    let rejected = outbox.enqueue(channel).await;
 
     outbox
         .wait_status(rejected, NotificationStatus::Dead, Duration::from_secs(1))
         .await;
-    outbox
-        .wait_status(unsendable, NotificationStatus::Dead, Duration::from_secs(1))
-        .await;
     let row = outbox.row(rejected).await;
     assert_eq!((row.attempts, row.last_http_status), (1, Some(404)));
-    let row = outbox.row(unsendable).await;
-    assert_eq!(row.last_error.as_deref(), Some("channel disabled"));
     assert_eq!(outbox.deps.notifier.sent_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn disabled_channels_keep_their_notifications_until_re_enabled() {
+    let outbox = Outbox::start(|_| {}).await;
+    let channel = outbox.channel(false).await;
+    let queued = outbox.enqueue(channel).await;
+
+    tokio::time::sleep(Duration::from_mins(10)).await;
+    let row = outbox.row(queued).await;
+    assert_eq!(
+        (row.status, row.attempts, row.last_error),
+        (NotificationStatus::Pending, 0, None)
+    );
+    assert_eq!(outbox.deps.notifier.sent_count(), 0);
+    let counts = outbox.deps.store.outbox_counts().await.unwrap();
+    assert_eq!((counts.pending, counts.paused, counts.dead), (1, 1, 0));
+
+    let enable = ChannelPatch {
+        enabled: Some(true),
+        ..ChannelPatch::default()
+    };
+    outbox
+        .deps
+        .store
+        .update_channel(channel, enable, outbox.deps.clock.now())
+        .await
+        .unwrap();
+    // Picked up by the next poll, without a wake-up.
+    outbox
+        .wait_status(
+            queued,
+            NotificationStatus::Delivered,
+            outbox.ctx.config.outbox.poll_interval * 2,
+        )
+        .await;
+    assert_eq!(outbox.row(queued).await.attempts, 1);
+    assert_eq!(outbox.deps.notifier.sent_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_disabled_after_the_claim_gets_its_row_back() {
+    let outbox = Outbox::start(|_| {}).await;
+    outbox.session.cancel.cancel(); // keep the dispatcher out of the way while staging
+    tokio::task::yield_now().await;
+    let channel = outbox.channel(true).await;
+    let id = outbox.enqueue(channel).await;
+
+    // The row is claimed while the channel is enabled; it is disabled before the send.
+    let mut claimed = outbox
+        .deps
+        .store
+        .claim_notifications(
+            outbox.session.epoch,
+            10,
+            outbox.deps.clock.now(),
+            outbox.ctx.config.outbox.claim_lease,
+        )
+        .await
+        .unwrap();
+    assert_eq!(claimed.len(), 1);
+    let disable = ChannelPatch {
+        enabled: Some(false),
+        ..ChannelPatch::default()
+    };
+    outbox
+        .deps
+        .store
+        .update_channel(channel, disable, outbox.deps.clock.now())
+        .await
+        .unwrap();
+
+    outbox::deliver(
+        Arc::clone(&outbox.ctx),
+        outbox.session.epoch,
+        claimed.remove(0),
+    )
+    .await;
+    let detail = outbox.detail(id).await;
+    let row = detail.notification;
+    assert_eq!(
+        (row.status, row.attempts, row.locked_until, row.last_error),
+        (NotificationStatus::Pending, 0, None, None)
+    );
+    assert!(detail.attempts.is_empty(), "a release records no attempt");
+    assert_eq!(outbox.deps.notifier.sent_count(), 0);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_late_result_does_not_overwrite_a_newer_claim() {
+    // Polls rarely, so that only the test reclaims the row while the slow send runs.
+    let outbox = Outbox::start(|config| {
+        config.outbox.poll_interval = Duration::from_hours(1);
+        config.outbox.claim_lease = Duration::from_secs(10);
+    })
+    .await;
+    outbox.deps.notifier.set_latency(Duration::from_secs(60));
+    outbox
+        .deps
+        .notifier
+        .push_outcome(DeliveryOutcome::permanent("410 Gone"));
+    let channel = outbox.channel(true).await;
+    let id = outbox.enqueue(channel).await;
+    outbox
+        .wait_status(id, NotificationStatus::Sending, Duration::from_secs(1))
+        .await;
+
+    // The send outlives its claim; another dispatcher reclaims the row and is still sending.
+    tokio::time::sleep(Duration::from_secs(15)).await;
+    let newer = outbox
+        .deps
+        .store
+        .claim_notifications(
+            outbox.session.epoch,
+            10,
+            outbox.deps.clock.now(),
+            Duration::from_hours(1),
+        )
+        .await
+        .unwrap();
+    assert_eq!(newer.len(), 1);
+
+    // The late result of the first send is not recorded.
+    tokio::time::sleep(Duration::from_mins(1)).await;
+    assert_eq!(outbox.deps.notifier.sent_count(), 1);
+    let detail = outbox.detail(id).await;
+    assert_eq!(detail.notification.status, NotificationStatus::Sending);
+    assert_eq!(detail.notification.attempts, 2);
+    assert!(
+        detail.attempts.is_empty(),
+        "the stale attempt left no trace"
+    );
+
+    // The newer claim still owns the outcome.
+    let recorded = outbox
+        .deps
+        .store
+        .mark_delivered(
+            outbox.session.epoch,
+            newer[0].claim(),
+            AttemptRecord {
+                started_at: outbox.deps.clock.now(),
+                duration: Duration::from_millis(5),
+                http_status: Some(204),
+                error: None,
+            },
+            outbox.deps.clock.now(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(recorded, MarkOutcome::Recorded);
+    assert_eq!(outbox.row(id).await.status, NotificationStatus::Delivered);
 }
 
 #[tokio::test(start_paused = true)]

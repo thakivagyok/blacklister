@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH due AS (\n                 SELECT id FROM notifications\n                 WHERE (status = 'pending' AND next_attempt_at <= $1)\n                    OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1))\n                 ORDER BY next_attempt_at, id\n                 LIMIT $2\n                 FOR UPDATE SKIP LOCKED\n             )\n             UPDATE notifications AS n\n             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1\n             FROM due\n             WHERE n.id = due.id\n             RETURNING n.id, n.channel_id, n.dedupe_key, n.payload, n.status, n.attempts,\n                       n.next_attempt_at, n.locked_until, n.last_error, n.last_http_status,\n                       n.created_at, n.delivered_at",
+  "query": "WITH due AS (\n                 SELECT id FROM notifications\n                 WHERE ((status = 'pending' AND next_attempt_at <= $1)\n                        OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1)))\n                   AND EXISTS (SELECT FROM channels AS c\n                               WHERE c.id = notifications.channel_id AND c.enabled)\n                 ORDER BY next_attempt_at, id\n                 LIMIT $2\n                 FOR UPDATE SKIP LOCKED\n             )\n             UPDATE notifications AS n\n             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1,\n                 claim_seq = n.claim_seq + 1\n             FROM due\n             WHERE n.id = due.id\n             RETURNING n.id, n.channel_id, n.dedupe_key, n.payload, n.status, n.attempts,\n                       n.next_attempt_at, n.locked_until, n.last_error, n.last_http_status,\n                       n.created_at, n.delivered_at, n.claim_seq",
   "describe": {
     "columns": [
       {
@@ -134,6 +134,17 @@
             "name": "delivered_at"
           }
         }
+      },
+      {
+        "ordinal": 12,
+        "name": "claim_seq",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "notifications",
+            "name": "claim_seq"
+          }
+        }
       }
     ],
     "parameters": {
@@ -155,8 +166,9 @@
       true,
       true,
       false,
-      true
+      true,
+      false
     ]
   },
-  "hash": "7c6489125e3cc71995263aa94a159f346c251b1fd69bcc43fd346918f41719e8"
+  "hash": "67701c7d1eab93886eaf5e0be61acaa4cf9504abe9d30e8ff4c4300c16bd672a"
 }

@@ -11,13 +11,14 @@ use blacklister_core::{
     },
     storage::{
         ApiKey, ApiKeyPatch, AttemptRecord, AuditEntry, AuditFilter, AuditRepo, BatchOutcome,
-        Channel, ChannelPatch, ChannelRepo, EventFilter, EventRepo, FinalizeRun, ImportOutcome,
-        KeyRepo, Lease, LeaseEpoch, LeaseRepo, ListingFilter, ListingState, ListingStats,
-        MaintenanceRepo, NewApiKey, NewAuditEntry, NewChannel, NewNotification, NewRbl, NewScanRun,
-        NewTarget, Notification, NotificationDetail, NotificationListFilter, OutboxCounts,
-        OutboxRepo, Page, PageRequest, ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblRepo,
-        RblUpdate, RetentionPolicy, RetentionReport, ScanFilter, ScanRepo, ScanRun, StateRepo,
-        StoreError, Target, TargetFilter, TargetPatch, TargetRepo, WriteBatch,
+        Channel, ChannelPatch, ChannelRepo, ClaimedNotification, EventFilter, EventRepo,
+        FinalizeRun, ImportOutcome, KeyRepo, Lease, LeaseEpoch, LeaseRepo, ListingFilter,
+        ListingState, ListingStats, MaintenanceRepo, MarkOutcome, NewApiKey, NewAuditEntry,
+        NewChannel, NewNotification, NewRbl, NewScanRun, NewTarget, Notification,
+        NotificationClaim, NotificationDetail, NotificationListFilter, OutboxCounts, OutboxRepo,
+        Page, PageRequest, ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblRepo, RblUpdate,
+        RetentionPolicy, RetentionReport, ScanFilter, ScanRepo, ScanRun, StateRepo, StoreError,
+        Target, TargetFilter, TargetPatch, TargetRepo, WriteBatch,
     },
 };
 use jiff::Timestamp;
@@ -327,24 +328,24 @@ delegate_to_backend! {
             limit: u32,
             now: Timestamp,
             lease: Duration,
-        ) -> Result<Vec<Notification>, StoreError>;
+        ) -> Result<Vec<ClaimedNotification>, StoreError>;
         fn mark_delivered(
             &self,
             epoch: LeaseEpoch,
-            id: NotificationId,
+            claim: NotificationClaim,
             attempt: AttemptRecord,
             now: Timestamp,
-        ) -> Result<(), StoreError>;
+        ) -> Result<MarkOutcome, StoreError>;
         fn mark_retry(
             &self,
             epoch: LeaseEpoch,
-            id: NotificationId,
+            claim: NotificationClaim,
             next_attempt_at: Timestamp,
             attempt: AttemptRecord,
-        ) -> Result<(), StoreError>;
-        fn mark_dead(&self, epoch: LeaseEpoch, id: NotificationId, attempt: AttemptRecord)
-            -> Result<(), StoreError>;
-        fn release_notifications(&self, epoch: LeaseEpoch, ids: &[NotificationId])
+        ) -> Result<MarkOutcome, StoreError>;
+        fn mark_dead(&self, epoch: LeaseEpoch, claim: NotificationClaim, attempt: AttemptRecord)
+            -> Result<MarkOutcome, StoreError>;
+        fn release_notifications(&self, epoch: LeaseEpoch, claims: &[NotificationClaim])
             -> Result<u64, StoreError>;
         fn revive_notification(&self, id: NotificationId, now: Timestamp)
             -> Result<Notification, StoreError>;

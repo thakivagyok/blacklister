@@ -68,8 +68,8 @@ async fn concurrent_claims_never_return_the_same_row() {
                 if batch.is_empty() {
                     return claimed;
                 }
-                assert!(batch.iter().all(|row| row.attempts == 1));
-                claimed.extend(batch.iter().map(|row| row.id));
+                assert!(batch.iter().all(|row| row.notification.attempts == 1));
+                claimed.extend(batch.iter().map(|row| row.notification.id));
             }
         });
     }
