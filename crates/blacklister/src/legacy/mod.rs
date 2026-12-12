@@ -9,22 +9,10 @@
 //!
 //! The module exists only with the `sqlite` feature: the old database is a SQLite file.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used through `wiring::commands`, whose stubs the integrator implements"
-    )
-)]
-
 mod import;
 mod plan;
 mod reader;
 
-#[cfg_attr(
-    not(test),
-    expect(unused_imports, reason = "called by the wiring facade")
-)]
 pub(crate) use self::import::import;
 pub(crate) use self::reader::read_database;
 pub(crate) use self::{

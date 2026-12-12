@@ -1,13 +1,5 @@
 //! `keys create` and `keys list`.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used through `wiring::commands`, whose stubs the integrator implements"
-    )
-)]
-
 use std::{collections::BTreeSet, fmt::Write as _};
 
 use blacklister_core::storage::{

@@ -14,12 +14,6 @@
 //! Environment variables use a double underscore for nesting:
 //! `BLACKLISTER_DNS__TIMEOUT_MS=3000`, `BLACKLISTER_SECURITY__PEPPER_FILES__P1=/run/secrets/p`.
 
-#![expect(
-    dead_code,
-    reason = "settings are read by the server, engine, DNS and notification wiring, which the \
-              integrator connects through `wiring::commands`"
-)]
-
 mod load;
 mod raw;
 mod secret;
@@ -75,10 +69,25 @@ pub(crate) struct ServerConfig {
     /// Address of the API, `/docs`, `/livez` and `/readyz`.
     pub(crate) listen: SocketAddr,
     /// Request timeout (SSE streams are exempt).
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "read by the HTTP API (`crate::api`), merged separately"
+        )
+    )]
     pub(crate) request_timeout: Duration,
     /// Body limit of ordinary requests.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) body_limit_bytes: usize,
     /// Body limit of `POST /targets/import`.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) import_body_limit_bytes: usize,
     /// Total graceful-shutdown budget.
     pub(crate) shutdown_timeout: Duration,
@@ -129,6 +138,10 @@ pub(crate) struct DatabaseConfig {
     /// Pool size.
     pub(crate) max_connections: NonZeroU32,
     /// SQLite: `VACUUM INTO` backup before migrations.
+    #[cfg_attr(
+        not(feature = "sqlite"),
+        expect(dead_code, reason = "only SQLite takes pre-migration backups")
+    )]
     pub(crate) backup_before_migrate: bool,
     /// Run migrations when `serve` starts.
     pub(crate) migrate_on_start: bool,
@@ -155,6 +168,10 @@ pub(crate) struct DnsSettings {
 
 /// Defaults for RBLs created without explicit limits.
 #[derive(Debug, Clone, Copy)]
+#[expect(
+    dead_code,
+    reason = "read by the HTTP API (`POST /rbls`), merged separately"
+)]
 pub(crate) struct RblDefaults {
     /// Listed observations required before a listing is reported.
     pub(crate) confirm_listed: NonZeroU8,
@@ -186,8 +203,20 @@ pub(crate) struct ScanSettings {
     /// Interval of health probes between scans.
     pub(crate) health_probe_interval: Duration,
     /// Largest accepted target blocks.
+    #[cfg_attr(
+        all(not(test), not(feature = "sqlite")),
+        expect(
+            dead_code,
+            reason = "read by `import-legacy` (feature `sqlite`) and by the HTTP API, which is \
+                      merged separately"
+        )
+    )]
     pub(crate) cidr_limits: CidrLimits,
     /// Defaults of new RBLs.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) rbl_defaults: RblDefaults,
 }
 
@@ -234,14 +263,38 @@ pub(crate) struct SecuritySettings {
     /// Channel-secret encryption keys; the active one seals new secrets.
     pub(crate) encryption_keys: EncryptionKeyring,
     /// Reverse proxies whose forwarding headers are trusted.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) trusted_proxies: Vec<IpNet>,
     /// Accept private and reserved targets (tests only).
+    #[cfg_attr(
+        not(feature = "sqlite"),
+        expect(
+            dead_code,
+            reason = "read by `import-legacy` (feature `sqlite`) and by the HTTP API, which is \
+                      merged separately"
+        )
+    )]
     pub(crate) allow_private_targets: bool,
     /// Requests per minute per client address.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) rate_limit_per_ip_per_minute: NonZeroU32,
     /// Requests per minute per API key.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) rate_limit_per_key_per_minute: NonZeroU32,
     /// Failed authentications per minute per client address.
+    #[expect(
+        dead_code,
+        reason = "read by the HTTP API (`crate::api`), merged separately"
+    )]
     pub(crate) auth_failure_limit_per_minute: NonZeroU32,
 }
 
@@ -263,6 +316,13 @@ pub(crate) struct LegacySettings {
     /// accept the key imported by `import-legacy`.
     pub(crate) enabled: bool,
     /// The old `API_KEY`, used by `import-legacy` when `--api-key` is not given.
+    #[cfg_attr(
+        all(not(test), not(feature = "sqlite")),
+        expect(
+            dead_code,
+            reason = "read by `import-legacy`, which needs feature `sqlite`"
+        )
+    )]
     pub(crate) api_key: Option<SecretString>,
 }
 

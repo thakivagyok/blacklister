@@ -213,6 +213,13 @@ impl Templates {
 
 /// Checks that `source` compiles as a template of `kind`, with the same syntax and escaping
 /// as the built-in one. Used to validate per-channel overrides before they are saved.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "per-channel template overrides are a v1.1 API feature (plan section 15)"
+    )
+)]
 pub(crate) fn compile_check(kind: TemplateKind, source: &str) -> Result<(), TemplateError> {
     let env = environment();
     env.template_from_named_str(kind.name(), source)

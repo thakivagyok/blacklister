@@ -6,16 +6,15 @@
 //!   plus older keys (used for both encryption keys and API-key peppers), and secret rotation.
 //! - [`envelope`]: sealing and opening one channel secret.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used through `wiring::commands`, whose stubs the integrator implements"
-    )
-)]
-
 // TODO(api agent): delete `apikey_local` and use `crate::crypto::apikey` (same functions)
 // once the API milestone lands; `cli::keys` and `legacy` are the only callers.
+#[cfg_attr(
+    all(not(test), not(feature = "sqlite")),
+    expect(
+        dead_code,
+        reason = "`LEGACY_KEY_ID` is only used by `import-legacy` (feature `sqlite`)"
+    )
+)]
 pub(crate) mod apikey_local;
 pub(crate) mod envelope;
 pub(crate) mod keyring;
