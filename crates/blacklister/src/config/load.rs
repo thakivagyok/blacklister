@@ -36,9 +36,9 @@ use crate::crypto::keyring::{EncryptionKey, KeyId, Keyring, KeyringError, Pepper
 /// Prefix of the environment variables.
 pub(crate) const ENV_PREFIX: &str = "BLACKLISTER_";
 
-/// Environment variables with the prefix that are command line options, not configuration
-/// keys (lowercase, after the prefix).
-const ENV_IGNORED: [&str; 2] = ["config", "log_format"];
+/// Environment variables with the prefix that are not configuration keys (lowercase, after
+/// the prefix): command line options, and the image tag the compose file reads.
+const ENV_IGNORED: [&str; 3] = ["config", "log_format", "version"];
 
 /// Where the configuration comes from.
 #[derive(Debug, Clone, Default)]

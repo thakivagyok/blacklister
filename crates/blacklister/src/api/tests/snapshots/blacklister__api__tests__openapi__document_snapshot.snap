@@ -1,6 +1,6 @@
 ---
 source: crates/blacklister/src/api/tests/openapi.rs
-expression: document(&app).await
+expression: document
 ---
 {
   "components": {
@@ -3901,7 +3901,7 @@ expression: document(&app).await
       "name": "MIT"
     },
     "title": "blacklister",
-    "version": "0.1.0"
+    "version": "[version]"
   },
   "openapi": "3.1.0",
   "paths": {

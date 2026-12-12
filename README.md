@@ -379,9 +379,9 @@ blacklister healthcheck        container health probe
   in constant time. Channel secrets are sealed with AES-256-GCM.
 - Outgoing webhooks are HTTPS only, resolved through your resolver, checked against
   private ranges and pinned to the checked address, so DNS rebinding cannot redirect them.
-- Releases are cut by release-plz from Conventional Commits and published for
-  `linux/amd64` and `linux/arm64` as a static musl binary on distroless. Each image ships
-  with an SBOM and provenance, is scanned with Grype and signed keylessly with cosign:
+- Releases use calendar versions (`v2026.12.0`) and are published for `linux/amd64` and
+  `linux/arm64` as a static musl binary on distroless. Each image ships with an SBOM and
+  provenance, is scanned with Grype and signed keylessly with cosign:
 
 ```sh
 cosign verify ghcr.io/thakivagyok/blacklister:latest \

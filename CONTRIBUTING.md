@@ -65,7 +65,7 @@ ship one release after the code stops using the old shape.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org):
   `type(scope): summary` with types `feat`, `fix`, `perf`, `refactor`, `docs`, `test`,
   `build`, `ci`, `chore`, `style`, `revert`; breaking changes use `!` or a
-  `BREAKING CHANGE:` footer. Releases and the changelog are generated from them.
+  `BREAKING CHANGE:` footer. Release notes are generated from them.
 - **No `Co-authored-by` trailers, in any case.** The commit-msg hook, CI (every commit,
   the PR title and the PR body) and the squash-merge setting all reject or avoid them.
   This includes trailers added automatically by tools; remove them before committing.
@@ -90,6 +90,15 @@ The same checks run locally (`prek`) and in CI, so a green hook run predicts a g
 - Documentation goes where [AGENTS.md](AGENTS.md#where-a-piece-of-writing-belongs) says:
   a design choice gets an entry in `docs/decisions.md`, a behaviour change updates
   `docs/requirements.md`, and a new alert gets a runbook section.
+
+## Releasing
+
+Maintainers release from GitHub: Actions → Release → Run workflow, on `main`. The workflow
+picks the next calendar version (`vYYYY.M.N`, UTC; `N` counts releases within the month from
+0), writes the notes from the Conventional Commits since the previous release, creates the tag
+and the GitHub release, and builds, scans, signs and tags the image. The binary reports that
+version (`blacklister --version`); local builds report the crate version with `-dev`. The
+crate versions in `Cargo.toml` are not the release version and are not bumped.
 
 ## Reporting security issues
 

@@ -118,6 +118,7 @@ fn operations_mut(item: &mut PathItem) -> impl Iterator<Item = &mut Operation> {
 /// Final touches once all paths are known: every operation that requires authentication
 /// documents the shared `401`/`403`/`429`/`500` responses.
 pub(crate) fn finalize(mut document: openapi::OpenApi) -> openapi::OpenApi {
+    crate::VERSION.clone_into(&mut document.info.version);
     for item in document.paths.paths.values_mut() {
         for operation in operations_mut(item) {
             let secured = operation

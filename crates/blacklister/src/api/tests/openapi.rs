@@ -33,7 +33,11 @@ fn concrete(path: &str) -> String {
 #[tokio::test]
 async fn document_snapshot() {
     let app = TestApp::new().await;
-    insta::assert_json_snapshot!(document(&app).await);
+    let mut document = document(&app).await;
+    // The version differs between local and release builds; it is checked on its own.
+    assert_eq!(document["info"]["version"], crate::VERSION);
+    document["info"]["version"] = "[version]".into();
+    insta::assert_json_snapshot!(document);
 }
 
 #[tokio::test]

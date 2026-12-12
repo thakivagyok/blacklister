@@ -39,7 +39,8 @@ are not proposed again as new ideas. What the system must do today is in
 | [0014](#0014-allowlisted-internal-webhook-receivers-may-use-plain-http) | Allowlisted internal webhook receivers may use plain http | Accepted, built |
 | [0015](#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface) | The compose stack publishes metrics on the host loopback interface | Accepted, built |
 | [0016](#0016-spamhaus-zen-stays-enabled-by-default-with-its-terms-documented) | Spamhaus ZEN stays enabled by default, with its terms documented | Accepted, built |
-| [0017](#0017-release-automation-authenticates-as-a-github-app) | Release automation authenticates as a GitHub App | Accepted, not built |
+| [0017](#0017-release-automation-authenticates-as-a-github-app) | Release automation authenticates as a GitHub App | Superseded by 0018 |
+| [0018](#0018-releases-use-calendar-versions-and-are-cut-by-hand-with-the-built-in-token) | Releases use calendar versions and are cut by hand with the built-in token | Accepted, built |
 
 ---
 
@@ -501,6 +502,10 @@ Lints the format but not the trailer rule either.
 
 If the repository stops squash-merging.
 
+**Note (2026-12-12):** release-plz is gone; cocogitto also writes the release notes. Versions
+and tags come from the Release workflow, see
+[0018](#0018-releases-use-calendar-versions-and-are-cut-by-hand-with-the-built-in-token).
+
 ---
 
 ## 0011. The HTTP API is generic over Deps
@@ -763,7 +768,7 @@ If Spamhaus changes its terms, or blacklister is offered as a hosted service.
 
 ## 0017. Release automation authenticates as a GitHub App
 
-**Status:** Accepted, not built · **Date:** 2026-12-12 · **Decided by:** thakivagyok
+**Status:** Superseded by [0018](#0018-releases-use-calendar-versions-and-are-cut-by-hand-with-the-built-in-token) · **Date:** 2026-12-12 · **Decided by:** thakivagyok
 
 ### Context
 
@@ -799,3 +804,57 @@ If release-plz or GitHub offers a token that starts workflows without an App.
 **Note (2026-12-12):** `actions/create-github-app-token` v3 deprecates `app-id` in favour of
 `client-id`, so the variable is `RELEASE_APP_CLIENT_ID`, holding the App's client ID, not
 `RELEASE_APP_ID`. The release jobs are skipped while it is unset.
+
+---
+
+## 0018. Releases use calendar versions and are cut by hand with the built-in token
+
+**Status:** Accepted, built · **Date:** 2026-12-12 · **Decided by:** thakivagyok ·
+**Supersedes:** [0017](#0017-release-automation-authenticates-as-a-github-app)
+
+### Context
+
+Releases were to be cut by release-plz: a release pull request with a semver bump and a
+changelog, merged to tag, with the tag building the image. That needed a GitHub App
+([0017](#0017-release-automation-authenticates-as-a-github-app)), because events made with the
+built-in `GITHUB_TOKEN` start no other workflows. The App did not exist, so nothing was ever
+released and `latest` on ghcr.io still pointed at an image of the earlier application. The
+owner asked for a release by calendar version.
+
+### Decision
+
+- Versions are `YYYY.M.N` in UTC, tagged `vYYYY.M.N`: `N` counts releases within the month
+  from 0. The form is valid semver, so Cargo, the image tags and the release badge accept it.
+- A maintainer runs the Release workflow by hand on `main`. It picks the next free version
+  from the tags, writes the notes from the Conventional Commits since the previous release
+  with cocogitto, creates the tag and the GitHub release with `GITHUB_TOKEN`, and calls the
+  image workflow directly for that version, so no App is needed.
+- The version is compiled into the binary from the image build (`BLACKLISTER_BUILD_VERSION`).
+  The crate versions in `Cargo.toml` are not the release version and are not bumped; local
+  builds report them with `-dev`.
+- Image tags: `vYYYY.M.N`, `vYYYY.M`, `latest` and `sha-<short commit>`.
+
+### Rejected: release-plz with a GitHub App
+
+It needs credentials outside the repository and supports only semver.
+
+### Rejected: semver
+
+The project has no library consumers and is deployed as one image, so a version that says
+when it was built is more useful to an operator than one that claims compatibility. Breaking
+changes are still marked by Conventional Commits and show in the release notes.
+
+### Rejected: bumping `Cargo.toml` in a release commit
+
+It would push to `main` from CI and change the OpenAPI snapshot on every release, for a
+number that only the binary needs.
+
+### Consequences
+
+- Releases happen when someone runs the workflow, not on every merge.
+- No changelog file is kept in the repository; the release notes on GitHub are the record.
+- A version number does not say whether an upgrade is breaking; the notes do.
+
+### When to revisit
+
+If blacklister is published as a crate, or releases should follow every merge.

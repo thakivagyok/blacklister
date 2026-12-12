@@ -1,7 +1,6 @@
-# cocogitto: Conventional Commits enforcement only.
-# Versioning, tagging, changelog and GitHub releases belong to release-plz
-# (see release-plz.toml); do not add bump hooks or a changelog section here,
-# they would conflict with it.
+# cocogitto: Conventional Commits enforcement, and the release notes that
+# .github/workflows/release.yml writes with `cog changelog`. Versions are calendar
+# versions picked by that workflow, so no bump hooks here.
 
 ignore_merge_commits = true
 from_latest_tag = false

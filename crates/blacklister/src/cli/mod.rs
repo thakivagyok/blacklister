@@ -27,7 +27,7 @@ use crate::{
 #[derive(Debug, Parser)]
 #[command(
     name = "blacklister",
-    version,
+    version = crate::VERSION,
     propagate_version = true,
     max_term_width = 100
 )]

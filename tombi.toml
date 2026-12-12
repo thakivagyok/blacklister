@@ -16,7 +16,7 @@ array-values-order.enabled = false
 table-keys-order.enabled = false
 
 # The SchemaStore Cargo schema declares TOML v1.1 (multi-line inline tables); keep the
-# manifests v1.0 so every TOML parser in the toolchain (cargo-deny, release-plz, dependabot)
+# manifests v1.0 so every TOML parser in the toolchain (cargo-deny, dependabot)
 # reads them.
 [[schemas]]
 toml-version = "v1.0.0"

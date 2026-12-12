@@ -28,12 +28,16 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 
 COPY . .
 
+# The release version (e.g. 2026.12.0), compiled into the binary; "dev" keeps the crate
+# version with a -dev suffix.
+ARG VERSION=dev
 ENV SQLX_OFFLINE=true \
     CARGO_INCREMENTAL=0
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/usr/local/cargo/git \
     --mount=type=cache,target=/src/target,id=blacklister-target-${TARGETARCH} \
     set -eu; \
+    if [ "${VERSION}" != dev ]; then export BLACKLISTER_BUILD_VERSION="${VERSION}"; fi; \
     case "${TARGETARCH}" in \
         amd64) target=x86_64-unknown-linux-musl ;; \
         arm64) target=aarch64-unknown-linux-musl ;; \
