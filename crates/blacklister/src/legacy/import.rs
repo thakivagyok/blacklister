@@ -23,7 +23,7 @@ use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 
 use super::plan::{ImportPlan, LegacyTransition, SkipReason, TransitionKind};
-use crate::crypto::{apikey_local as apikey, keyring::PepperRing};
+use crate::crypto::{apikey, keyring::PepperRing};
 
 /// Events written per transaction.
 const BATCH_SIZE: usize = 500;

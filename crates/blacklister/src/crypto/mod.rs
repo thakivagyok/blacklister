@@ -7,17 +7,6 @@
 //!   plus older keys (used for both encryption keys and API-key peppers), and secret rotation.
 //! - [`envelope`]: sealing and opening one channel secret.
 
-#![cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "used through `wiring::commands`, whose stubs the integrator implements"
-    )
-)]
-
-// TODO(integrator): switch `cli::keys` and `legacy` to `apikey` with `keyring::PepperRing`,
-// then delete `apikey_local`.
 pub(crate) mod apikey;
-pub(crate) mod apikey_local;
 pub(crate) mod envelope;
 pub(crate) mod keyring;

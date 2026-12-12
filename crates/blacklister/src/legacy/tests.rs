@@ -28,7 +28,7 @@ use super::{
 use crate::{
     config::SecretString,
     crypto::{
-        apikey_local as apikey,
+        apikey,
         keyring::{KeyId, Keyring, Pepper, PepperRing},
     },
 };

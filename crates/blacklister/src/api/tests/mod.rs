@@ -34,7 +34,7 @@ use super::{
     secrets::fake::FakeSealer,
     state::{ApiConfig, ApiSecrets, AppState},
 };
-use crate::crypto::apikey::{self, Pepper, PepperRing};
+use crate::crypto::apikey::{self, testing::pepper_ring};
 
 /// The legacy key every test app accepts.
 pub(crate) const LEGACY_KEY: &str = "legacy-secret-key";
@@ -58,10 +58,7 @@ pub(crate) struct TestApp {
 
 fn secrets() -> ApiSecrets {
     ApiSecrets {
-        peppers: PepperRing::new(
-            Pepper::new("p2", b"test-pepper-two".to_vec()),
-            vec![Pepper::new("p1", b"test-pepper-one".to_vec())],
-        ),
+        peppers: pepper_ring(&[("p2", b"test-pepper-two"), ("p1", b"test-pepper-one")]),
         legacy_key: Some(LEGACY_KEY.as_bytes().to_vec()),
     }
 }
@@ -124,7 +121,7 @@ impl TestApp {
     /// Creates a key directly in the store and returns its token.
     pub(crate) async fn create_key(&self, name: &str, scopes: &[Scope]) -> String {
         let generated = apikey::generate(
-            self.state.secrets().peppers.current(),
+            self.state.secrets().peppers.active(),
             scopes.iter().copied().collect::<BTreeSet<_>>(),
         );
         self.store()

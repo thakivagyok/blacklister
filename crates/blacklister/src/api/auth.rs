@@ -242,11 +242,11 @@ async fn verify<D: Deps>(
         Err(error) => return Ok(Err(Rejected::Malformed(error))),
     };
     let Some(key) = state.store().find_api_key(parsed.key_id).await? else {
-        apikey::dummy_verify(peppers.current(), parsed.secret);
+        apikey::dummy_verify(peppers.active().1, parsed.secret);
         return Ok(Err(Rejected::UnknownKey));
     };
     let Some(pepper) = peppers.get(&key.pepper_id) else {
-        apikey::dummy_verify(peppers.current(), parsed.secret);
+        apikey::dummy_verify(peppers.active().1, parsed.secret);
         tracing::error!(
             key_id = %key.key_id,
             pepper_id = %key.pepper_id,
@@ -287,7 +287,7 @@ async fn verify_legacy<D: Deps>(
     let peppers = &state.secrets().peppers;
     if let Some(key) = state.store().find_api_key(LEGACY_KEY_ID).await? {
         let Some(pepper) = peppers.get(&key.pepper_id) else {
-            apikey::dummy_verify(peppers.current(), token);
+            apikey::dummy_verify(peppers.active().1, token);
             tracing::error!(
                 pepper_id = %key.pepper_id,
                 "the legacy key was hashed with a pepper that is not configured"

@@ -183,7 +183,7 @@ pub(crate) async fn create_api_key<D: Deps>(
     if !errors.is_empty() {
         return Err(ApiError::invalid_fields(errors));
     }
-    let generated = apikey::generate(state.secrets().peppers.current(), scopes);
+    let generated = apikey::generate(state.secrets().peppers.active(), scopes);
     let new = generated.new_api_key(input.name.trim().to_owned(), input.expires_at);
     let key = ApiKeyDto::from(state.store().create_api_key(new, state.now()).await?);
     audit(

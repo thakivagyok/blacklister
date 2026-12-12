@@ -23,7 +23,7 @@ use super::{
     ratelimit::{RateLimitConfig, RateLimiters},
     secrets::SecretSealer,
 };
-use crate::crypto::apikey::PepperRing;
+use crate::crypto::keyring::PepperRing;
 
 /// Default request body limit.
 pub(crate) const DEFAULT_BODY_LIMIT: usize = 1024 * 1024;
