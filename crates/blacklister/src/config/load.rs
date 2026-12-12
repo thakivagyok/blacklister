@@ -217,10 +217,34 @@ pub(super) fn load(sources: &Sources) -> Result<Config, ConfigError> {
 
     // Phase 3: everything is known to be valid; conversion only changes representation.
     let mut config = convert(raw).map_err(|problem| ConfigError::from_problems(vec![problem]))?;
+    check_shutdown_budget(&config).map_err(|problem| ConfigError::from_problems(vec![problem]))?;
     if let Some(format) = sources.log_format {
         config.observability.log_format = format;
     }
     Ok(config)
+}
+
+/// The graceful shutdown runs its phases one after another (HTTP drain, in-flight DNS
+/// lookups, the state writer, the outbox dispatcher), so `server.shutdown_timeout` must cover
+/// their sum, or a slow shutdown is cut short and reported as failed.
+fn check_shutdown_budget(config: &Config) -> Result<(), Problem> {
+    let shutdown = config.engine_config().shutdown;
+    let needed = crate::wiring::serve::HTTP_DRAIN_BUDGET
+        .saturating_add(config.dns.lookup_deadline())
+        .saturating_add(shutdown.writer)
+        .saturating_add(shutdown.outbox);
+    if config.server.shutdown_timeout >= needed {
+        return Ok(());
+    }
+    Err((
+        "server.shutdown_timeout_secs".to_owned(),
+        format!(
+            "must be at least {}s: the HTTP drain, one DNS lookup deadline \
+             (dns.timeout_ms x dns.attempts), the state writer and the outbox dispatcher \
+             stop one after another",
+            needed.as_secs_f64().ceil()
+        ),
+    ))
 }
 
 /// Reads only `server.listen`, for `healthcheck`, which must work even when unrelated

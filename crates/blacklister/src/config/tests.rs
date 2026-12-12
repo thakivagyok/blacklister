@@ -485,3 +485,25 @@ fn unknown_time_zone_is_reported_once() {
         Ok(())
     });
 }
+
+#[test]
+fn the_shutdown_timeout_covers_every_shutdown_phase() {
+    Jail::expect_with(|jail| {
+        jail.clear_env();
+        // 5 s HTTP drain + 3 x 4 s DNS + 10 s writer + 5 s outbox = 32 s.
+        let file = format!(
+            "{}[server]\nshutdown_timeout_secs = 30\n[dns]\ntimeout_ms = 4000\nattempts = 3\n",
+            keyrings()
+        );
+        jail.create_file("config.toml", &file)?;
+        let error = Config::load(&sources(jail, Some("config.toml"))).unwrap_err();
+        assert!(
+            has_problem(&error, "server.shutdown_timeout_secs", "at least 32s"),
+            "{error}"
+        );
+
+        jail.create_file("config.toml", &file.replace("= 30", "= 32"))?;
+        Config::load(&sources(jail, Some("config.toml"))).unwrap();
+        Ok(())
+    });
+}

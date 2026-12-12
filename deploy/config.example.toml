@@ -22,7 +22,7 @@ request_timeout_secs = 30
 body_limit_bytes = 1_048_576
 import_body_limit_bytes = 10_485_760
 # Total time allowed for graceful shutdown; keep it below the container stop grace period.
-shutdown_timeout_secs = 25
+shutdown_timeout_secs = 30
 
 [database]
 # sqlite:///data/blacklister.db (single instance) or postgres://user:pass@host/db (replicas).

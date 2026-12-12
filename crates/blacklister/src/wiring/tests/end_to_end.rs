@@ -46,7 +46,7 @@ fn signing_secret() -> String {
 /// startup scan, accepting private targets and loopback webhooks.
 fn config(dns: std::net::SocketAddr, dir: &std::path::Path) -> Config {
     let mut config = load_config(&format!(
-        "[server]\nlisten = \"127.0.0.1:0\"\nshutdown_timeout_secs = 10\n\
+        "[server]\nlisten = \"127.0.0.1:0\"\nshutdown_timeout_secs = 21\n\
          [database]\nurl = \"sqlite://{}\"\n\
          [dns]\nresolvers = [\"{dns}\"]\ntimeout_ms = 500\nattempts = 1\n\
          [scan]\nstartup_scan = false\ncatch_up = false\n\

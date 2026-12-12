@@ -154,7 +154,7 @@ impl Default for RawServer {
             request_timeout_secs: 30,
             body_limit_bytes: 1_048_576,
             import_body_limit_bytes: 10_485_760,
-            shutdown_timeout_secs: 25,
+            shutdown_timeout_secs: 30,
         }
     }
 }

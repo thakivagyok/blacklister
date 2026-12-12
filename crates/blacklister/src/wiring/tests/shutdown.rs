@@ -19,7 +19,9 @@ use crate::{
 };
 
 /// Budget of the test configuration.
-const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(10);
+/// The smallest budget the configuration accepts with a 500 ms DNS deadline:
+/// 5 s HTTP drain + 0.5 s DNS + 10 s writer + 5 s outbox, rounded up.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(21);
 
 async fn get(client: &reqwest::Client, url: &str) -> Option<u16> {
     client
