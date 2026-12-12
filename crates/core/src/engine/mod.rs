@@ -29,6 +29,7 @@
 mod background;
 mod config;
 mod context;
+mod gauges;
 mod scan;
 mod schedule;
 mod types;

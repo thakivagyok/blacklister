@@ -5,7 +5,11 @@
 //! pace. Leadership is published as `Option<LeaderSession>` on a `watch` channel that the
 //! leader-only tasks (scheduler, outbox dispatcher, janitor) follow, and as `is_leader` /
 //! `lease_epoch` in [`EngineStatus`](crate::engine::EngineStatus) and the
-//! `blacklister_leader{replica}` gauge.
+//! `blacklister_leader{replica}` gauge. The gauge is set on every attempt and renewal, and the
+//! leader re-emits its other gauges at the same pace ([`LeaderGauges`]), so the recorder can
+//! drop gauges that nobody sets any more.
+//!
+//! [`LeaderGauges`]: crate::engine::gauges::LeaderGauges
 //!
 //! Stepping down (the session token is cancelled first, then `None` is published):
 //!
@@ -80,8 +84,8 @@ pub(crate) async fn run<D: Deps>(
     cancel: CancellationToken,
 ) {
     let config = &ctx.config.lease;
-    set_leader_gauge(config, false);
     loop {
+        set_leader_gauge(config, false);
         let attempt = tokio::select! {
             biased;
             () = cancel.cancelled() => break,
@@ -142,6 +146,8 @@ async fn lead<D: Deps>(
             () = cancel.cancelled() => break TermEnd::Shutdown,
             () = tokio::time::sleep(super::period(delay.min(left))) => {}
         }
+        set_leader_gauge(config, true);
+        ctx.gauges.refresh();
         match renew(ctx, session.epoch, expires_at).await {
             Renewal::Renewed(lease) => {
                 expires_at = lease.expires_at;
@@ -258,12 +264,18 @@ fn publish<D: Deps>(
     session: Option<LeaderSession>,
 ) {
     let epoch = session.as_ref().map(|session| session.epoch);
+    if epoch.is_some() {
+        ctx.gauges.begin_term();
+    }
     leader_tx.send_replace(session);
     ctx.status.send_modify(|status| {
         status.is_leader = epoch.is_some();
         status.lease_epoch = epoch;
     });
     set_leader_gauge(&ctx.config.lease, epoch.is_some());
+    if epoch.is_none() {
+        ctx.gauges.end_term();
+    }
 }
 
 /// Sets `blacklister_leader{replica}`.

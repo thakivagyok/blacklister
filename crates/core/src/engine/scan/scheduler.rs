@@ -47,7 +47,7 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    finalize::recover_orphaned_runs,
+    finalize::{self, recover_orphaned_runs},
     metrics::{self, ScanFault},
     prober,
     runner::{ScanControl, ScanOutcome, supervise_scan},
@@ -190,8 +190,6 @@ impl<D: Deps> Term<D> {
     ) {
         let epoch = self.epoch();
         tracing::info!(%epoch, "leadership acquired");
-        let replica = self.ctx.config.lease.holder_id.clone();
-        metrics::leader(&replica, true);
         let last_success = self
             .ctx
             .deps
@@ -206,6 +204,13 @@ impl<D: Deps> Term<D> {
             status.lease_epoch = Some(epoch);
             status.last_success_at = last_success.or(status.last_success_at);
         });
+        // A new leader exports the scan gauges at once, not only after its first scan.
+        if let Some(finished_at) = last_success {
+            metrics::last_success(&self.ctx.gauges, finished_at);
+        }
+        if let Err(error) = finalize::refresh_listing_gauges(&self.ctx).await {
+            tracing::warn!(%error, "refreshing the listings gauge failed");
+        }
 
         match recover_orphaned_runs(&self.ctx, epoch).await {
             Ok(0) => {}
@@ -276,7 +281,6 @@ impl<D: Deps> Term<D> {
         if let Err(error) = prober.await {
             tracing::error!(%error, "health prober task failed");
         }
-        metrics::leader(&replica, false);
         self.ctx.status.send_modify(|status| {
             status.is_leader = false;
             status.lease_epoch = None;

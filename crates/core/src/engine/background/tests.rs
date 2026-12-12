@@ -367,6 +367,36 @@ async fn a_fenced_renewal_steps_down_at_the_next_renewal() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn a_replica_that_loses_the_lease_stops_exporting_leader_gauges() {
+    use crate::engine::gauges::LeaderGauge;
+
+    let deps = TestDeps::following_tokio();
+    let a = Replica::start(&deps, "a");
+    a.ctx.gauges.set(LeaderGauge::OutboxDead, 1.0);
+    assert!(
+        a.ctx.gauges.snapshot().is_empty(),
+        "a follower exports no leader gauges"
+    );
+
+    a.wait_leader(Duration::from_secs(1)).await;
+    a.ctx.gauges.set(LeaderGauge::OutboxDead, 1.0);
+    assert_eq!(a.ctx.gauges.snapshot().len(), 1);
+
+    let now = deps.clock.now();
+    deps.store
+        .release_lease(LEADER_LEASE, "a", LeaseEpoch(1), now)
+        .await
+        .unwrap();
+    deps.store
+        .try_acquire_lease(LEADER_LEASE, "b", now, Duration::from_hours(1))
+        .await
+        .unwrap()
+        .unwrap();
+    wait_until(Duration::from_secs(11), async || !a.is_leader()).await;
+    assert!(a.ctx.gauges.snapshot().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
 async fn shutdown_waits_for_leader_tasks_then_releases_the_lease() {
     let deps = TestDeps::following_tokio();
     let ctx = context(&deps, "a", |_| {});

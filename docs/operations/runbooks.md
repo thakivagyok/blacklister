@@ -54,8 +54,9 @@ refreshed and no listing alerts are sent.
   set larger than `scan.max_addresses`.
 - One scan runs longer than the alert window. Scans never overlap, so a scan that takes longer
   than the cron interval delays the next one.
-- The process restarted with `scan.startup_scan = false`. The gauge is empty after a restart
-  until the next scan completes, so the `absent()` branch fires after 10 minutes.
+- No scan has ever completed on this database, for example a new installation with
+  `scan.startup_scan = false`. The gauge is empty until the first scan completes, so the
+  `absent()` branch fires after 10 minutes.
 - `scan.cron` was changed to a longer interval than the rule assumes.
 
 ### Diagnose
@@ -202,9 +203,9 @@ When a probe round passes and the zone is `up` again; probes run before each sca
 `scan.health_probe_interval_secs`. Recovery from `down` to `up` is sent as an
 `rbl.health_changed` notification.
 
-A zone you disable is no longer probed, and the running process keeps exporting its last
-value of `0`. The alert for that zone stays until blacklister restarts (on the leader, and on
-any replica that was leader before). Restart it, or silence the alert for that zone.
+A zone you disable or delete is no longer probed, and its `blacklister_rbl_up` series leaves
+the scrape output about a minute after the next probe round. The alert for that zone then
+resolves.
 
 ## BlacklisterOutboxDead
 

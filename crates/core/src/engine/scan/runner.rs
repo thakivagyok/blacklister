@@ -294,7 +294,7 @@ async fn execute<D: Deps>(
     };
     for rbl in &scan_rbls {
         if rbl.breaker.is_open() {
-            metrics::circuit_open(&rbl.reference.zone, false);
+            metrics::circuit_open(&ctx.gauges, &rbl.reference.zone, false);
         }
     }
     let Some(result) = result else {
@@ -579,7 +579,7 @@ async fn work<D: Deps>(
         if rbl.breaker.record(observation.is_error()) {
             let config = ctx.config.circuit_breaker;
             tracing::warn!(scan = %scan_id, rbl = %rbl.reference.zone, "circuit breaker open; skipping the RBL for the rest of the scan");
-            metrics::circuit_open(&rbl.reference.zone, true);
+            metrics::circuit_open(&ctx.gauges, &rbl.reference.zone, true);
             let _ = stream.send(ScanStreamEvent::RblSkipped {
                 scan_id,
                 rbl: rbl.reference.clone(),

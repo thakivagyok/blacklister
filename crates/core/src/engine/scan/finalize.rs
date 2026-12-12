@@ -18,7 +18,7 @@
 //! The scheduler does the same when storage reports a running run that no scan of its own
 //! owns (a run whose finalization gave up).
 
-use std::{collections::BTreeSet, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, sync::Arc, time::Duration};
 
 use tokio_util::sync::CancellationToken;
 
@@ -32,7 +32,7 @@ use crate::{
         NotificationPayload, ScanCounters, ScanDigest, ScanFailure, ScanStatus, ScanSummary,
         digest_dedupe_key,
     },
-    engine::context::{EngineContext, lock},
+    engine::context::EngineContext,
     ports::Deps,
     storage::{
         ChannelRepo, FinalizeRun, LeaseEpoch, NewNotification, RblFilter, RblRepo, ScanRepo,
@@ -132,7 +132,7 @@ pub(crate) async fn finalize<D: Deps>(
         "scan finalized"
     );
     let duration = Duration::try_from(now.duration_since(run.started_at)).unwrap_or_default();
-    metrics::scan_finished(run.trigger, status, duration, now);
+    metrics::scan_finished(&ctx.gauges, run.trigger, status, duration, now);
     if let Err(error) = refresh_listing_gauges(ctx).await {
         tracing::warn!(%error, "refreshing the listings gauge failed");
     }
@@ -260,7 +260,9 @@ pub(crate) async fn recover_orphaned_runs<D: Deps>(
 }
 
 /// Sets `blacklister_listings{rbl,severity}` from the current statistics.
-async fn refresh_listing_gauges<D: Deps>(ctx: &EngineContext<D>) -> Result<(), StoreError> {
+pub(crate) async fn refresh_listing_gauges<D: Deps>(
+    ctx: &EngineContext<D>,
+) -> Result<(), StoreError> {
     let store = ctx.deps.store();
     let stats = store.listing_stats().await?;
     let zones: std::collections::HashMap<_, _> = store
@@ -269,7 +271,7 @@ async fn refresh_listing_gauges<D: Deps>(ctx: &EngineContext<D>) -> Result<(), S
         .into_iter()
         .map(|rbl| (rbl.id, rbl.definition.zone.to_string()))
         .collect();
-    let mut current = BTreeSet::new();
+    let mut current = BTreeMap::new();
     for count in stats.by_rbl {
         let Some(zone) = zones.get(&count.rbl_id) else {
             continue;
@@ -278,13 +280,8 @@ async fn refresh_listing_gauges<D: Deps>(ctx: &EngineContext<D>) -> Result<(), S
             || "unknown".to_owned(),
             |severity| severity.as_str().to_owned(),
         );
-        metrics::listings(zone.clone(), severity.clone(), count.count);
-        current.insert((zone.clone(), severity));
+        current.insert((zone.clone(), severity), metrics::as_gauge(count.count));
     }
-    let mut previous = lock(&ctx.listing_gauges);
-    for (zone, severity) in previous.difference(&current) {
-        metrics::listings(zone.clone(), severity.clone(), 0);
-    }
-    *previous = current;
+    ctx.gauges.set_listings(&current);
     Ok(())
 }

@@ -193,6 +193,8 @@ pub(crate) async fn probe_rbl<D: Deps>(
 /// The health of one RBL after a probe round.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct ProbedHealth {
+    /// The zone health after this round ([`next_health`]).
+    pub(crate) status: RblHealthStatus,
     /// Which lookups a scan may trust: the stored zone health ([`next_health`]) split per
     /// family ([`family_health`]). A single inconclusive round leaves the zone usable.
     pub(crate) gate: FamilyHealth,
@@ -237,12 +239,16 @@ pub(crate) async fn probe_and_record<D: Deps>(
 ) -> Result<HashMap<RblId, ProbedHealth>, StoreError> {
     let _round = ctx.probe_lock.lock().await;
     let store = ctx.deps.store();
-    let rbls: Vec<Rbl> = store
+    let enabled = store
         .list_rbls(&RblFilter {
             enabled: Some(true),
             ..RblFilter::default()
         })
-        .await?
+        .await?;
+    // A disabled or deleted zone stops being exported instead of keeping its last health.
+    ctx.gauges
+        .retain_rbls(|zone| enabled.iter().any(|rbl| rbl.definition.zone == *zone));
+    let rbls: Vec<Rbl> = enabled
         .into_iter()
         .filter(|rbl| only.is_none_or(|ids| ids.contains(&rbl.id)))
         .collect();
@@ -290,6 +296,11 @@ pub(crate) async fn probe_and_record<D: Deps>(
         .iter()
         .map(|(rbl, run)| {
             let health = apply_round(rbl, run, &channels, scan, now, &mut batch);
+            metrics::rbl_up(
+                &ctx.gauges,
+                &rbl.definition.zone,
+                health.status == RblHealthStatus::Up,
+            );
             (rbl.id, health)
         })
         .collect();
@@ -330,7 +341,6 @@ fn apply_round(
             "RBL probes failed inconclusively; the zone goes down if the next round fails too"
         );
     }
-    metrics::rbl_up(&rbl.definition.zone, status == RblHealthStatus::Up);
     if is_reported(rbl.health, status) {
         tracing::warn!(
             rbl = %rbl.definition.zone,
@@ -363,6 +373,7 @@ fn apply_round(
         checked_at: now,
     });
     ProbedHealth {
+        status,
         gate: family_health(status, &run.plan, &run.report),
         verified: family_health(run.report.status, &run.plan, &run.report),
     }

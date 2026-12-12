@@ -54,6 +54,7 @@ use crate::{
     engine::{
         config::OutboxConfig,
         context::{EngineContext, LeaderSession},
+        gauges::LeaderGauge,
     },
     ports::{Clock, DeliveryOutcome, Deps, Notifier},
     storage::{
@@ -354,10 +355,13 @@ impl<D: Deps> Dispatcher<D> {
     async fn update_gauges(&self) {
         match self.ctx.deps.store().outbox_counts().await {
             Ok(counts) => {
-                metrics::gauge!("blacklister_outbox_pending")
-                    .set(super::gauge_value(counts.pending));
-                metrics::gauge!("blacklister_outbox_dead").set(super::gauge_value(counts.dead));
-                metrics::gauge!("blacklister_outbox_paused").set(super::gauge_value(counts.paused));
+                let gauges = &self.ctx.gauges;
+                gauges.set(
+                    LeaderGauge::OutboxPending,
+                    super::gauge_value(counts.pending),
+                );
+                gauges.set(LeaderGauge::OutboxDead, super::gauge_value(counts.dead));
+                gauges.set(LeaderGauge::OutboxPaused, super::gauge_value(counts.paused));
             }
             Err(error) => tracing::debug!(%error, "reading outbox counts failed"),
         }

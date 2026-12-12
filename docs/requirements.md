@@ -820,6 +820,21 @@ in-memory store, SQLite and Postgres.
     [`deploy/prometheus/alerts.yml`](../deploy/prometheus/alerts.yml). Test:
     `api::tests::stack::metrics_are_rendered_for_prometheus`.
 
+77. **A gauge reflects the current leader term only: the leader re-emits its gauges at every
+    lease renewal and forgets them when its term ends, the recorder drops a gauge not set for
+    60 seconds, the health and circuit gauges of a zone that is no longer enabled are
+    forgotten at the next probe round, and a new leader reads the last successful scan and
+    the listing counts from the database at the start of its term.** *Built*.
+
+    Held by [`engine/gauges.rs`](../crates/core/src/engine/gauges.rs),
+    [`engine/background/lease.rs`](../crates/core/src/engine/background/lease.rs) and
+    [`wiring/telemetry.rs`](../crates/blacklister/src/wiring/telemetry.rs). Tests:
+    `engine::gauges::tests::values_live_only_within_a_term`,
+    `engine::gauges::tests::rbl_gauges_of_disabled_zones_are_forgotten`,
+    `engine::gauges::tests::disappeared_listing_pairs_drop_to_zero`,
+    `engine::background::tests::a_replica_that_loses_the_lease_stops_exporting_leader_gauges`,
+    `wiring::telemetry::tests::idle_gauges_leave_the_scrape_output`.
+
 68. **`blacklister healthcheck` probes `/readyz` of the configured listen address without a
     shell or curl, reading only `server.listen`, and the image and compose stack use it.**
     *Built*.

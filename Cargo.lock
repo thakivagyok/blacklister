@@ -345,6 +345,7 @@ dependencies = [
  "lettre",
  "metrics",
  "metrics-exporter-prometheus",
+ "metrics-util",
  "mimalloc",
  "minijinja",
  "rand 0.10.4",

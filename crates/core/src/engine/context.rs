@@ -2,7 +2,7 @@
 //! side (`engine::background`) build on these types; neither owns them.
 
 use std::{
-    collections::{BTreeSet, HashMap},
+    collections::HashMap,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
 };
@@ -13,6 +13,7 @@ use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
 use super::{
     config::EngineConfig,
+    gauges::LeaderGauges,
     scan::limits::{OnDemandBudget, RblLimits},
     types::{EngineError, EngineStatus, ScanRequest, ScanStreamEvent},
 };
@@ -85,9 +86,8 @@ pub(crate) struct EngineContext<D: Deps> {
     /// Serializes health probe rounds, so that two rounds cannot both report the same health
     /// change.
     pub(crate) probe_lock: tokio::sync::Mutex<()>,
-    /// The `(rbl, severity)` label pairs of the `blacklister_listings` gauge set so far, so
-    /// that pairs that disappeared can be reset to zero.
-    pub(crate) listing_gauges: Mutex<BTreeSet<(String, String)>>,
+    /// The gauges this replica exports while it leads.
+    pub(crate) gauges: LeaderGauges,
 }
 
 impl<D: Deps> EngineContext<D> {
@@ -112,7 +112,7 @@ impl<D: Deps> EngineContext<D> {
             rbl_limits: RblLimits::default(),
             on_demand,
             probe_lock: tokio::sync::Mutex::new(()),
-            listing_gauges: Mutex::new(BTreeSet::new()),
+            gauges: LeaderGauges::default(),
         }
     }
 

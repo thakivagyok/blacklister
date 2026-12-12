@@ -55,7 +55,7 @@ questions are in [clarifications](clarifications.md); what the system must do is
 | 15 | Test the global and per-RBL concurrency limits directly | P3 | `NOW` | ⬜ | Only `rate_limiter_spaces_slots_evenly` covers that requirement today. |
 | 16 | Count lease release, metrics listener and pool close in the shutdown budget | P3 | `NOW` | ⬜ | The configuration check covers HTTP drain, DNS, writer and outbox only. |
 | 17 | Keep the Spamhaus DQS key out of zone names | P1 | `NOW` | ✅ | The zone is `zen.dq.spamhaus.net`; the DNS adapter adds the key on the wire only, and a zone with a key in it is rejected (§76). A new key keeps the same zone. |
-| 18 | Reset gauges that no longer apply | P2 | `NOW` | ⬜ | A disabled RBL keeps `blacklister_rbl_up 0`, and a replica that lost leadership keeps exporting its last outbox and RBL values, so their alerts keep firing until a restart. |
+| 18 | Reset gauges that no longer apply | P2 | `NOW` | ✅ | Leader gauges live for one term and are re-emitted at each renewal; the recorder drops a gauge idle for 60 seconds, and disabled zones are forgotten at the next probe round (§77). |
 | 19 | Let operators discard dead notifications | P2 | `NOW` | ⬜ | The janitor never prunes `dead` rows and the API cannot discard one, so `BlacklisterOutboxDead` clears only after a successful retry or by deleting the channel. |
 | 20 | Show each API key's pepper id | P3 | `NOW` | ⬜ | Neither the API nor `keys list` shows it, so pepper rotation has to infer affected keys from creation time. |
 | 21 | Prune old SQLite backups | P3 | `NOW` | ⬜ | Pre-migration backups and `db backup` files accumulate in `/data`; the image has no shell to remove them. |

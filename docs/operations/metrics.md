@@ -73,10 +73,16 @@ interface, so nothing outside the container can scrape it, and
   shared between replicas.
 - A metric appears only after it is first recorded. For example,
   `blacklister_rbl_queries_total` is missing until the first lookup, and
-  `blacklister_scan_last_success_timestamp_seconds` is missing until a scan completes.
+  `blacklister_scan_last_success_timestamp_seconds` is missing until a replica becomes leader
+  on a database with a completed scan.
 - The scheduler, the scan runner, the health prober and the outbox dispatcher run on the
-  leader replica only, so most metrics come from the leader. A replica that loses leadership
-  keeps exporting the last values of its gauges; it does not reset them.
+  leader replica only, so most metrics come from the leader. The leader sets its gauges again
+  every 10 seconds, at each lease renewal.
+- A gauge that is not set for 60 seconds leaves the scrape output. So a replica that loses
+  leadership stops exporting the outbox, RBL, listing and scan gauges within a minute, and the
+  `blacklister_rbl_up` and `blacklister_rbl_circuit_open` series of a zone that is disabled or
+  deleted disappear after the next probe round. `blacklister_leader` is set on every lease
+  attempt, by leaders and followers alike. Counters and summaries never expire.
 - Histograms are exported as Prometheus summaries: one series per quantile (`0`, `0.5`, `0.9`,
   `0.95`, `0.99`, `0.999`, `1`) plus `_sum` and `_count`. There are no `_bucket` series.
 - The exporter writes `# TYPE` lines but no `# HELP` lines.
@@ -93,9 +99,9 @@ All names start with `blacklister_`. 15 metrics in total.
 |---|---|---|---|
 | `blacklister_rbl_queries_total` | counter | `rbl`, `result` | Classified lookups of an address in a zone, from scans and on-demand checks. |
 | `blacklister_rbl_query_duration_seconds` | summary | `rbl` | Time of one lookup, retries included. |
-| `blacklister_rbl_up` | gauge | `rbl` | `1` if the zone's health is `up` after the last probe round, `0` if it is `down` or still `unknown`. Set only for enabled zones. |
+| `blacklister_rbl_up` | gauge | `rbl` | `1` if the zone's health is `up` after the last probe round, `0` if it is `down` or still `unknown`. Exported only for enabled zones, from the first probe round of the leader's term. |
 | `blacklister_rbl_circuit_open` | gauge | `rbl` | `1` while the circuit breaker of the zone is open in the current scan, `0` after it is reset. |
-| `blacklister_listings` | gauge | `rbl`, `severity` | Listed (address, RBL) pairs per zone and severity, refreshed when a scan is finalized. A combination that disappears is set to `0`. |
+| `blacklister_listings` | gauge | `rbl`, `severity` | Listed (address, RBL) pairs per zone and severity, read from the database when a replica becomes leader and whenever a scan is finalized. A combination that disappears is set to `0`. |
 
 Values of `result`: `listed`, `not_listed`, and the error kinds `hijacked` (an answer outside
 `127.0.0.0/8`), `refused` (an RBL error code such as `127.255.255.254`), `unknown_code`,
@@ -111,7 +117,7 @@ pairs without a severity.
 |---|---|---|---|
 | `blacklister_scans_total` | counter | `trigger`, `status` | Scan runs finalized by this process. |
 | `blacklister_scan_duration_seconds` | summary | `trigger` | Duration of finalized scan runs. |
-| `blacklister_scan_last_success_timestamp_seconds` | gauge | none | Unix time at which the last `completed` scan of this process finished. |
+| `blacklister_scan_last_success_timestamp_seconds` | gauge | none | Unix time at which the last `completed` scan finished, read from the database when a replica becomes leader and set again when the leader completes a scan. |
 | `blacklister_scan_faults_total` | counter | `kind` | Recoverable faults in the scan lifecycle. |
 | `blacklister_leader` | gauge | `replica` | `1` while this replica holds the leader lease, `0` otherwise. `replica` is an id that each process generates at start. |
 
