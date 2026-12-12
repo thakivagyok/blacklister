@@ -75,8 +75,10 @@ Then add a target and look at the result:
 
 ```sh
 export BLK=blk_...   # the key printed above
+export CIDR=192.0.2.0/28   # replace with your own public addresses: private, loopback
+                           # and documentation ranges like this one are rejected
 curl -H "Authorization: Bearer $BLK" -H 'Content-Type: application/json' \
-  -d '{"cidr":"203.0.113.0/28","labels":["mail"]}' http://127.0.0.1:3000/api/v1/targets
+  -d "{\"cidr\":\"$CIDR\",\"labels\":[\"mail\"]}" http://127.0.0.1:3000/api/v1/targets
 curl -H "Authorization: Bearer $BLK" -X POST http://127.0.0.1:3000/api/v1/scans
 curl -H "Authorization: Bearer $BLK" 'http://127.0.0.1:3000/api/v1/listings?state=listed'
 ```
