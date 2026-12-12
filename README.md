@@ -11,7 +11,7 @@ built to be trusted: a lookup error is never mistaken for "clean", and an alert 
 failed to send is retried instead of forgotten.
 
 Written in Rust (edition 2024, stable toolchain). One static binary, SQLite by default
-or Postgres for multiple replicas, container image signed and scanned.
+or Postgres (tested on 19) for multiple replicas, container image signed and scanned.
 
 > This is a ground-up rewrite of the earlier NestJS version. See
 > [Migrating from the NestJS version](#migrating-from-the-nestjs-version) and
@@ -159,6 +159,7 @@ Toolchain, hooks and the commit conventions are described in
 just hooks   # install git hooks (prek)
 just lint    # fmt, clippy -D warnings, typos, TOML format
 just test    # nextest on SQLite and Postgres (testcontainers or DATABASE_URL)
+just sqlx-prepare   # after changing SQL: refresh .sqlx/ of both storage crates
 just ci      # everything CI runs
 ```
 

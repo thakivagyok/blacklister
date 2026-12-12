@@ -1,9 +1,13 @@
-# blacklister configuration. Copy to config.toml and edit.
+# blacklister configuration. Copy to config.toml and edit; pass it with --config or
+# BLACKLISTER_CONFIG. Every key is optional except the keyrings in [security]; the values
+# below are the defaults unless a comment says otherwise.
 #
 # Precedence (highest first): BLACKLISTER_* environment variables, this file, defaults.
 # Nested keys use a double underscore: BLACKLISTER_DNS__TIMEOUT_MS=3000.
-# Every secret has a *_FILE variant that reads the value from a file (Docker/Kubernetes
-# secrets); give either the value or the file, never both.
+# Every secret key has a `*_file` sibling that reads the value from a file (Docker/Kubernetes
+# secrets), e.g. database.url_file or BLACKLISTER_DATABASE__URL_FILE; give either the value
+# or the file, never both. Keyring entries take one file per key id:
+# BLACKLISTER_SECURITY__PEPPER_FILES__P1=/run/secrets/pepper.
 # Unknown keys are rejected and all validation errors are reported at once:
 #   blacklister config check --config config.toml
 #
@@ -22,8 +26,9 @@ shutdown_timeout_secs = 25
 
 [database]
 # sqlite:///data/blacklister.db (single instance) or postgres://user:pass@host/db (replicas).
-# Prefer url_file for Postgres so the password is not part of the environment.
-url = "sqlite:///data/blacklister.db"
+# Unset, it is sqlite://blacklister.db in the working directory (/data in the image).
+# Prefer url_file for Postgres so the password is not part of the file or the environment.
+# url = "sqlite:///data/blacklister.db"
 # url_file = "/run/secrets/database_url"
 max_connections = 10
 # SQLite only: copy the database with VACUUM INTO before applying migrations.
@@ -32,9 +37,9 @@ backup_before_migrate = true
 migrate_on_start = true
 
 [dns]
-# Recursive resolvers to use. The compose stack runs unbound at this address; public
-# resolvers (1.1.1.1, 8.8.8.8, ...) are rejected unless allow_public_resolvers is set,
-# because DNSBL operators refuse or blind them.
+# Recursive resolvers to use (default 127.0.0.1). The compose stack runs unbound at this
+# address. Public resolvers (1.1.1.1, 8.8.8.8, ...) are rejected unless
+# allow_public_resolvers is set, because DNSBL operators refuse or blind them.
 resolvers = ["172.28.53.53"]
 allow_public_resolvers = false
 timeout_ms = 3000
@@ -88,7 +93,8 @@ max_backoff_secs = 21_600
 allowed_internal_hosts = []
 
 [notify.email]
-# Enable to let channels of kind "email" send. `from` has no default on purpose.
+# Enable to let channels of kind "email" send. smtp_host, username and from below are
+# examples (no defaults; `from` deliberately so). username needs password or password_file.
 enabled = false
 smtp_host = "smtp.example.org"
 smtp_port = 587
@@ -101,7 +107,8 @@ from = "blacklister@example.org"
 
 [security]
 # Keyrings: an id -> secret map plus the id of the active entry. New material uses the
-# active entry; older entries stay readable until rotated. Ids: 1-32 of [A-Za-z0-9_-].
+# active entry; older entries stay readable until rotated. Ids: 1-32 of [A-Za-z0-9_-];
+# environment variables lowercase them (BLACKLISTER_SECURITY__PEPPER_FILES__P1 is id p1).
 # Give each entry either inline ([security.peppers], [security.encryption_keys]) or as a
 # file ([security.pepper_files], [security.encryption_key_files]), never both.
 #
@@ -154,4 +161,5 @@ orphaned_state_days = 30
 # checks:run). Removed one release after v1.0.
 enabled = false
 # The old API_KEY, read by `import-legacy` when neither --api-key nor API_KEY is given.
+# api_key = ""
 # api_key_file = "/run/secrets/legacy_api_key"

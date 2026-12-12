@@ -22,6 +22,10 @@ lint:
     typos
     tombi format --check
 
+# Build the API docs; broken intra-doc links are errors.
+doc:
+    cargo doc --workspace --no-deps --all-features
+
 # Run all tests on both backends (DATABASE_URL = existing Postgres, else testcontainers).
 test:
     cargo nextest run --workspace --all-features
@@ -44,22 +48,31 @@ cov:
 deny:
     cargo deny check
 
-# Refresh sqlx offline metadata, once per storage crate (never --workspace: dialects must not mix).
+# Refresh .sqlx of both storage crates (throwaway SQLite file and Postgres container).
 sqlx-prepare:
-    cd crates/storage/sqlite && cargo sqlx prepare -- --all-targets
-    cd crates/storage/postgres && cargo sqlx prepare -- --all-targets
+    scripts/sqlx-prepare.sh
 
 # Verify the offline query metadata is current (what CI runs).
 sqlx-check:
-    cd crates/storage/sqlite && cargo sqlx prepare --check -- --all-targets
-    cd crates/storage/postgres && cargo sqlx prepare --check -- --all-targets
+    scripts/sqlx-prepare.sh --check
+
+# Validate deploy/config.example.toml with `blacklister config check` (throwaway key files).
+config-check:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    dir=$(mktemp -d); trap 'rm -rf "$dir"' EXIT
+    head -c 32 /dev/urandom | base64 > "$dir/pepper"
+    head -c 32 /dev/urandom | base64 > "$dir/encryption_key"
+    BLACKLISTER_SECURITY__PEPPER_FILES__P1="$dir/pepper" \
+    BLACKLISTER_SECURITY__ENCRYPTION_KEY_FILES__K1="$dir/encryption_key" \
+        cargo run --quiet -p blacklister -- config check --config deploy/config.example.toml
 
 # Install the git hooks (pre-commit, commit-msg, pre-push) with prek.
 hooks:
     prek install --install-hooks
 
 # Reproduce the CI pipeline locally.
-ci: lint deny sqlx-check test
+ci: lint doc deny sqlx-check test config-check
 
 # Build the container image for the host platform.
 docker:

@@ -14,8 +14,8 @@ You need:
 | [cocogitto](https://docs.cocogitto.io) (`cog`) | Conventional Commit check | `brew install cocogitto` |
 | [typos](https://github.com/crate-ci/typos), [tombi](https://tombi-toml.github.io/tombi/) | spell and TOML format checks | `brew install typos-cli tombi` |
 | [cargo-nextest](https://nexte.st), [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | tests, coverage, supply chain | `cargo install --locked cargo-nextest cargo-llvm-cov cargo-deny` |
-| [sqlx-cli](https://crates.io/crates/sqlx-cli) | refresh offline query metadata | `cargo install --locked sqlx-cli --no-default-features --features rustls,sqlite,postgres,sqlx-toml` |
-| Docker | Postgres tests (testcontainers), image build, compose | Docker Desktop or Engine |
+| [sqlx-cli](https://crates.io/crates/sqlx-cli) | refresh offline query metadata | `cargo install --locked sqlx-cli@0.9.1 --no-default-features --features rustls,sqlite,postgres,sqlx-toml` |
+| Docker | Postgres tests (testcontainers), `just sqlx-prepare`, image build, compose | Docker Desktop, OrbStack or Engine |
 
 Then install the hooks once:
 
@@ -33,10 +33,14 @@ just hooks
 
 ### Useful recipes
 
-`just fmt`, `just lint`, `just test` (both backends), `just test-sqlite`, `just cov`,
-`just deny`, `just sqlx-prepare`, `just docker`, `just up` / `just down`. Run `just` for the list.
+`just fmt`, `just lint`, `just doc`, `just test` (both backends), `just test-sqlite`,
+`just test-postgres`, `just cov`, `just deny`, `just sqlx-prepare` / `just sqlx-check`,
+`just config-check` (validates `deploy/config.example.toml`), `just docker`, `just up` /
+`just down`. Run `just` for the list.
 
-Postgres tests use testcontainers by default; set `DATABASE_URL` to reuse a running server.
+Postgres is version 19 everywhere (`postgres:19-alpine` in the tests, CI and compose). The
+Postgres tests start it with testcontainers; set `DATABASE_URL=postgres://...` to reuse a
+running server instead (each test creates its own database).
 
 ### Changing SQL
 
@@ -44,10 +48,14 @@ Queries are checked at compile time against one database per storage crate. Afte
 a query or a migration:
 
 ```sh
-just sqlx-prepare   # runs inside crates/storage/sqlite and crates/storage/postgres separately
+just sqlx-prepare   # scripts/sqlx-prepare.sh: one migrated database and one prepare per crate
 ```
 
-Commit the changed `.sqlx/` files. Never run `cargo sqlx prepare --workspace`: the two
+The script migrates a throwaway SQLite file and a throwaway Postgres container (or the
+server in `POSTGRES_DATABASE_URL`) and runs `cargo sqlx prepare` inside each storage crate.
+Each crate's `sqlx.toml` renames the URL variable (`SQLITE_DATABASE_URL`,
+`POSTGRES_DATABASE_URL`), so a plain `DATABASE_URL` is ignored. Commit the changed `.sqlx/`
+files; CI runs `just sqlx-check`. Never run `cargo sqlx prepare --workspace`: the two
 dialects' metadata must not mix. Migrations are expand-and-contract; destructive changes
 ship one release after the code stops using the old shape.
 
