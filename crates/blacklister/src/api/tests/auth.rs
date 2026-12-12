@@ -215,6 +215,54 @@ async fn the_legacy_key_only_runs_checks() {
 }
 
 #[tokio::test]
+async fn an_imported_legacy_record_is_authoritative() {
+    let app = TestApp::new().await;
+    let pepper = app.state.secrets().peppers.current().clone();
+    let record = app
+        .store()
+        .create_api_key(
+            blacklister_core::storage::NewApiKey {
+                key_id: apikey::LEGACY_KEY_ID.to_owned(),
+                hash: apikey::hash_secret(&pepper, "imported-old-key").to_vec(),
+                pepper_id: pepper.id().to_owned(),
+                scopes: BTreeSet::from([Scope::ChecksRun]),
+                name: apikey::LEGACY_KEY_ID.to_owned(),
+                expires_at: None,
+            },
+            app.state.now(),
+        )
+        .await
+        .unwrap();
+
+    let me = app
+        .get("/api/v1/me")
+        .header("x-api-key", "imported-old-key")
+        .send()
+        .await;
+    me.assert_status(StatusCode::OK);
+    assert_eq!(me.json()["legacy"], true);
+    assert_eq!(me.json()["scopes"], json!(["checks:run"]));
+    // With a record, the configured raw key no longer applies.
+    app.get("/api/v1/me")
+        .header("x-api-key", LEGACY_KEY)
+        .send()
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+
+    // Revoking the record through the API locks the legacy key out.
+    app.delete(&format!("/api/v1/api-keys/{}", record.id))
+        .token(&app.admin)
+        .send()
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    app.get("/api/v1/me")
+        .header("x-api-key", "imported-old-key")
+        .send()
+        .await
+        .assert_status(StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
 async fn key_usage_is_recorded_with_coalescing() {
     let app = TestApp::new().await;
     for _ in 0..3 {

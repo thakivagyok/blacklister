@@ -235,13 +235,7 @@ async fn verify<D: Deps>(
 ) -> Result<Result<Principal, Rejected>, ApiError> {
     let peppers = &state.secrets().peppers;
     if !apikey::has_token_prefix(token) {
-        return Ok(match &state.secrets().legacy_key {
-            Some(legacy) if apikey::verify_legacy(legacy, token.as_bytes()) => {
-                Ok(Principal::legacy())
-            }
-            Some(_) => Err(Rejected::WrongSecret),
-            None => Err(Rejected::NoLegacyKey),
-        });
+        return verify_legacy(state, token).await;
     }
     let parsed = match apikey::parse(token) {
         Ok(parsed) => parsed,
@@ -275,6 +269,44 @@ async fn verify<D: Deps>(
         scopes: key.scopes,
         expires_at: key.expires_at,
     }))
+}
+
+/// Verifies a raw legacy key (no `blk_` prefix).
+///
+/// The key imported by `blacklister import-legacy` (an API key record with key id
+/// [`LEGACY_KEY_ID`], hashed like generated keys) is authoritative: if it exists, the token
+/// must match its hash and the record must be active, so revoking it through the API works.
+/// Without a record, the raw key configured in [`ApiSecrets::legacy_key`] is compared in
+/// constant time. Either way the principal gets `checks:run` only.
+///
+/// [`ApiSecrets::legacy_key`]: super::state::ApiSecrets::legacy_key
+async fn verify_legacy<D: Deps>(
+    state: &AppState<D>,
+    token: &str,
+) -> Result<Result<Principal, Rejected>, ApiError> {
+    let peppers = &state.secrets().peppers;
+    if let Some(key) = state.store().find_api_key(LEGACY_KEY_ID).await? {
+        let Some(pepper) = peppers.get(&key.pepper_id) else {
+            apikey::dummy_verify(peppers.current(), token);
+            tracing::error!(
+                pepper_id = %key.pepper_id,
+                "the legacy key was hashed with a pepper that is not configured"
+            );
+            return Ok(Err(Rejected::UnknownPepper));
+        };
+        if !apikey::verify(pepper, token, &key.hash) {
+            return Ok(Err(Rejected::WrongSecret));
+        }
+        if !key.is_active(state.now()) {
+            return Ok(Err(Rejected::Inactive));
+        }
+        return Ok(Ok(Principal::legacy()));
+    }
+    Ok(match &state.secrets().legacy_key {
+        Some(legacy) if apikey::verify_legacy(legacy, token.as_bytes()) => Ok(Principal::legacy()),
+        Some(_) => Err(Rejected::WrongSecret),
+        None => Err(Rejected::NoLegacyKey),
+    })
 }
 
 /// Middleware: authenticates the request (see the module documentation).
