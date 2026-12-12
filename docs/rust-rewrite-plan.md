@@ -241,7 +241,7 @@ Conventions: `/api/v1`, snake_case JSON, plural kebab-case paths, actions as sub
 | Notifications | `GET/POST /channels` · `GET/PATCH/DELETE /channels/{id}` (secrets masked) · `POST /channels/{id}/test` · `GET /notifications` · `GET /notifications/{id}` · `POST /notifications/{id}/retry` · *(v1.1)* per-channel template overrides |
 | API keys | `GET/POST /api-keys` (secret shown once) · `GET/PATCH/DELETE /api-keys/{id}` · `GET /me` · *(v1.1)* `POST /api-keys/{id}/rotate` |
 | Stats | `GET /stats` |
-| Ops (unversioned, unauthenticated) | `/livez`, `/readyz` (DB reachable and the shared leader lease is fresh; not tied to whether this replica is the leader), `/metrics` (bound to a configurable address, default loopback), `/api/v1/openapi.json`, `/docs` (Scalar) |
+| Ops (unversioned, unauthenticated) | `/livez`, `/readyz` (DB reachable and the shared leader lease is fresh; not tied to whether this replica is the leader), `/metrics` (bound to a configurable address, default loopback), `/api/v1/openapi.json`, `/docs` (Scalar, an exact version from jsDelivr with an SRI hash and a CSP allowing only that script; no hosted proxy) |
 | Audit | `GET /audit-log` (admin scope) |
 | Legacy | `GET /api/v1/check?ip=` and `GET /` (old status shape) kept one release with `Deprecation` and `Sunset` headers |
 

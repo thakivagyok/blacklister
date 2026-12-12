@@ -115,12 +115,13 @@ pub(crate) fn router<D: Deps>(state: AppState<D>) -> Router {
                 }
             }),
         )
-        .merge(Router::from(Scalar::with_url(DOCS_PATH, document)).layer(
-            SetResponseHeaderLayer::overriding(
-                header::CONTENT_SECURITY_POLICY,
-                HeaderValue::from_static(middleware::DOCS_CSP),
-            ),
-        ))
+        .merge(
+            Router::from(Scalar::with_url(DOCS_PATH, document).custom_html(middleware::DOCS_HTML))
+                .layer(SetResponseHeaderLayer::overriding(
+                    header::CONTENT_SECURITY_POLICY,
+                    HeaderValue::from_static(middleware::DOCS_CSP),
+                )),
+        )
         .layer(from_fn_with_state(
             state.clone(),
             ratelimit::limit_per_ip::<D>,
