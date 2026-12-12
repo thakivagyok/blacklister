@@ -2,7 +2,8 @@
 //!
 //! - loads the enabled RBLs and targets of the run's scope, coalesces the targets into a
 //!   [`TargetSet`] and rejects sets above
-//!   [`EngineConfig::max_scan_addresses`](crate::engine::EngineConfig);
+//!   [`EngineConfig::max_scan_addresses`](crate::engine::EngineConfig) (the scan fails with
+//!   a `scan.failed` alert that says how to fix it);
 //! - probes every RBL before the first lookup; RBLs that are not `up` are skipped and all
 //!   their checks count as errors ([`ObservationError::RblUnhealthy`]);
 //! - a generator streams (IP, RBL) jobs lazily through a bounded channel
@@ -221,7 +222,14 @@ async fn execute<D: Deps>(
         Err(error) => return store_failure(counters, error),
     };
     if let Err(error) = targets.ensure_at_most(u128::from(ctx.config.max_scan_addresses)) {
-        return Execution::Failed(counters, error.to_string());
+        return Execution::Failed(
+            counters,
+            format!(
+                "{error}: raise `scan.max_addresses` in the configuration, or narrow or disable \
+                 targets (or scan a subset of them) so that one scan covers at most {} addresses",
+                error.max
+            ),
+        );
     }
 
     // Fresh health before the first lookup.

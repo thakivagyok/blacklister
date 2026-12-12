@@ -1620,3 +1620,25 @@ async fn a_tick_missed_by_a_long_scan_runs_when_the_scan_ends() {
     assert_eq!(h.runs().await.len(), 2);
     h.shutdown().await;
 }
+
+#[tokio::test(start_paused = true)]
+async fn too_many_addresses_fail_the_scan_with_an_actionable_message() {
+    let (deps, epoch) = Harness::deps().await;
+    add_rbl(&deps, simple(ZONE_A)).await;
+    add_target(&deps, "198.41.0.0/30", &[]).await;
+    let h = Harness::start(
+        deps,
+        epoch,
+        EngineConfig {
+            max_scan_addresses: 2,
+            ..config()
+        },
+    );
+    h.lead();
+    let run = h.scan().await;
+    assert_eq!(run.status, ScanStatus::Failed);
+    let error = run.error.unwrap();
+    assert!(error.contains("4 addresses"), "{error}");
+    assert!(error.contains("scan.max_addresses"), "{error}");
+    h.shutdown().await;
+}
