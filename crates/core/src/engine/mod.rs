@@ -35,10 +35,13 @@ mod types;
 
 use std::{marker::PhantomData, net::IpAddr, sync::Arc};
 
-use tokio::sync::broadcast;
+use tokio::{
+    sync::{broadcast, mpsc, oneshot, watch},
+    task::JoinHandle,
+};
 use tokio_util::{sync::CancellationToken, task::TaskTracker};
 
-use self::context::EngineContext;
+use self::context::{COMMAND_CAPACITY, Command, EngineContext, LeaderSession};
 pub use self::{
     config::{
         CircuitBreakerConfig, DnsConfig, EngineConfig, LeaseConfig, OnDemandConfig, OutboxConfig,
@@ -65,31 +68,121 @@ pub struct Engine<D: Deps>(PhantomData<fn() -> D>);
 impl<D: Deps> Engine<D> {
     /// Starts the engine and returns the handle the API talks to.
     ///
-    /// Spawns the lease loop on `tracker`. Whenever this replica acquires the leader lease it
-    /// first finalizes orphaned `running` runs as `interrupted` (which also emits their
-    /// digests), then starts the scheduler, health prober, outbox dispatcher and janitor
-    /// under that lease's epoch; all of them are cancelled the moment a renewal fails.
+    /// Spawns the lease loop, the scheduler, the outbox dispatcher and the janitor on
+    /// `tracker`. Whenever this replica acquires the leader lease, the scheduler first
+    /// finalizes orphaned `running` runs as `interrupted` (which also emits their digests),
+    /// then starts the health prober and the schedule under that lease's epoch; the
+    /// dispatcher and the janitor follow the same leadership. All of them stop the moment
+    /// the lease is lost.
     ///
     /// Shutdown: cancel `cancel`, then `tracker.close()` and `tracker.wait()`. The engine
-    /// stops scheduling, bounds in-flight DNS by its timeout, drains the state writer,
-    /// finalizes a running scan as `interrupted`, releases outbox claims and finally the
-    /// lease, each within its budget from [`EngineConfig::shutdown`].
+    /// stops scheduling and scanning at once (in-flight DNS is abandoned, bounded by the DNS
+    /// timeout), lets the state writer drain, commit and finalize a running scan as
+    /// `interrupted` within [`ShutdownConfig::writer`], then stops the dispatcher (which
+    /// releases its claims) within [`ShutdownConfig::outbox`], and only then lets the lease
+    /// loop release the lease, so every write of the shutdown still carries a valid epoch.
     ///
     /// Must be called inside a tokio runtime. Returns immediately; nothing is awaited.
-    #[expect(
-        clippy::todo,
-        clippy::needless_pass_by_value,
-        unused_variables,
-        reason = "public API skeleton; the body is implemented by the engine agents"
-    )]
     pub fn start(
         deps: Arc<D>,
         config: EngineConfig,
         cancel: CancellationToken,
         tracker: TaskTracker,
     ) -> EngineHandle<D> {
-        todo!("wire EngineContext, spawn background::lease::run")
+        let (handle, leader_tx, scan_side) = Self::start_scan_side(deps, config, cancel, tracker);
+        let ctx = &handle.context;
+        let tracker = &ctx.tracker;
+        // The dispatcher and the lease loop get their own tokens, cancelled in order by
+        // `shut_down_in_order` once the scan side has finished.
+        let outbox_cancel = CancellationToken::new();
+        let lease_cancel = CancellationToken::new();
+        let outbox = tracker.spawn(background::outbox::run(
+            Arc::clone(ctx),
+            leader_tx.subscribe(),
+            outbox_cancel.clone(),
+        ));
+        tracker.spawn(background::janitor::run(
+            Arc::clone(ctx),
+            leader_tx.subscribe(),
+            ctx.cancel.clone(),
+        ));
+        tracker.spawn(background::lease::run(
+            Arc::clone(ctx),
+            leader_tx,
+            lease_cancel.clone(),
+        ));
+        tracker.spawn(shut_down_in_order(
+            Arc::clone(ctx),
+            scan_side,
+            outbox,
+            outbox_cancel,
+            lease_cancel,
+        ));
+        handle
     }
+
+    /// Creates the shared context and spawns the scheduler (the scan side). Leadership is
+    /// driven through the returned sender.
+    fn start_scan_side(
+        deps: Arc<D>,
+        config: EngineConfig,
+        cancel: CancellationToken,
+        tracker: TaskTracker,
+    ) -> (
+        EngineHandle<D>,
+        watch::Sender<Option<LeaderSession>>,
+        JoinHandle<()>,
+    ) {
+        let (commands_tx, commands_rx) = mpsc::channel(COMMAND_CAPACITY);
+        let (leader_tx, leader_rx) = watch::channel(None);
+        let context = Arc::new(EngineContext::new(
+            deps,
+            config,
+            cancel,
+            tracker,
+            commands_tx,
+        ));
+        let scheduler = context.tracker.spawn(scan::scheduler::run(
+            Arc::clone(&context),
+            leader_rx,
+            commands_rx,
+        ));
+        (EngineHandle { context }, leader_tx, scheduler)
+    }
+
+    /// Starts only the scan side, for tests that drive leadership themselves.
+    #[cfg(test)]
+    pub(crate) fn start_scan_side_for_test(
+        deps: Arc<D>,
+        config: EngineConfig,
+        cancel: CancellationToken,
+        tracker: TaskTracker,
+    ) -> (EngineHandle<D>, watch::Sender<Option<LeaderSession>>) {
+        let (handle, leader, _scheduler) = Self::start_scan_side(deps, config, cancel, tracker);
+        (handle, leader)
+    }
+}
+
+/// The shutdown order of plan section 3.2 after the root token fired: the scan side
+/// (in-flight DNS, writer drain, finalization), then the dispatcher, then the lease.
+async fn shut_down_in_order<D: Deps, T>(
+    ctx: Arc<EngineContext<D>>,
+    scan_side: JoinHandle<()>,
+    outbox: JoinHandle<T>,
+    outbox_cancel: CancellationToken,
+    lease_cancel: CancellationToken,
+) {
+    ctx.cancel.cancelled().await;
+    let shutdown = ctx.config.shutdown;
+    let scan_budget = ctx.config.dns.timeout.saturating_add(shutdown.writer);
+    if tokio::time::timeout(scan_budget, scan_side).await.is_err() {
+        tracing::error!("the scan side did not stop within its shutdown budget");
+    }
+    outbox_cancel.cancel();
+    if tokio::time::timeout(shutdown.outbox, outbox).await.is_err() {
+        tracing::error!("the outbox dispatcher did not stop within its shutdown budget");
+    }
+    lease_cancel.cancel();
 }
 
 /// Cheap, cloneable handle to a running engine. This is the only way the API and the CLI
@@ -112,12 +205,24 @@ impl<D: Deps> std::fmt::Debug for EngineHandle<D> {
     }
 }
 
-#[expect(
-    clippy::todo,
-    unused_variables,
-    reason = "public API skeleton; bodies are implemented by the engine agents"
-)]
 impl<D: Deps> EngineHandle<D> {
+    /// Sends a command to the scheduler and waits for its answer.
+    async fn command<T>(
+        &self,
+        make: impl FnOnce(oneshot::Sender<Result<T, EngineError>>) -> Command,
+    ) -> Result<T, EngineError> {
+        if self.context.cancel.is_cancelled() {
+            return Err(EngineError::ShuttingDown);
+        }
+        let (reply, answer) = oneshot::channel();
+        self.context
+            .commands
+            .send(make(reply))
+            .await
+            .map_err(|_| EngineError::ShuttingDown)?;
+        answer.await.map_err(|_| EngineError::ShuttingDown)?
+    }
+
     /// Starts a scan now and returns its run id as soon as the run row exists (the scan
     /// itself continues in the background; follow it with [`EngineHandle::subscribe`] or
     /// `ScanRepo::get_run`).
@@ -127,7 +232,8 @@ impl<D: Deps> EngineHandle<D> {
     /// queue), [`EngineError::Invalid`] if the scope selects nothing,
     /// [`EngineError::ShuttingDown`].
     pub async fn trigger_scan(&self, request: ScanRequest) -> Result<ScanRunId, EngineError> {
-        todo!("send Command::TriggerScan and await the reply")
+        self.command(|reply| Command::TriggerScan { request, reply })
+            .await
     }
 
     /// Cancels the running scan `id`. Observations already made are committed and the run is
@@ -136,11 +242,12 @@ impl<D: Deps> EngineHandle<D> {
     ///
     /// Errors: [`EngineError::ScanNotRunning`], [`EngineError::NotLeader`].
     pub async fn cancel_scan(&self, id: ScanRunId) -> Result<(), EngineError> {
-        todo!("send Command::CancelScan and await the reply")
+        self.command(|reply| Command::CancelScan { id, reply })
+            .await
     }
 
-    /// Subscribes to the live events of the running scan `id` (progress, transitions,
-    /// skipped RBLs, completion). The stream ends with
+    /// Subscribes to the live events of the running scan `id` (progress at most twice a
+    /// second, transitions, skipped RBLs, completion). The stream ends with
     /// [`ScanStreamEvent::Completed`], after which the channel closes.
     ///
     /// Errors: [`EngineError::ScanNotRunning`] if the scan is not running on this replica
@@ -149,26 +256,30 @@ impl<D: Deps> EngineHandle<D> {
         &self,
         scan_id: ScanRunId,
     ) -> Result<broadcast::Receiver<ScanStreamEvent>, EngineError> {
-        todo!("look the sender up in EngineContext::streams")
+        self.context
+            .stream(scan_id)
+            .map(|sender| sender.subscribe())
+            .ok_or(EngineError::ScanNotRunning(scan_id))
     }
 
     /// Checks addresses against RBLs right now, without touching listing state.
     ///
     /// `rbls = None` checks all enabled RBLs that support the address family. TXT records
     /// are fetched for listings when `include_txt` is set. Lookups use the on-demand budget
-    /// ([`OnDemandConfig`]), which is separate from the budget of scheduled scans. Works on
-    /// every replica.
+    /// ([`OnDemandConfig`]), which is separate from the budget of scheduled scans. Results
+    /// are classified under each RBL's stored health, so a zone that is down reports errors.
+    /// Works on every replica.
     ///
     /// Errors: [`EngineError::Saturated`] when the budget is exhausted,
-    /// [`EngineError::Invalid`] for more than [`OnDemandConfig::max_batch`] addresses or an
-    /// unknown RBL id.
+    /// [`EngineError::Invalid`] for no or more than [`OnDemandConfig::max_batch`] addresses
+    /// or an unknown RBL id.
     pub async fn check_now(
         &self,
         ips: Vec<IpAddr>,
         rbls: Option<Vec<RblId>>,
         include_txt: bool,
     ) -> Result<Vec<IpCheck>, EngineError> {
-        todo!("scan::ondemand::check_now")
+        scan::ondemand::check_now(&self.context, ips, rbls, include_txt).await
     }
 
     /// Probes the test points of one RBL (enabled or not) and, if `ip` is given, also looks
@@ -180,7 +291,7 @@ impl<D: Deps> EngineHandle<D> {
         rbl_id: RblId,
         ip: Option<IpAddr>,
     ) -> Result<RblTestReport, EngineError> {
-        todo!("scan::ondemand::test_rbl")
+        scan::ondemand::test_rbl(&self.context, rbl_id, ip).await
     }
 
     /// Sends a test notification to one channel (enabled or not) directly, bypassing the
@@ -191,12 +302,12 @@ impl<D: Deps> EngineHandle<D> {
         &self,
         channel_id: ChannelId,
     ) -> Result<DeliveryOutcome, EngineError> {
-        todo!("background::outbox::test_channel")
+        scan::ondemand::test_channel(&self.context, channel_id).await
     }
 
     /// A snapshot of this replica's engine: leadership, the running scan, the last
     /// successful scan and the next scheduled one. Cheap; never blocks.
     pub fn status(&self) -> EngineStatus {
-        todo!("read EngineContext::status")
+        self.context.status.borrow().clone()
     }
 }

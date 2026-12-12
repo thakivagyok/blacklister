@@ -34,19 +34,14 @@ use tokio::{
 use tokio_util::sync::CancellationToken;
 
 use crate::{
-    domain::{
-        BackoffPolicy, ChannelId, NotificationData, NotificationId, NotificationPayload,
-        RetryDecision, TestMessage, retry_decision,
-    },
+    domain::{BackoffPolicy, NotificationId, RetryDecision, retry_decision},
     engine::{
         config::OutboxConfig,
         context::{EngineContext, LeaderSession},
-        types::EngineError,
     },
     ports::{Clock, DeliveryOutcome, Deps, Notifier},
     storage::{
-        AttemptRecord, ChannelKind, ChannelRepo, LeaseEpoch, Notification, NotificationStatus,
-        OutboxRepo, StoreError,
+        AttemptRecord, ChannelKind, ChannelRepo, LeaseEpoch, Notification, OutboxRepo, StoreError,
     },
 };
 
@@ -418,49 +413,6 @@ fn failed_attempt(started_at: Timestamp, start: Instant, error: &str) -> Attempt
         http_status: None,
         error: Some(error.to_owned()),
     }
-}
-
-/// Sends a test message to one channel (enabled or not) directly, without an outbox row, and
-/// returns what the receiver said. Works on every replica.
-pub(crate) async fn test_channel<D: Deps>(
-    ctx: &EngineContext<D>,
-    channel_id: ChannelId,
-) -> Result<DeliveryOutcome, EngineError> {
-    let channel = ctx
-        .deps
-        .store()
-        .get_channel(channel_id)
-        .await
-        .map_err(|error| match error {
-            StoreError::NotFound { entity, id } => EngineError::NotFound { entity, id },
-            other => EngineError::Store(other),
-        })?;
-    let now = ctx.deps.clock().now();
-    let id = NotificationId::generate();
-    let notification = Notification {
-        id,
-        channel_id,
-        dedupe_key: format!("test:{id}"),
-        payload: NotificationPayload {
-            timestamp: now,
-            data: NotificationData::Test(TestMessage {
-                channel_id,
-                message: format!(
-                    "Test message from blacklister to channel `{}`.",
-                    channel.name
-                ),
-            }),
-        },
-        status: NotificationStatus::Sending,
-        attempts: 1,
-        next_attempt_at: now,
-        locked_until: None,
-        last_error: None,
-        last_http_status: None,
-        created_at: now,
-        delivered_at: None,
-    };
-    Ok(ctx.deps.notifier().send(&channel, &notification).await)
 }
 
 /// The `kind` label of `blacklister_notifications_total`.

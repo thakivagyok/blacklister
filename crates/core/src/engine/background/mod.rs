@@ -13,32 +13,8 @@
 //! lease on shutdown only after every receiver has been dropped (or the shutdown budget is
 //! spent), so leader tasks must not leak their receiver into longer-lived places.
 
-// The entry points are spawned by `Engine::start`, which is wired by the engine integrator;
-// until then the non-test build sees them as unused. Remove these expectations together with
-// the wiring.
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "spawned by Engine::start once the engine is wired"
-    )
-)]
 pub(crate) mod janitor;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "spawned by Engine::start once the engine is wired"
-    )
-)]
 pub(crate) mod lease;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "spawned by Engine::start once the engine is wired"
-    )
-)]
 pub(crate) mod outbox;
 
 #[cfg(test)]

@@ -1,15 +1,11 @@
 //! Scenario tests of the background tasks on the in-memory store, with paused tokio time and
 //! a wall clock that follows it.
 
-use std::{
-    collections::HashMap,
-    sync::{Arc, Mutex},
-    time::Duration,
-};
+use std::{sync::Arc, time::Duration};
 
 use jiff::Timestamp;
 use tokio::{
-    sync::{Notify, mpsc, watch},
+    sync::{mpsc, watch},
     task::JoinHandle,
     time::Instant,
 };
@@ -24,7 +20,7 @@ use crate::{
     engine::{
         config::EngineConfig,
         context::{COMMAND_CAPACITY, EngineContext, LeaderSession},
-        types::{EngineError, EngineStatus},
+        types::EngineError,
     },
     ports::{Clock, DeliveryOutcome},
     storage::{
@@ -49,17 +45,13 @@ fn context(
     config.lease.holder_id = holder.to_owned();
     configure(&mut config);
     let (commands, _) = mpsc::channel(COMMAND_CAPACITY);
-    let (status, _) = watch::channel(EngineStatus::default());
-    Arc::new(EngineContext {
-        deps: Arc::new(deps.clone()),
+    Arc::new(EngineContext::new(
+        Arc::new(deps.clone()),
         config,
-        cancel: CancellationToken::new(),
-        tracker: TaskTracker::new(),
+        CancellationToken::new(),
+        TaskTracker::new(),
         commands,
-        status,
-        streams: Mutex::new(HashMap::new()),
-        outbox_wake: Notify::new(),
-    })
+    ))
 }
 
 /// Polls `condition` every 250 ms of (paused) tokio time until it holds; fails after `limit`.
@@ -749,7 +741,9 @@ async fn test_channel_sends_directly() {
         .push_outcome(DeliveryOutcome::Delivered {
             http_status: Some(204),
         });
-    let outcome = outbox::test_channel(&outbox.ctx, channel).await.unwrap();
+    let outcome = crate::engine::scan::ondemand::test_channel(&outbox.ctx, channel)
+        .await
+        .unwrap();
     assert_eq!(
         outcome,
         DeliveryOutcome::Delivered {
@@ -765,7 +759,8 @@ async fn test_channel_sends_directly() {
     let counts = outbox.deps.store.outbox_counts().await.unwrap();
     assert_eq!((counts.pending, counts.sending, counts.dead), (0, 0, 0));
 
-    let unknown = outbox::test_channel(&outbox.ctx, ChannelId::generate()).await;
+    let unknown =
+        crate::engine::scan::ondemand::test_channel(&outbox.ctx, ChannelId::generate()).await;
     assert!(matches!(
         unknown,
         Err(EngineError::NotFound {
