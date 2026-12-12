@@ -99,6 +99,8 @@ fn environment_overrides_the_file() {
         // Command line options with the prefix are not configuration keys.
         jail.set_env("BLACKLISTER_CONFIG", "/elsewhere.toml");
         jail.set_env("BLACKLISTER_LOG_FORMAT", "pretty");
+        // Nor is the image tag that deploy/compose.yaml reads, often exported in the shell.
+        jail.set_env("BLACKLISTER_VERSION", "v2026.12.0");
         let config = Config::load(&sources(jail, Some("config.toml"))).unwrap();
 
         assert_eq!(config.dns.timeout, Duration::from_millis(2500));
