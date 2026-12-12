@@ -170,6 +170,7 @@ async fn a_scan_triggered_through_the_api_delivers_a_signed_webhook() {
 
     let api_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let metrics = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let metrics_url = format!("http://{}/metrics", metrics.local_addr().unwrap());
     let base = format!("http://{}", api_listener.local_addr().unwrap());
     let shutdown = CancellationToken::new();
     let server = tokio::spawn(run_with(
@@ -187,6 +188,18 @@ async fn a_scan_triggered_through_the_api_delivers_a_signed_webhook() {
             .send()
             .await
             .is_ok_and(|response| response.status() == StatusCode::OK)
+    })
+    .await;
+    // The leader gauge is set once, when the lease is first acquired; it must still reach
+    // the exporter (the `BlacklisterNoLeader` alert depends on it).
+    wait_until("the leader gauge", Duration::from_secs(20), || async {
+        match http.get(&metrics_url).send().await {
+            Ok(response) => response.text().await.is_ok_and(|body| {
+                body.lines()
+                    .any(|line| line.starts_with("blacklister_leader{") && line.ends_with(" 1"))
+            }),
+            Err(_) => false,
+        }
     })
     .await;
 
@@ -207,22 +220,28 @@ async fn a_scan_triggered_through_the_api_delivers_a_signed_webhook() {
     };
     set_up_and_scan(&api, &config, &zone, &receiver.uri()).await;
 
+    // Other deliveries can arrive first (health changes of catalog zones the fake DNS does
+    // not serve), so look for the listing.
+    let is_listing = |request: &wiremock::Request| {
+        serde_json::from_slice::<Value>(&request.body)
+            .is_ok_and(|body| body["type"] == "listing.listed")
+    };
     wait_until("the webhook delivery", Duration::from_secs(30), || async {
-        !receiver
+        receiver
             .received_requests()
             .await
             .unwrap_or_default()
-            .is_empty()
+            .iter()
+            .any(is_listing)
     })
     .await;
     let requests = receiver.received_requests().await.unwrap();
-    let request = &requests[0];
+    let request = requests.iter().find(|request| is_listing(request)).unwrap();
     Webhook::new(&signing_secret())
         .unwrap()
         .verify(&request.body, &request.headers)
         .unwrap();
     let body: Value = serde_json::from_slice(&request.body).unwrap();
-    assert_eq!(body["type"], "listing.listed", "{body}");
     let data = body["data"].to_string();
     assert!(data.contains(LISTED), "{body}");
     assert!(data.contains("bl.test"), "{body}");

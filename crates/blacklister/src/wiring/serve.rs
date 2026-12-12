@@ -93,6 +93,9 @@ pub(crate) async fn run_with(
     listeners: Listeners,
     shutdown: CancellationToken,
 ) -> anyhow::Result<()> {
+    // The recorder must exist before anything records: gauges such as `blacklister_leader`
+    // are set only when they change, so a value recorded earlier would never be exported.
+    let metrics = telemetry::metrics_handle();
     let store = open_store(&config.database).await?;
     prepare_store(&store, &config, options.migrate).await?;
     let deps = Arc::new(ProdDeps::from_config(&config, store.clone())?);
@@ -113,7 +116,6 @@ pub(crate) async fn run_with(
     );
 
     let servers = TaskTracker::new();
-    let metrics = telemetry::metrics_handle();
     servers.spawn(run_metrics_upkeep(metrics, shutdown.clone()));
     servers.spawn(serve_metrics(
         listeners.metrics,
