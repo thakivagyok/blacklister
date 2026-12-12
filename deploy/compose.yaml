@@ -21,20 +21,25 @@ services:
     build:
       context: ..
       dockerfile: deploy/Dockerfile
-    command: ["serve", "--config", "/etc/blacklister/config.toml"]
+    command: ["serve"]
     restart: unless-stopped
     ports:
       # API and /docs. Loopback only by default; put a TLS reverse proxy in front for
       # anything else and list it under [security] trusted_proxies.
       - "127.0.0.1:${BLACKLISTER_PORT:-3000}:3000"
     environment:
-      # Secrets are read from files (Docker/Kubernetes secrets); every secret setting has a
-      # *_FILE variant and the plain variable is rejected if both are set.
+      # Read by every subcommand (`serve`, `healthcheck`, `keys create` through `exec`), so
+      # the healthcheck probes the `server.listen` of this file.
+      BLACKLISTER_CONFIG: /etc/blacklister/config.toml
+      # Secrets are read from files (Docker/Kubernetes secrets): every secret key has a
+      # `*_file` sibling (here as `..._FILE`); setting both is a configuration error.
       BLACKLISTER_SECURITY__PEPPER_FILES__P1: /run/secrets/pepper
       BLACKLISTER_SECURITY__ENCRYPTION_KEY_FILES__K1: /run/secrets/encryption_key
       # BLACKLISTER_NOTIFY__EMAIL__PASSWORD_FILE: /run/secrets/smtp_password
       #
-      # Postgres (with --profile postgres) instead of the SQLite default in the image:
+      # Postgres (with --profile postgres) instead of the default SQLite file
+      # /data/blacklister.db; leave [database] url unset in config.toml and add the
+      # database_url secret below to `secrets:`:
       # BLACKLISTER_DATABASE__URL_FILE: /run/secrets/database_url
     volumes:
       - blacklister-data:/data
@@ -113,7 +118,8 @@ secrets:
   # Only needed with --profile postgres:
   postgres_password:
     file: ./secrets/postgres_password
-  # database_url: a file containing e.g. postgres://blacklister:<password>@postgres/blacklister
+  # database_url:   # one line: postgres://blacklister:<password>@postgres/blacklister
+  #   file: ./secrets/database_url
   # smtp_password:
   #   file: ./secrets/smtp_password
 
