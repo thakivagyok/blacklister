@@ -48,7 +48,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: release
-      - uses: release-plz/action@c9b2af555d8665af2c6ade3b71b996702975ee79 # v0.5.149
+      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release-pr
         env:
@@ -76,7 +76,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: release
-      - uses: release-plz/action@c9b2af555d8665af2c6ade3b71b996702975ee79 # v0.5.149
+      - uses: release-plz/action@9e6a522cd311cdbedafbbb111a9aa82d2f97f90b # v0.5.149
         with:
           command: release
         env:

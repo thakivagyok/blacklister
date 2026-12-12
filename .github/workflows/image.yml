@@ -87,7 +87,7 @@ jobs:
 
       - name: Scan with Grype
         id: scan
-        uses: anchore/scan-action@82049099348cd4edcc94d22cafd8f1e9f8493321 # v7.4.3
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           image: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
           fail-build: true
@@ -97,7 +97,7 @@ jobs:
 
       - name: Upload scan results
         if: ${{ always() && steps.scan.outputs.sarif != '' && !github.event.repository.private }}
-        uses: github/codeql-action/upload-sarif@ffc7fcb0bf2af26a8781c331b5da2f3c9cbe7a2e # v4.39.6
+        uses: github/codeql-action/upload-sarif@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
         with:
           sarif_file: ${{ steps.scan.outputs.sarif }}
           category: grype-image
