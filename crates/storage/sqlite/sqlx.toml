@@ -8,4 +8,5 @@
 database-url-var = "SQLITE_DATABASE_URL"
 
 [migrate]
-migrations-dir = "migrations"
+# `./` prefix: sqlx 0.9 rejects a bare directory name as "relative to the current file".
+migrations-dir = "./migrations"
