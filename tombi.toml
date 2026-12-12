@@ -1,9 +1,24 @@
+# tombi (https://tombi-toml.github.io/tombi/): TOML formatter and linter.
 toml-version = "v1.0.0"
 
 [files]
-exclude = ["target/**", "node_modules/**"]
+exclude = ["target/**", "node_modules/**", "Cargo.lock"]
 
 [format.rules]
 indent-style = "space"
 indent-width = 2
 line-width = 100
+
+# Schema-driven key and array sorting would scramble the hand-grouped, commented sections of
+# the manifests ([workspace.dependencies] by area, [workspace.lints] by intent).
+[schema.format.rules]
+array-values-order.enabled = false
+table-keys-order.enabled = false
+
+# The SchemaStore Cargo schema declares TOML v1.1 (multi-line inline tables); keep the
+# manifests v1.0 so every TOML parser in the toolchain (cargo-deny, release-plz, dependabot)
+# reads them.
+[[schemas]]
+toml-version = "v1.0.0"
+path = "tombi://www.schemastore.org/cargo.json"
+include = ["Cargo.toml"]

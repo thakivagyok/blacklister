@@ -16,3 +16,4 @@ status updated and a link to its replacement.
 | [0008](0008-standard-webhooks-for-generic-webhooks.md) | Sign generic webhooks according to Standard Webhooks |
 | [0009](0009-bundled-unbound-resolver.md) | Ship a private recursive resolver (unbound) |
 | [0010](0010-conventional-commits-and-no-coauthor-trailers.md) | Enforce Conventional Commits and forbid Co-authored-by trailers |
+| [0011](0011-api-generic-over-deps.md) | The HTTP API is generic over `Deps` |

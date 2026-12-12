@@ -1,0 +1,20 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "invalid type: integer `42`, expected a string at line 1 column 10",
+    "errors": [
+      {
+        "detail": "invalid type: integer `42`, expected a string at line 1 column 10",
+        "pointer": "/cidr"
+      }
+    ],
+    "status": 422,
+    "title": "Invalid request",
+    "type": "urn:blacklister:problem:validation-failed"
+  },
+  "content_type": "application/problem+json",
+  "status": 422
+}

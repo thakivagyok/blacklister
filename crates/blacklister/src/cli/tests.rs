@@ -22,10 +22,15 @@ fn command_definition_is_consistent() {
 
 #[test]
 fn help_snapshots() {
-    insta::assert_snapshot!("help", help(&["--help"]));
-    insta::assert_snapshot!("help_keys_create", help(&["keys", "create", "--help"]));
+    // The snapshot lists `import-legacy`, which exists only with the `sqlite` feature.
     #[cfg(feature = "sqlite")]
-    insta::assert_snapshot!("help_import_legacy", help(&["import-legacy", "--help"]));
+    {
+        insta::assert_snapshot!("help", help(&["--help"]));
+        insta::assert_snapshot!("help_import_legacy", help(&["import-legacy", "--help"]));
+    }
+    #[cfg(not(feature = "sqlite"))]
+    assert!(!help(&["--help"]).contains("import-legacy"));
+    insta::assert_snapshot!("help_keys_create", help(&["keys", "create", "--help"]));
     insta::assert_snapshot!("help_healthcheck", help(&["healthcheck", "--help"]));
     insta::assert_snapshot!("help_check", help(&["check", "--help"]));
 }

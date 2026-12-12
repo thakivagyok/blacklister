@@ -60,7 +60,9 @@ COPY --from=build /out/usr/local/bin/blacklister /usr/local/bin/blacklister
 # 65532 is the distroless "nonroot" user; /data holds the SQLite database and backups.
 COPY --from=build --chown=65532:65532 /out/data /data
 
-ENV BLACKLISTER_DATABASE__URL=sqlite:///data/blacklister.db
+# No database URL in the environment: the default `sqlite://blacklister.db` resolves against
+# WORKDIR, i.e. /data/blacklister.db. An image-level BLACKLISTER_DATABASE__URL would collide
+# with `database.url_file` (setting both is a configuration error).
 
 USER 65532:65532
 WORKDIR /data

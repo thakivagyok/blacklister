@@ -13,19 +13,22 @@ Everything else is a module.
 
 ```
 Cargo.toml                 virtual manifest, [workspace.dependencies], [workspace.lints]
-rust-toolchain.toml
+rust-toolchain.toml        pinned toolchain (1.100.1 = MSRV), musl targets
 crates/
   core/                    blacklister-core (no sqlx, hickory, axum, lettre, reqwest)
-    src/domain/            pure: types, classification, state machine, damping, CIDR, reverse names
-    src/storage/           repository traits, Store aggregate, StoreError, Page/Cursor
-    src/ports.rs           Resolver, Notifier, Clock traits
-    src/engine/            scheduler, scan runner, state writer, health prober, dispatcher, janitor
-    src/testkit/           fakes + storage contract suite (feature `testkit`)
+    src/domain/            pure: types, classification, state machine, damping, CIDR, catalog
+    src/storage/           repository traits (repos.rs), Store aggregate, StoreError, Page/Cursor
+    src/ports.rs           Resolver, Notifier, Clock traits and the Deps bundle
+    src/engine/            scan/ (scheduler, runner, writer, prober, guards, on-demand checks),
+                           background/ (leader lease, outbox dispatcher, janitor), schedule
+    src/testkit/           in-memory store, fakes (TestDeps), contract suite (feature `testkit`)
   storage/
-    sqlite/                storage-sqlite: implementation, migrations/, .sqlx/, sqlx.toml
-    postgres/              storage-postgres: implementation, migrations/, .sqlx/, sqlx.toml
-  blacklister/             the binary: api/, config/, dns/ (hickory), notify/, wiring, cli
+    sqlite/                storage-sqlite (SqliteStore): migrations/, .sqlx/, sqlx.toml
+    postgres/              storage-postgres (PgStore): migrations/, .sqlx/, sqlx.toml
+  blacklister/             the binary: api/, cli/, config/, crypto/ (keyrings), dns/ (hickory),
+                           legacy/ (NestJS import), notify/, wiring/ (AnyStore, commands)
 deploy/                    Dockerfile, compose.yaml, unbound.conf, config.example.toml, alerts
+scripts/                   no-coauthor.sh (commit-msg rule), sqlx-prepare.sh (offline metadata)
 docs/                      ADRs, plan
 ```
 
@@ -96,26 +99,32 @@ errors, and a health event is emitted.
 
 ## Storage abstraction
 
-Repository traits live in `blacklister-core::storage` as coarse, atomic use-case
+Repository traits live in `blacklister_core::storage` as coarse, atomic use-case
 operations (`ScanRepo::apply_batch` writes state, events and outbox rows in one
-backend-internal transaction; `OutboxRepo::claim(n)`). No generic `begin()` and no sqlx
-types cross the boundary. `Store` is the aggregate of all repository traits.
+backend-internal transaction; `OutboxRepo::claim_notifications(limit)`). No generic
+`begin()` and no sqlx types cross the boundary. `Store` is the aggregate of all repository
+traits.
 
 Backend mechanics stay behind the traits: Postgres claims outbox rows with
 `FOR UPDATE SKIP LOCKED`, SQLite uses its single leader dispatcher with a lease
 `UPDATE ... RETURNING`. Both backends run the same contract test suite from
-`blacklister-core` (feature `testkit`) in CI. Migrations follow expand-and-contract so
-an old replica keeps working during a rolling deploy.
+`blacklister-core` (feature `testkit`) in CI; the Postgres tests use `postgres:19-alpine`.
+Each backend's queries are checked at compile time against its own database URL variable
+(`SQLITE_DATABASE_URL`, `POSTGRES_DATABASE_URL`, named in its `sqlx.toml`) or, offline,
+against its committed `.sqlx/` metadata. Migrations follow expand-and-contract so an old
+replica keeps working during a rolling deploy.
 
 ## Dispatch strategy
 
 - Port traits use native `async fn` in traits with the `Send` bound written in the
   signature (`-> impl Future<Output = ...> + Send`). No `async_trait`, no boxing.
-- Inside `core`, components are generic over a single `Deps` bundle trait
-  (`Store`, `Resolver`, `Clock` as associated types); tests use `TestDeps` with fakes.
-- At the binary boundary the backend is chosen once at boot: `enum AnyStore { Sqlite, Postgres }`
-  implements `Store` by `match`, so axum state, handlers and utoipa routes are concrete,
-  non-generic types and the application compiles once, not once per backend.
+- Inside `core`, components are generic over a single `Deps` bundle trait (`Store`,
+  `Resolver`, `Notifier`, `Clock` as associated types); tests use `TestDeps` with fakes.
+- At the binary boundary the backend is chosen once at boot from the database URL scheme:
+  `wiring::store::AnyStore { Sqlite(SqliteStore), Postgres(PgStore) }` implements `Store` by
+  `match`, so axum state, handlers and utoipa routes are concrete, non-generic types and the
+  application compiles once, not once per backend. Cargo features `sqlite` and `postgres`
+  (both default) allow single-backend builds.
 - Closed sets chosen at runtime (notification channel kinds) are enums with exhaustive
   `match`, not trait objects.
 

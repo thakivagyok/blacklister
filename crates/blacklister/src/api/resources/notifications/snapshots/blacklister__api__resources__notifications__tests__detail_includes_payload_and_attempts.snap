@@ -1,0 +1,35 @@
+---
+source: crates/blacklister/src/api/resources/notifications/tests.rs
+expression: "redact(detail,\n&[\"id\", \"channel_id\", \"created_at\", \"next_attempt_at\", \"started_at\",\n\"timestamp\", \"locked_until\",])"
+---
+{
+  "attempts": [
+    {
+      "attempt": 1,
+      "duration_ms": 120,
+      "error": "410 Gone",
+      "http_status": 410,
+      "outcome": "permanent",
+      "started_at": "[started_at]"
+    }
+  ],
+  "channel_id": "[channel_id]",
+  "created_at": "[created_at]",
+  "dedupe_key": "event:1",
+  "delivered_at": null,
+  "id": "[id]",
+  "last_error": "410 Gone",
+  "last_http_status": 410,
+  "locked_until": null,
+  "next_attempt_at": "[next_attempt_at]",
+  "payload": {
+    "data": {
+      "channel_id": "[channel_id]",
+      "message": "hello"
+    },
+    "timestamp": "[timestamp]",
+    "type": "test"
+  },
+  "status": "dead",
+  "type": "test"
+}

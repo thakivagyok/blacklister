@@ -1,0 +1,28 @@
+---
+source: crates/blacklister/src/api/resources/scans/tests.rs
+expression: "redact(body, &[\"id\", \"started_at\", \"finished_at\"])"
+---
+{
+  "counters": {
+    "checks_done": 4,
+    "checks_total": 4,
+    "errors": 0,
+    "ips_total": 2,
+    "listed": 1,
+    "not_listed": 3,
+    "skipped": 0,
+    "transitions": 1
+  },
+  "error": null,
+  "finished_at": "[finished_at]",
+  "id": "[id]",
+  "notify": true,
+  "requested_by": "writer",
+  "scope": {
+    "rbl_ids": null,
+    "target_ids": null
+  },
+  "started_at": "[started_at]",
+  "status": "completed",
+  "trigger": "manual"
+}

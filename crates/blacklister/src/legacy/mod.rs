@@ -3,7 +3,7 @@
 //! 1. [`read_database`] reads `blacklist_history` from the old Prisma SQLite file.
 //! 2. [`ImportPlan::build`] turns it and the old `MONITORED_IPS`, `RBL_DOMAINS_TO_USE` and
 //!    `API_KEY` into targets and transitions, without a store.
-//! 3. [`import`] writes targets, the `legacy` API key (scope `checks:run`) and the
+//! 3. [`import()`] writes targets, the `legacy` API key (scope `checks:run`) and the
 //!    transitions as `source = legacy` events; `--dry-run` only reports. Listing state is
 //!    never imported.
 //!

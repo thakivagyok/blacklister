@@ -1,0 +1,14 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "no endpoint at GET /api/v1/nope",
+    "status": 404,
+    "title": "No such endpoint",
+    "type": "urn:blacklister:problem:route-not-found"
+  },
+  "content_type": "application/problem+json",
+  "status": 404
+}
