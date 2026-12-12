@@ -52,13 +52,13 @@ questions are in [clarifications](clarifications.md); what the system must do is
 | 12 | Upgrade to axum 0.9 once released | P3 | `POST-RELEASE` | ⬜ | Decision [0001](decisions.md#0001-write-the-service-in-rust-on-plain-axum) keeps the `serve` wiring in one module for this. |
 | 13 | Give `blacklister check` an exit code that clap does not use | P2 | `NOW` | ✅ | `check` exits 3 when listed and 4 when nothing is listed but a lookup failed; 1 stays the generic error and 2 clap's usage error (§69). |
 | 14 | Pause email notifications while SMTP is not configured | P2 | `NOW` | ✅ | With `notify.email.enabled = false`, email notifications are not claimed and count as paused, like those of a disabled channel (§34). |
-| 15 | Test the global and per-RBL concurrency limits directly | P3 | `NOW` | ⬜ | Only `rate_limiter_spaces_slots_evenly` covers that requirement today. |
+| 15 | Test the global and per-RBL concurrency limits directly | P3 | `NOW` | ✅ | Scan tests check peak in-flight lookups globally and per RBL, and the spacing of the per-RBL rate limit (§24). |
 | 16 | Count lease release, metrics listener and pool close in the shutdown budget | P3 | `NOW` | ✅ | The lease release (2 s) and closing the metrics listener and pools (1 s) have their own budgets, and the configuration check adds them (§66). |
 | 17 | Keep the Spamhaus DQS key out of zone names | P1 | `NOW` | ✅ | The zone is `zen.dq.spamhaus.net`; the DNS adapter adds the key on the wire only, and a zone with a key in it is rejected (§76). A new key keeps the same zone. |
 | 18 | Reset gauges that no longer apply | P2 | `NOW` | ✅ | Leader gauges live for one term and are re-emitted at each renewal; the recorder drops a gauge idle for 60 seconds, and disabled zones are forgotten at the next probe round (§77). |
 | 19 | Let operators discard dead notifications | P2 | `NOW` | ✅ | `DELETE /api/v1/notifications/{id}` (`write`) discards a dead notification, and the janitor deletes dead rows after `retention.dead_notifications_days` (30) (§30, §58). |
-| 20 | Show each API key's pepper id | P3 | `NOW` | ⬜ | Neither the API nor `keys list` shows it, so pepper rotation has to infer affected keys from creation time. |
-| 21 | Prune old SQLite backups | P3 | `NOW` | ⬜ | Pre-migration backups and `db backup` files accumulate in `/data`; the image has no shell to remove them. |
+| 20 | Show each API key's pepper id | P3 | `NOW` | ✅ | API key responses carry `pepper_id` and `keys list` has a `PEPPER` column (§42). |
+| 21 | Prune old SQLite backups | P3 | `NOW` | ✅ | After a migration, only the newest `database.keep_migration_backups` (3) pre-migration copies are kept (§78). Copies written by `db backup` stay; their location is the operator's choice. |
 
 ## Blocked on someone else
 
