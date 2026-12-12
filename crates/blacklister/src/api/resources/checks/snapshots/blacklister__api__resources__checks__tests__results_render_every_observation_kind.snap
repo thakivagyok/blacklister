@@ -1,0 +1,90 @@
+---
+source: crates/blacklister/src/api/resources/checks/tests.rs
+expression: "redact(value, &[\"id\"])"
+---
+{
+  "ip": "198.41.0.4",
+  "results": [
+    {
+      "a_records": [
+        "127.0.0.2",
+        "127.0.0.4",
+        "127.0.0.99"
+      ],
+      "codes": [
+        "127.0.0.4",
+        "127.0.0.2"
+      ],
+      "duration_ms": 31,
+      "error": null,
+      "meanings": [
+        "spam source",
+        "exploited host"
+      ],
+      "rbl": {
+        "id": "[id]",
+        "name": "a.example.org",
+        "zone": "a.example.org"
+      },
+      "severity": "high",
+      "status": "listed",
+      "txt": [
+        "https://example.org/lookup"
+      ]
+    },
+    {
+      "a_records": [],
+      "codes": [],
+      "duration_ms": 12,
+      "error": null,
+      "meanings": [],
+      "rbl": {
+        "id": "[id]",
+        "name": "b.example.org",
+        "zone": "b.example.org"
+      },
+      "severity": null,
+      "status": "not_listed",
+      "txt": null
+    },
+    {
+      "a_records": [
+        "203.0.113.9"
+      ],
+      "codes": [],
+      "duration_ms": 8,
+      "error": {
+        "detail": "resolver returned non-DNSBL answers [203.0.113.9] (hijacked or rewritten)",
+        "kind": "hijacked"
+      },
+      "meanings": [],
+      "rbl": {
+        "id": "[id]",
+        "name": "c.example.org",
+        "zone": "c.example.org"
+      },
+      "severity": null,
+      "status": "error",
+      "txt": null
+    },
+    {
+      "a_records": [],
+      "codes": [],
+      "duration_ms": 2000,
+      "error": {
+        "detail": "DNS query timed out",
+        "kind": "timeout"
+      },
+      "meanings": [],
+      "rbl": {
+        "id": "[id]",
+        "name": "d.example.org",
+        "zone": "d.example.org"
+      },
+      "severity": null,
+      "status": "error",
+      "txt": null
+    }
+  ],
+  "status": "listed"
+}
