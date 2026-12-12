@@ -14,9 +14,32 @@ postgres = ["dep:storage-postgres"]
 sqlite = ["dep:storage-sqlite"]
 
 [dependencies]
+base64.workspace = true
+blacklister-core.workspace = true
+hmac.workspace = true
+ipnet.workspace = true
+jiff.workspace = true
+lettre.workspace = true
 mimalloc.workspace = true
+minijinja = { workspace = true, features = ["fuel", "serde"] }
+rand.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tracing.workspace = true
 storage-postgres = { workspace = true, optional = true }
 storage-sqlite = { workspace = true, optional = true }
+
+[dev-dependencies]
+insta.workspace = true
+standardwebhooks.workspace = true
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+uuid.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true

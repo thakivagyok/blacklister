@@ -1,0 +1,32 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: message
+---
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "blacklister scan failed",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": ":x: Scan `01900000-0000-7000-8000-000000000009` (schedule) failed at 2027-01-15T08:00:20Z:\ndatabase unavailable",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "notification `01900000-0000-7000-8000-00000000002a`",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "blacklister: schedule scan failed"
+}

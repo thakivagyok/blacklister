@@ -1,0 +1,32 @@
+{#- One Slack Block Kit block per line. Values are escaped for Slack and JSON strings. -#}
+{% set icons = {"critical": ":red_circle:", "high": ":large_orange_circle:", "medium": ":large_yellow_circle:", "low": ":large_green_circle:", "info": ":white_circle:", "unknown": ":white_circle:"} %}
+{% macro details(c) %}{% if c.codes %}\n      codes: `{{ c.codes|join(", ") }}`{% endif %}{% if c.meanings %} {{ c.meanings|join("; ") }}{% endif %}{% for txt in c.txt %}\n      TXT: {{ txt }}{% endfor %}{% endmacro %}
+{% if type == "scan.digest" %}
+{"type":"header","text":{"type":"plain_text","text":"blacklister scan digest"}}
+{"type":"section","text":{"type":"mrkdwn","text":"*{{ digest.listed_count }}* new listing(s), *{{ digest.cleared_count }}* cleared\nScan `{{ digest.scan.id }}` ({{ digest.scan.trigger }}) {{ digest.scan.status }}: {{ digest.scan.counters.ips_total }} addresses, {{ digest.scan.counters.checks_done }}/{{ digest.scan.counters.checks_total }} checks, {{ digest.scan.counters.errors }} errors"}}
+{% for group in digest.groups %}
+{"type":"section","text":{"type":"mrkdwn","text":"{{ icons[group.severity] }} *Severity: {{ group.severity }}*{% for c in group.listed %}\n• listed `{{ c.ip }}` on *{{ c.rbl.name }}* (`{{ c.rbl.zone }}`){% if not compact %}{{ details(c) }}{% endif %}{% endfor %}{% for c in group.cleared %}\n• cleared `{{ c.ip }}` from *{{ c.rbl.name }}* (`{{ c.rbl.zone }}`){% endfor %}"}}
+{% endfor %}
+{% if digest.health_changes %}
+{"type":"section","text":{"type":"mrkdwn","text":"*RBL health*{% for h in digest.health_changes %}\n• *{{ h.rbl.name }}* (`{{ h.rbl.zone }}`): {{ h.from }} → *{{ h.to }}*{% if h.reason %} ({{ h.reason }}){% endif %}{% endfor %}"}}
+{% endif %}
+{% if digest.failure %}
+{"type":"section","text":{"type":"mrkdwn","text":":x: *Scan failed:* {{ digest.failure.error }}"}}
+{% endif %}
+{% elif type == "listing.listed" or type == "listing.cleared" %}
+{% set listed = type == "listing.listed" %}
+{"type":"header","text":{"type":"plain_text","text":"{{ data.ip }} {{ "listed on" if listed else "cleared from" }} {{ data.rbl.name }}"}}
+{"type":"section","text":{"type":"mrkdwn","text":"{{ icons[data.severity or "unknown"] if listed else ":white_check_mark:" }} `{{ data.ip }}` is {{ "now listed on" if listed else "no longer listed on" }} *{{ data.rbl.name }}* (`{{ data.rbl.zone }}`){% if data.severity %}\n*Severity:* {{ data.severity }}{% endif %}{{ details(data) }}{% if data.labels %}\n*Labels:* {{ data.labels|join(", ") }}{% endif %}"}}
+{"type":"context","elements":[{"type":"mrkdwn","text":"{{ "Detected" if listed else "Cleared" }} at {{ data.occurred_at }}"}]}
+{% elif type == "rbl.health_changed" %}
+{"type":"header","text":{"type":"plain_text","text":"RBL {{ data.rbl.name }} is {{ data.to }}"}}
+{"type":"section","text":{"type":"mrkdwn","text":"*{{ data.rbl.name }}* (`{{ data.rbl.zone }}`): {{ data.from }} → *{{ data.to }}*{% if data.reason %}\n{{ data.reason }}{% endif %}\nWhile an RBL is down its answers count as errors and do not change listing states."}}
+{"type":"context","elements":[{"type":"mrkdwn","text":"Detected at {{ data.occurred_at }}"}]}
+{% elif type == "scan.failed" %}
+{"type":"header","text":{"type":"plain_text","text":"blacklister scan failed"}}
+{"type":"section","text":{"type":"mrkdwn","text":":x: Scan `{{ data.scan_id }}` ({{ data.trigger }}) failed at {{ data.occurred_at }}:\n{{ data.error }}"}}
+{% else %}
+{"type":"header","text":{"type":"plain_text","text":"blacklister test notification"}}
+{"type":"section","text":{"type":"mrkdwn","text":"{{ data.message }}\nChannel: *{{ channel_name }}*"}}
+{% endif %}
+{"type":"context","elements":[{"type":"mrkdwn","text":"notification `{{ notification_id }}`"}]}
