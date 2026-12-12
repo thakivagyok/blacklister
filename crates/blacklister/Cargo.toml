@@ -16,13 +16,33 @@ sqlite = ["dep:storage-sqlite"]
 test-dns = []
 
 [dependencies]
+base64.workspace = true
 blacklister-core.workspace = true
 hickory-resolver.workspace = true
+hmac.workspace = true
+ipnet.workspace = true
+jiff.workspace = true
+lettre.workspace = true
 mimalloc.workspace = true
+minijinja = { workspace = true, features = ["fuel", "serde"] }
+rand.workspace = true
+reqwest.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 storage-postgres = { workspace = true, optional = true }
 storage-sqlite = { workspace = true, optional = true }
 thiserror.workspace = true
 tokio = { workspace = true, features = ["io-util", "net"] }
+tracing.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+standardwebhooks.workspace = true
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread"] }
+uuid.workspace = true
+wiremock.workspace = true
 
 [lints]
 workspace = true

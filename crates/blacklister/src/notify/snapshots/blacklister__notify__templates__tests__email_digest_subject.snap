@@ -1,0 +1,5 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.subject
+---
+[prod] blacklister: 2 new listings, 1 cleared, 1 RBL health change

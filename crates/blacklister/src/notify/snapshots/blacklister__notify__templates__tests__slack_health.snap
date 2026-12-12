@@ -1,0 +1,41 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: message
+---
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "RBL Barracuda is down",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": "*Barracuda* (`b.barracudacentral.org`): up → *down*\n127.0.0.2 (PositiveV4): test point is not listed\nWhile an RBL is down its answers count as errors and do not change listing states.",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "Detected at 2027-01-15T08:00:05Z",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    },
+    {
+      "elements": [
+        {
+          "text": "notification `01900000-0000-7000-8000-00000000002a`",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "blacklister: RBL Barracuda is down"
+}

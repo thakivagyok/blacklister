@@ -1,0 +1,41 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: message
+---
+{
+  "blocks": [
+    {
+      "text": {
+        "text": "198.41.0.4 listed on Spamhaus ZEN",
+        "type": "plain_text"
+      },
+      "type": "header"
+    },
+    {
+      "text": {
+        "text": ":red_circle: `198.41.0.4` is now listed on *Spamhaus ZEN* (`zen.spamhaus.org`)\n*Severity:* critical\n      codes: `127.0.0.2` SBL (Spamhaus Block List)\n      TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4\n*Labels:* mail",
+        "type": "mrkdwn"
+      },
+      "type": "section"
+    },
+    {
+      "elements": [
+        {
+          "text": "Detected at 2027-01-15T08:00:10Z",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    },
+    {
+      "elements": [
+        {
+          "text": "notification `01900000-0000-7000-8000-00000000002a`",
+          "type": "mrkdwn"
+        }
+      ],
+      "type": "context"
+    }
+  ],
+  "text": "blacklister: 198.41.0.4 listed on Spamhaus ZEN (critical)"
+}

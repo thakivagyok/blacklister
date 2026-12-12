@@ -1,0 +1,13 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.text
+---
+RBL health changed
+
+Barracuda (b.barracudacentral.org): up -> down
+Reason: 127.0.0.2 (PositiveV4): test point is not listed
+While an RBL is down its answers count as errors and do not change listing states.
+Detected at 2027-01-15T08:00:05Z.
+
+--
+blacklister notification 01900000-0000-7000-8000-00000000002a, created 2027-01-15T08:00:40Z

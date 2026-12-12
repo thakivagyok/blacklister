@@ -1,0 +1,92 @@
+{% set colors = {"critical": "#b91c1c", "high": "#c2410c", "medium": "#a16207", "low": "#4d7c0f", "info": "#475569", "unknown": "#475569"} %}
+{% macro change(c, verb) %}
+<tr>
+  <td style="padding:6px 8px;border-top:1px solid #e5e7eb;font-family:monospace">{{ c.ip }}</td>
+  <td style="padding:6px 8px;border-top:1px solid #e5e7eb">{{ verb }}</td>
+  <td style="padding:6px 8px;border-top:1px solid #e5e7eb">{{ c.rbl.name }}<br><span style="color:#6b7280;font-family:monospace">{{ c.rbl.zone }}</span></td>
+  <td style="padding:6px 8px;border-top:1px solid #e5e7eb">
+{% if c.codes %}
+    <span style="font-family:monospace">{{ c.codes|join(", ") }}</span>
+{% endif %}
+{% if c.meanings %}
+    <br>{{ c.meanings|join("; ") }}
+{% endif %}
+{% for txt in c.txt %}
+    <br><span style="color:#6b7280">TXT: {{ txt }}</span>
+{% endfor %}
+{% if c.labels %}
+    <br><span style="color:#6b7280">labels: {{ c.labels|join(", ") }}</span>
+{% endif %}
+  </td>
+</tr>
+{% endmacro %}
+{% macro table_head() %}
+<table style="border-collapse:collapse;width:100%;font-size:14px">
+<tr style="text-align:left;color:#6b7280"><th style="padding:6px 8px">Address</th><th style="padding:6px 8px">Change</th><th style="padding:6px 8px">RBL</th><th style="padding:6px 8px">Details</th></tr>
+{% endmacro %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>blacklister</title>
+</head>
+<body style="margin:0;padding:24px;background:#f9fafb;color:#111827;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+<div style="max-width:720px;margin:0 auto;background:#ffffff;border:1px solid #e5e7eb;border-radius:8px;padding:24px">
+{% if type == "scan.digest" %}
+<h1 style="font-size:20px;margin:0 0 8px">Scan digest</h1>
+<p style="margin:0 0 16px;color:#374151">
+  <strong>{{ digest.listed_count }}</strong> new listing(s), <strong>{{ digest.cleared_count }}</strong> cleared.
+  Scan <span style="font-family:monospace">{{ digest.scan.id }}</span> ({{ digest.scan.trigger }}) {{ digest.scan.status }};
+  {{ digest.scan.counters.ips_total }} addresses, {{ digest.scan.counters.checks_done }} of {{ digest.scan.counters.checks_total }} checks, {{ digest.scan.counters.errors }} errors.
+</p>
+{% for group in digest.groups %}
+<h2 style="font-size:16px;margin:20px 0 8px;color:{{ colors[group.severity] }}">Severity: {{ group.severity }}</h2>
+{{ table_head() }}
+{% for c in group.listed %}
+{{ change(c, "listed") }}
+{% endfor %}
+{% for c in group.cleared %}
+{{ change(c, "cleared") }}
+{% endfor %}
+</table>
+{% endfor %}
+{% if digest.health_changes %}
+<h2 style="font-size:16px;margin:20px 0 8px">RBL health</h2>
+<ul>
+{% for h in digest.health_changes %}
+  <li>{{ h.rbl.name }} (<span style="font-family:monospace">{{ h.rbl.zone }}</span>): {{ h.from }} &rarr; <strong>{{ h.to }}</strong>{% if h.reason %}<br><span style="color:#6b7280">{{ h.reason }}</span>{% endif %}</li>
+{% endfor %}
+</ul>
+{% endif %}
+{% if digest.failure %}
+<h2 style="font-size:16px;margin:20px 0 8px;color:#b91c1c">Scan failed</h2>
+<p>{{ digest.failure.error }}</p>
+{% endif %}
+{% elif type == "listing.listed" or type == "listing.cleared" %}
+{% set listed = type == "listing.listed" %}
+<h1 style="font-size:20px;margin:0 0 8px;color:{{ colors[data.severity or "unknown"] if listed else "#15803d" }}">{{ "New listing" if listed else "Listing cleared" }}{% if data.severity %} ({{ data.severity }}){% endif %}</h1>
+{{ table_head() }}
+{{ change(data, "listed" if listed else "cleared") }}
+</table>
+<p style="color:#6b7280">{{ "Detected" if listed else "Cleared" }} at {{ data.occurred_at }}.</p>
+{% elif type == "rbl.health_changed" %}
+<h1 style="font-size:20px;margin:0 0 8px">RBL health changed</h1>
+<p>{{ data.rbl.name }} (<span style="font-family:monospace">{{ data.rbl.zone }}</span>): {{ data.from }} &rarr; <strong>{{ data.to }}</strong></p>
+{% if data.reason %}
+<p style="color:#6b7280">{{ data.reason }}</p>
+{% endif %}
+<p>While an RBL is down its answers count as errors and do not change listing states.</p>
+{% elif type == "scan.failed" %}
+<h1 style="font-size:20px;margin:0 0 8px;color:#b91c1c">Scan failed</h1>
+<p>Scan <span style="font-family:monospace">{{ data.scan_id }}</span> ({{ data.trigger }}) failed at {{ data.occurred_at }}:</p>
+<pre style="white-space:pre-wrap;background:#f3f4f6;padding:12px;border-radius:4px">{{ data.error }}</pre>
+{% else %}
+<h1 style="font-size:20px;margin:0 0 8px">Test notification</h1>
+<p>{{ data.message }}</p>
+<p style="color:#6b7280">Channel: {{ channel_name }}</p>
+{% endif %}
+<p style="margin:24px 0 0;font-size:12px;color:#9ca3af">blacklister notification {{ notification_id }}, created {{ timestamp }}</p>
+</div>
+</body>
+</html>

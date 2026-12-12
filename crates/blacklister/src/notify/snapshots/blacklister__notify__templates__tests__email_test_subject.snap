@@ -1,0 +1,5 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.subject
+---
+[prod] blacklister: test notification
