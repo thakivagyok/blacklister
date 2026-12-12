@@ -52,8 +52,8 @@ reserved ranges are rejected so internal addresses are not sent to public RBLs.
 
 **Secrets at rest.** Channel secrets are stored encrypted (AES-256-GCM, versioned
 envelope bound to the channel id) under a keyring from configuration; `blacklister secrets
-rotate` re-encrypts under the newest key. Secrets in configuration use `*_FILE` variants
-(Docker/Kubernetes secrets) and are never logged; API responses mask them. The database
+rotate` re-encrypts under `security.active_encryption_key`. Secrets in configuration have
+`*_file` variants (Docker/Kubernetes secrets) and are never logged; API responses mask them. The database
 file or Postgres volume still contains keys' hashes and monitored targets and should be
 protected and backed up accordingly.
 
