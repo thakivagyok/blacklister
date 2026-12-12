@@ -139,16 +139,24 @@ pub(crate) fn render(ip: IpAddr, checks: &[ZoneCheck]) -> String {
     out
 }
 
-/// Exit code of `check`: 1 if the address is listed anywhere, 2 if it is listed nowhere but
-/// at least one lookup failed (so "clean" cannot be claimed), 0 if every lookup said clean.
+/// Exit code of `check` for a listed address. 1 and 2 are taken: every command exits 1 on an
+/// error and clap exits 2 on a usage error.
+pub(crate) const EXIT_LISTED: u8 = 3;
+/// Exit code of `check` when the address is listed nowhere but at least one lookup failed, so
+/// "clean" cannot be claimed.
+pub(crate) const EXIT_INCONCLUSIVE: u8 = 4;
+
+/// Exit code of `check`: [`EXIT_LISTED`] if the address is listed anywhere,
+/// [`EXIT_INCONCLUSIVE`] if it is listed nowhere but a lookup failed, 0 if every lookup said
+/// clean.
 pub(crate) fn exit_code(checks: &[ZoneCheck]) -> ExitCode {
     let listed = checks
         .iter()
         .any(|check| matches!(check.observation, Observation::Listed { .. }));
     if listed {
-        ExitCode::from(1)
+        ExitCode::from(EXIT_LISTED)
     } else if checks.iter().any(|check| check.observation.is_error()) {
-        ExitCode::from(2)
+        ExitCode::from(EXIT_INCONCLUSIVE)
     } else {
         ExitCode::SUCCESS
     }
@@ -197,7 +205,7 @@ mod tests {
         assert!(matches!(checks[0].observation, Observation::Listed { .. }));
         // `broken.test` has no test points: NXDOMAIN cannot be trusted.
         assert!(checks[1].observation.is_error());
-        assert_eq!(exit_code(&checks), ExitCode::from(1));
+        assert_eq!(exit_code(&checks), ExitCode::from(EXIT_LISTED));
         let text = render(listed, &checks);
         assert!(text.contains("bl.test      listed      high"), "{text}");
         assert!(text.contains("broken.test  error"), "{text}");
@@ -217,6 +225,6 @@ mod tests {
         assert_eq!(exit_code(&checks), ExitCode::SUCCESS);
 
         let checks = check_zones(resolver, clean, definitions, Duration::from_secs(2)).await;
-        assert_eq!(exit_code(&checks), ExitCode::from(2));
+        assert_eq!(exit_code(&checks), ExitCode::from(EXIT_INCONCLUSIVE));
     }
 }

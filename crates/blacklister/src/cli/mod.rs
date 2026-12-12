@@ -3,7 +3,8 @@
 //!
 //! Parsing and printing live here; commands that need the store, the DNS adapter or the
 //! engine go through [`crate::wiring::commands`]. Exit codes: 0 success, 1 failure (invalid
-//! configuration, failed healthcheck, listed address, failed rotation), 2 usage errors.
+//! configuration, failed healthcheck, failed rotation, any error), 2 usage errors (clap);
+//! `check` adds 3 for a listed address and 4 for an inconclusive check.
 
 mod healthcheck;
 pub(crate) mod keys;
@@ -77,6 +78,12 @@ pub(crate) enum Command {
     #[command(subcommand)]
     Db(DbCommand),
     /// Look an address up on the RBLs once, without storing anything.
+    #[command(after_help = "Exit status:\n  \
+        0  not listed anywhere\n  \
+        3  listed on at least one zone\n  \
+        4  not listed anywhere, but at least one lookup failed\n  \
+        1  error\n  \
+        2  usage error")]
     Check(CheckArgs),
     /// Manage encrypted channel secrets.
     #[command(subcommand)]

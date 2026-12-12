@@ -39,7 +39,7 @@ blacklister keys create --name <name> --scope <scope> [--expires-in-days <days>]
 blacklister keys list                     list API keys (never their secrets)
 blacklister db backup <path>              consistent SQLite backup while running
 blacklister secrets rotate [--dry-run]    re-encrypt channel secrets with the active key
-blacklister check <ip> [--rbl <zone>]     one-off lookup; exit 0 clean, 1 listed, 2 lookup failed
+blacklister check <ip> [--rbl <zone>]     one-off lookup; exit 0 clean, 3 listed, 4 lookup failed
 blacklister healthcheck [--url <url>]     probe /readyz (container health check)
 ```
 

@@ -50,7 +50,7 @@ questions are in [clarifications](clarifications.md); what the system must do is
 | 10 | Classify DroneBL's testing class outside the health probe | P3 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (DroneBL's answer for the 127.0.0.2 test point). |
 | 11 | Licensing note for Spamhaus | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Spamhaus licensing for commercial monitoring). |
 | 12 | Upgrade to axum 0.9 once released | P3 | `POST-RELEASE` | ⬜ | Decision [0001](decisions.md#0001-write-the-service-in-rust-on-plain-axum) keeps the `serve` wiring in one module for this. |
-| 13 | Give `blacklister check` an exit code that clap does not use | P2 | `NOW` | ⬜ | `check` exits 2 when nothing is listed but a lookup failed, the same code clap uses for usage errors. |
+| 13 | Give `blacklister check` an exit code that clap does not use | P2 | `NOW` | ✅ | `check` exits 3 when listed and 4 when nothing is listed but a lookup failed; 1 stays the generic error and 2 clap's usage error (§69). |
 | 14 | Pause email notifications while SMTP is not configured | P2 | `NOW` | ⬜ | With `notify.email.enabled = false`, enabled email channels still get notifications, which fail permanently and go `dead` instead of waiting like disabled channels. |
 | 15 | Test the global and per-RBL concurrency limits directly | P3 | `NOW` | ⬜ | Only `rate_limiter_spaces_slots_evenly` covers that requirement today. |
 | 16 | Count lease release, metrics listener and pool close in the shutdown budget | P3 | `NOW` | ⬜ | The configuration check covers HTTP drain, DNS, writer and outbox only. |

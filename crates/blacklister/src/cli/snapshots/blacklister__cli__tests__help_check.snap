@@ -33,3 +33,10 @@ Options:
 
   -V, --version
           Print version
+
+Exit status:
+  0  not listed anywhere
+  3  listed on at least one zone
+  4  not listed anywhere, but at least one lookup failed
+  1  error
+  2  usage error

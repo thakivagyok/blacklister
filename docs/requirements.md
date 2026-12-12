@@ -832,8 +832,9 @@ in-memory store, SQLite and Postgres.
     `config::tests::healthcheck_reads_only_the_listen_address`.
 
 69. **`blacklister check <ip>` looks an address up once without a server or a writable
-    database, probing each zone's test points first, and exits non-zero when the address is
-    listed or a lookup failed.** *Built*.
+    database, probing each zone's test points first, and exits 0 when the address is clean, 3
+    when it is listed and 4 when nothing is listed but a lookup failed; 1 stays the generic
+    error and 2 clap's usage error.** *Built*.
 
     Held by [`wiring/check.rs`](../crates/blacklister/src/wiring/check.rs). Tests:
     `wiring::check::tests::listed_clean_and_unhealthy_zones`,

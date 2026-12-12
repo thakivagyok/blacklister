@@ -166,8 +166,9 @@ instead of pretending everything is clean.
 ### One-off checks, no server needed
 
 `blacklister check` looks an address up on every catalog zone without a running server (it
-still reads the configuration, keyrings included). It exits `1` if the address is listed and
-`2` if nothing is listed but a lookup failed:
+still reads the configuration, keyrings included). It exits `0` if the address is clean, `3`
+if it is listed and `4` if nothing is listed but a lookup failed (`1` is an error, `2` a usage
+error):
 
 ```console
 $ blacklister check 127.0.0.2
@@ -354,7 +355,7 @@ Targets, zones, channels and API keys are runtime data, managed through the API 
 
 ```text
 blacklister serve              run the API, scheduler and notifier
-blacklister check <ip>         one-off lookup on every zone (exit 1 = listed, 2 = lookup failed)
+blacklister check <ip>         one-off lookup on every zone (exit 3 = listed, 4 = lookup failed)
 blacklister config check       validate the configuration and print a summary
 blacklister migrate            apply database migrations
 blacklister db backup <path>   consistent SQLite backup while running

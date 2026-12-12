@@ -68,9 +68,9 @@ pub(crate) async fn db_backup(config: &Config, destination: &Path) -> anyhow::Re
 
 /// `blacklister check <ip>`: looks the address up on the requested zones (default: the
 /// enabled catalog entries of the store if it is reachable, otherwise the built-in catalog),
-/// probing each zone's RFC 5782 test points first, prints one line per RBL and returns exit
-/// code 1 if the address is listed anywhere, 2 if it is listed nowhere but a lookup failed,
-/// 0 if clean.
+/// probing each zone's RFC 5782 test points first, prints one line per RBL and returns the
+/// exit code of [`check::exit_code`]: 3 if the address is listed anywhere, 4 if it is listed
+/// nowhere but a lookup failed, 0 if clean.
 pub(crate) async fn check(config: &Config, request: CheckRequest) -> anyhow::Result<ExitCode> {
     let dns = resolver_config(&config.dns);
     let timeout = dns.lookup_deadline();
