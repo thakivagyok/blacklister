@@ -6,7 +6,7 @@
 //! - [`query_name`] builds the DNS name for an (IP, zone) pair;
 //! - [`classify`] turns a [`DnsOutcome`] into an [`Observation`];
 //! - [`step`] advances the per (IP, RBL) state machine;
-//! - [`probe_plan`] and [`evaluate_health`] implement RBL health checks;
+//! - [`probe_plan`], [`evaluate_health`] and [`next_health`] implement RBL health checks;
 //! - [`coalesce`] merges targets into a [`TargetSet`] for lazy iteration;
 //! - [`is_global`] backs the target guard and outbound SSRF protection;
 //! - [`builtin_catalog`] is the seeded RBL catalog.
@@ -42,9 +42,10 @@ pub use self::{
         HeldClears, MassClearConfig, MassClearDecision, mass_clear_decision, resolve_held_clears,
     },
     health::{
-        FailedProbe, HealthReport, NEGATIVE_TEST_V4, NEGATIVE_TEST_V6, POSITIVE_TEST_V4,
-        POSITIVE_TEST_V6, Probe, ProbeFailure, ProbeKind, ProbeResult, RblHealthStatus,
-        evaluate_health, evaluate_probe, probe_plan, wildcard_probe_address,
+        FailedProbe, FamilyHealth, HealthReport, NEGATIVE_TEST_V4, NEGATIVE_TEST_V6,
+        POSITIVE_TEST_V4, POSITIVE_TEST_V6, Probe, ProbeFailure, ProbeKind, ProbeResult,
+        RblHealthStatus, evaluate_health, evaluate_probe, family_health, next_health, probe_plan,
+        wildcard_probe_address,
     },
     ids::{
         ApiKeyId, AuditId, ChannelId, EventId, IdParseError, NotificationId, RblId, ScanRunId,
@@ -63,8 +64,8 @@ pub use self::{
     scan::{ScanCounters, ScanStatus, ScanTrigger},
     severity::{Severity, SeverityParseError},
     state::{
-        DEFAULT_RECHECK_DELAY, DampingConfig, ImmediateRecheck, ListingStatus, PairState,
-        PendingChange, Step, Transition, overall_status, step,
+        DEFAULT_RECHECK_DELAY, DampingConfig, ImmediateRecheck, ListingDetail, ListingStatus,
+        PairState, PendingChange, Step, Transition, listing_changed, overall_status, step,
     },
     zone::{RblZone, ZoneError},
 };

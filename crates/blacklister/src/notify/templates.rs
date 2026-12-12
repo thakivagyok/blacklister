@@ -428,6 +428,7 @@ struct SeverityGroup<'a> {
     severity: &'static str,
     listed: Vec<&'a ListingChange>,
     cleared: Vec<&'a ListingChange>,
+    changed: Vec<&'a ListingChange>,
 }
 
 /// The digest as templates see it: transitions grouped by severity, worst first.
@@ -436,6 +437,7 @@ struct DigestView<'a> {
     scan: &'a blacklister_core::domain::ScanSummary,
     listed_count: usize,
     cleared_count: usize,
+    changed_count: usize,
     groups: Vec<SeverityGroup<'a>>,
     health_changes: &'a [blacklister_core::domain::RblHealthChange],
     failure: Option<&'a blacklister_core::domain::ScanFailure>,
@@ -462,14 +464,18 @@ impl<'a> DigestView<'a> {
                     severity: severity.map_or("unknown", Severity::as_str),
                     listed: pick(&digest.listed),
                     cleared: pick(&digest.cleared),
+                    changed: pick(&digest.changed),
                 };
-                (!group.listed.is_empty() || !group.cleared.is_empty()).then_some(group)
+                let empty =
+                    group.listed.is_empty() && group.cleared.is_empty() && group.changed.is_empty();
+                (!empty).then_some(group)
             })
             .collect();
         Self {
             scan: &digest.scan,
             listed_count: digest.listed.len(),
             cleared_count: digest.cleared.len(),
+            changed_count: digest.changed.len(),
             groups,
             health_changes: &digest.health_changes,
             failure: digest.failure.as_ref(),
@@ -514,6 +520,7 @@ fn context(
         NotificationData::ScanDigest(digest) => Some(DigestView::new(digest)),
         NotificationData::ListingListed(_)
         | NotificationData::ListingCleared(_)
+        | NotificationData::ListingChanged(_)
         | NotificationData::RblHealthChanged(_)
         | NotificationData::ScanFailed(_)
         | NotificationData::Test(_) => None,
@@ -549,6 +556,7 @@ mod tests {
             ("digest", fixtures::digest_data()),
             ("listed", fixtures::listed_data()),
             ("cleared", fixtures::cleared_data()),
+            ("changed", fixtures::changed_data()),
             ("health", fixtures::health_data()),
             ("failed", fixtures::failed_data()),
             ("test", fixtures::test_data()),

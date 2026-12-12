@@ -22,7 +22,7 @@ use super::{
 use crate::{
     domain::{
         ChannelId, IpFamily, NotificationData, NotificationId, NotificationPayload, Observation,
-        RblHealthStatus, RblId, TestMessage, canonical_ip, overall_status,
+        RblHealthStatus, RblId, TestMessage, canonical_ip, family_health, overall_status,
     },
     engine::{
         context::EngineContext,
@@ -186,19 +186,25 @@ pub(crate) async fn test_rbl<D: Deps>(
         Arc::clone(ctx),
         rbl.clone(),
         ProbeBudget::OnDemand(Arc::clone(&ctx.on_demand)),
+        true,
     )
     .await?;
     let check = match ip {
-        Some(ip) => Some(
-            check_one(
-                Arc::clone(ctx),
-                canonical_ip(ip),
-                rbl.clone(),
-                probes.report.status,
-                rbl.definition.fetch_txt,
+        Some(ip) => {
+            let ip = canonical_ip(ip);
+            // The address is trusted only as far as the probes of its own family passed.
+            let health = family_health(probes.report.status, &probes.plan, &probes.report);
+            Some(
+                check_one(
+                    Arc::clone(ctx),
+                    ip,
+                    rbl.clone(),
+                    health.for_ip(ip),
+                    rbl.definition.fetch_txt,
+                )
+                .await?,
             )
-            .await?,
-        ),
+        }
         None => None,
     };
     Ok(RblTestReport {

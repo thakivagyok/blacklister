@@ -11,7 +11,7 @@ use std::{fmt::Write as _, net::IpAddr, process::ExitCode, sync::Arc, time::Dura
 use blacklister_core::{
     domain::{
         DnsOutcome, HealthReport, IpFamily, Observation, ProbeResult, QueryName, RblDefinition,
-        Severity, canonical_ip, classify, evaluate_health, probe_plan, query_name,
+        Severity, canonical_ip, classify, evaluate_health, family_health, probe_plan, query_name,
     },
     ports::Resolver,
 };
@@ -63,15 +63,22 @@ async fn check_zone<R: Resolver>(
     timeout: Duration,
 ) -> ZoneCheck {
     let mut results = Vec::new();
-    for probe in probe_plan(&definition, rand::random()) {
+    // IPv6 test points matter only for an IPv6 address; the address is gated by its family.
+    let plan = probe_plan(
+        &definition,
+        rand::random(),
+        IpFamily::of(ip) == IpFamily::V6,
+    );
+    for probe in plan.iter().copied() {
         let outcome = resolve_a(resolver, &query_name(probe.ip, &definition.zone), timeout).await;
         results.push(ProbeResult { probe, outcome });
     }
-    let health = evaluate_health(&definition, &results);
+    let health = evaluate_health(&definition, &plan, &results);
+    let gate = family_health(health.status, &plan, &health).for_ip(ip);
 
     let name = query_name(ip, &definition.zone);
     let outcome = resolve_a(resolver, &name, timeout).await;
-    let mut observation = classify(&definition, health.status, &outcome);
+    let mut observation = classify(&definition, gate, &outcome);
     if definition.fetch_txt && matches!(observation, Observation::Listed { .. }) {
         let txt = tokio::time::timeout(timeout, resolver.lookup_txt(&name))
             .await

@@ -128,8 +128,10 @@ Rules are applied in this order; the first match wins:
 |---|---|---|
 | 1 | Any A record outside 127/8 | `Error::Hijacked` (resolver rewriting) |
 | 2 | Any A record in `error_codes` (default `127.255.255.0/24`) | `Error::Refused` (Spamhaus .250/.251/.252/.254/.255 mapped to specific reasons) |
-| 3 | Any A record in `listed_codes` | `Listed { codes, txt }`; additional unrecognized 127/8 codes are kept in `codes` and logged/counted as a metric, not treated as an error |
+| 3 | Any A record in `listed_codes` that is not ignored | `Listed { codes, txt }`; additional unrecognized 127/8 codes are kept in `codes` and logged/counted as a metric, not treated as an error; ignored codes are dropped |
 | 4 | Only A records in `ignored_codes` (per RBL, e.g. reputation "neutral/good" answers) | `NotListed` |
+
+`ignored_codes` beat `listed_codes` for the codes they match: a code is ignored when the most specific ignored pattern matching it is at least as specific as every listed pattern matching it, so `127.0.0.20` can be carved out of a `127.0.0.0/8` catch-all while a listed `127.0.0.10` still wins over an ignored `127.0.0.0/24`. Rules 1 and 2 (hijack, error codes) keep precedence over both.
 | 5 | Only unrecognized 127/8 A records | `Error::UnknownCode` (never clean) |
 | 6 | NXDOMAIN | `NotListed`, valid only while the RBL's health is `up` |
 | 7 | NODATA (NOERROR, no A) | `NotListed` with a logged anomaly |
@@ -144,15 +146,18 @@ hickory 0.26: `NetError::Dns(DnsError::NoRecordsFound(NoRecords { response_code 
 - An error **never** changes state. It increments `consecutive_errors` and is surfaced in metrics and health.
 - **Flap damping, asymmetric by default**: `confirm_listed = 1` (a missed listing is worse than a noisy one) and `confirm_cleared = 2`, both configurable per RBL. A pending change triggers a targeted re-check of that (IP, RBL) pair after about 60 s instead of waiting for the next scheduled scan. Errors neither advance nor reset the pending count, but a pending change expires after twice the scan interval, so old evidence cannot combine with a new transient answer.
 - First observation of a new (IP, RBL) pair in a normal scan transitions from `unknown` and **does** alert if it is `listed` (a newly added target that is already listed must be reported). Only runs with `notify = false` (baseline, imports) stay silent.
+- **Listing changes while listed**: a pair that stays `listed` but whose set of return codes changes (in either direction, e.g. PBL only becomes PBL + SBL + XBL, or the SBL entry expires), or whose severity rises, emits `listing.changed` with the new and previous codes and severities. It goes through the outbox like every event; channel `min_severity` filters compare the new severity. TXT-only changes and a severity drop without a code change (a catalog edit) emit nothing. Not damped, like `confirm_listed = 1`. If the previous codes are unknown (the last answer was a clean answer that did not clear the listing yet), only a severity rise counts.
 - Overall IP status is derived (`listed` if any RBL is listed), never stored as the source of truth.
 
 **RBL health** (RFC 5782 section 5), per zone, before each scan and every 10 minutes:
 
 - IPv4: 127.0.0.2 must return a listed code; 127.0.0.1 must return NXDOMAIN.
-- IPv6 (zones that support it): `::ffff:7f00:2` listed, `::ffff:7f00:1` NXDOMAIN.
+- IPv6 (zones that support it, and only while IPv6 targets are in scope): `::ffff:7f00:2` listed, `::ffff:7f00:1` NXDOMAIN.
 - A random TEST-NET address must not be listed (wildcard detection).
 - Per-zone overrides for known quirks (DroneBL answers 127.0.0.1 for the test point; Suomispam answers .99).
-- Failing zones go `down`: their results count as errors, a `rbl.health_changed` event is emitted, and the outbox notifies.
+- Failing zones go `down`: their results count as errors, a `rbl.health_changed` event is emitted, and the outbox notifies (also during baseline runs: `notify = false` silences listing events only).
+- **Damping**: a probe whose lookup fails without an answer (timeout, SERVFAIL, REFUSED, transport error) is retried up to three times within the round; a planned probe without a result counts as such a failure, never as a pass. A round whose failures are all of this kind is *inconclusive*: the zone goes `down` only after two inconclusive rounds in a row (the stored `health_reason` of a zone that is not down marks the first, so the rule survives restarts). A *definitive* failure (positive test point not listed, a listed negative or wildcard address, a refusal code such as `127.255.255.254`, a hijacked or unrecognized answer) takes the zone `down` at once: it is a wrong answer that does not change on asking again, and scanning on would turn a filtering resolver's NXDOMAIN into false clears. `down -> up` needs one fully clean round; no extra hysteresis, since the remaining flaps are zones that answer wrongly every other round.
+- **Per family**: lookups are gated by the health of their address family. A `down` zone stays usable for a family whose own test points (and the zone-wide wildcard probe) passed in the round, so a broken IPv6 test point does not stop IPv4 lookups. The stored zone health remains one value (`down` if any probed family is), which is what the API and on-demand checks use; the mass-clear guard releases held clears only for families its re-probe round verified.
 
 ### 3.4 RBL catalog (seeded on first boot, editable via API)
 
@@ -210,7 +215,7 @@ Same logical schema for both backends; types differ (Postgres: `uuid`, `timestam
 | `targets` | IP/CIDR to monitor | canonical `cidr` unique, `family`, `labels`, `description`, `enabled`. Size cap: IPv4 /20, IPv6 /120 (configurable). |
 | `rbls` | Zone catalog | `zone` unique, `families`, `listed_codes` (code -> meaning, severity), `error_codes`, `fetch_txt`, `enabled`, `max_qps`, `max_concurrency`, `confirm_listed`, `confirm_cleared`, `health`, `health_checked_at`, `source` (builtin/custom), `health_overrides`. |
 | `listing_state` | Current truth per (ip, rbl) | PK `(ip, rbl_id)`; `state`, `since`, `pending_state`, `pending_count`, `last_checked_at`, `last_success_at`, `last_answer` (rcode, A, TXT), `last_error`, `consecutive_errors`, `last_scan_id`. Partial index on listed rows. |
-| `events` | Transitions only | `type`, `ip`, `rbl_id`, `from_state`, `to_state`, `scan_id`, `answer`, `source` (scan/baseline/legacy). Retention 400 days. |
+| `events` | Transitions and listing changes | `type`, `ip`, `rbl_id`, `from_state`, `to_state`, `scan_id`, `answer`, `source` (scan/baseline/legacy). Retention 400 days. |
 | `rbl_probes` | Health-check history | 7-day retention. |
 | `scan_runs` | Scan bookkeeping | `trigger` (startup/schedule/catchup/manual/baseline), `status`, counters, `notify`, `lease_epoch`. Partial unique index on `status='running'` enforces no overlap at the DB level. Retention 90 days. |
 | `leases` | Leader election | `name` PK, `holder_id`, `epoch`, `expires_at`. |
@@ -255,7 +260,7 @@ OpenAPI 3.1 generated by utoipa 6; snapshot-tested so contract changes are visib
 - Delivery results are checked explicitly: SMTP response codes, HTTP status. No "logged as sent" on failure.
 - **Email**: lettre (tokio + rustls, pooled), HTML + text bodies, `from` required at boot (no `example.com` default).
 - **Slack**: Block Kit via incoming webhook, every RBL listed (not just the first).
-- **Generic webhook**: Standard Webhooks. Headers `webhook-id` (notification id, stable across retries), `webhook-timestamp` (fresh on every attempt, so retries are not rejected by the receiver's replay window), `webhook-signature: v1,<base64 HMAC-SHA256(key, "{id}.{ts}.{body}")>` recomputed per attempt, where `key` is the base64-decoded secret after stripping `whsec_`; multiple signatures during secret rotation. Signing implemented in-house with `hmac` + `sha2`; the `standardwebhooks` crate is used only in tests to verify interoperability. Body envelope `{type, timestamp, data}`; types `scan.digest`, `listing.listed`, `listing.cleared`, `rbl.health_changed`, `scan.failed`, `test`.
+- **Generic webhook**: Standard Webhooks. Headers `webhook-id` (notification id, stable across retries), `webhook-timestamp` (fresh on every attempt, so retries are not rejected by the receiver's replay window), `webhook-signature: v1,<base64 HMAC-SHA256(key, "{id}.{ts}.{body}")>` recomputed per attempt, where `key` is the base64-decoded secret after stripping `whsec_`; multiple signatures during secret rotation. Signing implemented in-house with `hmac` + `sha2`; the `standardwebhooks` crate is used only in tests to verify interoperability. Body envelope `{type, timestamp, data}`; types `scan.digest`, `listing.listed`, `listing.cleared`, `listing.changed`, `rbl.health_changed`, `scan.failed`, `test`. `listing.changed` carries the listing `data` of `listing.listed` (`from` and `to` both `listed`, new `codes` and `severity`) plus `previous_codes` (absent when unknown) and `previous_severity`; digests list such changes under `changed`.
 - Templates: minijinja, built-in per channel kind (per-channel overrides in v1.1, compile-checked on save and run with fuel and recursion limits); all values HTML-escaped (TXT records are untrusted input).
 - **Outbound SSRF protection**: https only; redirects disabled (`reqwest::redirect::Policy::none()`); a custom `reqwest::dns::Resolve` resolves through hickory, unmaps IPv4-mapped IPv6, rejects every non-global range (loopback, RFC 1918, link-local `169.254/16` and `fe80::/10`, CGNAT `100.64/10`, ULA `fc00::/7`, `0.0.0.0/8`, `::`, multicast, documentation ranges) at connect time and pins the checked address, which defeats DNS rebinding. Explicit allowlist for internal receivers.
 

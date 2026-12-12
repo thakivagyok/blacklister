@@ -195,6 +195,8 @@ fn build_events(transitions: &[LegacyTransition], catalog: &HashMap<RblZone, Rbl
             codes: transition.codes.clone(),
             meanings,
             txt: transition.txt.clone(),
+            previous_codes: None,
+            previous_severity: None,
             labels: Vec::new(),
         };
         events.push(Event {

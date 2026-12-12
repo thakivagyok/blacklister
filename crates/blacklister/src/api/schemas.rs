@@ -138,6 +138,8 @@ mirror_enum! {
         ListingListed = "listing.listed",
         /// A listing was cleared.
         ListingCleared = "listing.cleared",
+        /// A listing that stays listed changed its return codes or rose in severity.
+        ListingChanged = "listing.changed",
         /// An RBL went up or down.
         RblHealthChanged = "rbl.health_changed",
         /// A scan failed.
@@ -272,6 +274,8 @@ mirror_enum! {
         ListingListed = "listing.listed",
         /// A listing was cleared.
         ListingCleared = "listing.cleared",
+        /// A listing that stays listed changed its return codes or rose in severity.
+        ListingChanged = "listing.changed",
         /// An RBL went up or down.
         RblHealthChanged = "rbl.health_changed",
         /// A scan failed.

@@ -286,6 +286,9 @@ pub struct RblDefinition {
     #[serde(default = "default_error_codes")]
     pub error_codes: BTreeMap<CodePattern, RefusalCode>,
     /// Return codes that are valid answers but not listings (reputation "neutral/good").
+    /// An ignored pattern beats a listed pattern that is broader or equally specific (see
+    /// [`Self::is_ignored_code`]), so `127.0.0.20` can be carved out of a `127.0.0.0/8`
+    /// catch-all.
     #[serde(default)]
     pub ignored_codes: BTreeSet<CodePattern>,
     /// Fetch the TXT record after a positive answer.
@@ -389,15 +392,17 @@ impl RblDefinition {
 
     /// The listing description for `code`, if it is one of the zone's listed codes.
     ///
-    /// Error codes take precedence, mirroring the classification order.
+    /// Error codes take precedence, mirroring the classification order. An ignored code is
+    /// never a listing code, even if a broader listed pattern matches it.
     pub fn listed_code(&self, code: Ipv4Addr) -> Option<&ListedCode> {
-        if self.error_code(code).is_some() {
+        if self.error_code(code).is_some() || self.is_ignored_code(code) {
             return None;
         }
         lookup_code(&self.listed_codes, code)
     }
 
-    /// Whether `code` is a valid non-listing answer for this zone.
+    /// Whether `code` is a valid non-listing answer for this zone: the most specific ignored
+    /// pattern matching it is at least as specific as every listed pattern matching it.
     pub fn is_ignored_code(&self, code: Ipv4Addr) -> bool {
         self.ignored_codes
             .iter()

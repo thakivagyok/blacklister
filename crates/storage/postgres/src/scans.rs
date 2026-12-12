@@ -118,7 +118,9 @@ async fn lock_running_run(conn: &mut PgConnection, id: ScanRunId) -> Result<(), 
 /// The `from_state` and `to_state` columns of an event.
 fn transition_columns(body: &EventBody) -> (Option<String>, Option<String>) {
     match body {
-        EventBody::ListingListed(change) | EventBody::ListingCleared(change) => (
+        EventBody::ListingListed(change)
+        | EventBody::ListingCleared(change)
+        | EventBody::ListingChanged(change) => (
             Some(change.from.as_str().to_owned()),
             Some(change.to.as_str().to_owned()),
         ),

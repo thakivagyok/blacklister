@@ -130,6 +130,7 @@ macro_rules! storage_contract_tests {
             batch_applies_rbl_health,
             // Events
             events_filters,
+            events_listing_changed,
             events_order_and_pagination,
             // Outbox
             outbox_enqueue_and_dedupe,
@@ -302,6 +303,8 @@ pub fn listing_event(
             Vec::new()
         },
         txt: Vec::new(),
+        previous_codes: None,
+        previous_severity: None,
         labels: vec!["mail".to_owned()],
     };
     let body = if listed {

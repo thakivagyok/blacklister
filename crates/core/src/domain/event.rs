@@ -28,6 +28,9 @@ pub enum EventType {
     /// A listing was cleared.
     #[serde(rename = "listing.cleared")]
     ListingCleared,
+    /// A listing that stays listed changed: its return codes, or its severity rose.
+    #[serde(rename = "listing.changed")]
+    ListingChanged,
     /// An RBL went up or down.
     #[serde(rename = "rbl.health_changed")]
     RblHealthChanged,
@@ -37,11 +40,21 @@ pub enum EventType {
 }
 
 impl EventType {
+    /// Every event type.
+    pub const ALL: [Self; 5] = [
+        Self::ListingListed,
+        Self::ListingCleared,
+        Self::ListingChanged,
+        Self::RblHealthChanged,
+        Self::ScanFailed,
+    ];
+
     /// The dotted name used in JSON, the database and webhook payloads.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::ListingListed => "listing.listed",
             Self::ListingCleared => "listing.cleared",
+            Self::ListingChanged => "listing.changed",
             Self::RblHealthChanged => "rbl.health_changed",
             Self::ScanFailed => "scan.failed",
         }
@@ -60,6 +73,9 @@ pub enum NotificationType {
     /// See [`EventType::ListingCleared`].
     #[serde(rename = "listing.cleared")]
     ListingCleared,
+    /// See [`EventType::ListingChanged`].
+    #[serde(rename = "listing.changed")]
+    ListingChanged,
     /// See [`EventType::RblHealthChanged`].
     #[serde(rename = "rbl.health_changed")]
     RblHealthChanged,
@@ -78,6 +94,7 @@ impl NotificationType {
             Self::ScanDigest => "scan.digest",
             Self::ListingListed => "listing.listed",
             Self::ListingCleared => "listing.cleared",
+            Self::ListingChanged => "listing.changed",
             Self::RblHealthChanged => "rbl.health_changed",
             Self::ScanFailed => "scan.failed",
             Self::Test => "test",
@@ -90,6 +107,7 @@ impl From<EventType> for NotificationType {
         match kind {
             EventType::ListingListed => Self::ListingListed,
             EventType::ListingCleared => Self::ListingCleared,
+            EventType::ListingChanged => Self::ListingChanged,
             EventType::RblHealthChanged => Self::RblHealthChanged,
             EventType::ScanFailed => Self::ScanFailed,
         }
@@ -122,7 +140,9 @@ pub struct RblRef {
     pub name: String,
 }
 
-/// A confirmed listing change of one (IP, RBL) pair.
+/// A confirmed listing change of one (IP, RBL) pair: `listing.listed`, `listing.cleared`, or
+/// `listing.changed` (`from` and `to` both `listed`, with the codes and severity before the
+/// change in `previous_codes` and `previous_severity`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ListingChange {
     /// Id of the recorded event.
@@ -137,12 +157,20 @@ pub struct ListingChange {
     pub from: ListingStatus,
     /// Status after the change.
     pub to: ListingStatus,
-    /// Severity of the listing: the worst listed code for `listed`, the severity the listing
-    /// had for `cleared`.
+    /// Severity of the listing: the worst listed code for `listed` and `changed` (the new
+    /// severity, which channel filters compare with), the severity the listing had for
+    /// `cleared`.
     pub severity: Option<Severity>,
     /// Return codes of the listing (empty for `cleared`).
     #[serde(default)]
     pub codes: Vec<Ipv4Addr>,
+    /// For `listing.changed`: the return codes before the change, when known (they are not
+    /// after a clean answer interrupted the listing). Absent for other types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_codes: Option<Vec<Ipv4Addr>>,
+    /// For `listing.changed`: the severity before the change. Absent for other types.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub previous_severity: Option<Severity>,
     /// Meanings of those codes from the zone definition.
     #[serde(default)]
     pub meanings: Vec<String>,
@@ -196,6 +224,9 @@ pub enum EventBody {
     /// A listing was cleared.
     #[serde(rename = "listing.cleared")]
     ListingCleared(ListingChange),
+    /// A listing that stays listed changed codes or rose in severity.
+    #[serde(rename = "listing.changed")]
+    ListingChanged(ListingChange),
     /// An RBL went up or down.
     #[serde(rename = "rbl.health_changed")]
     RblHealthChanged(RblHealthChange),
@@ -220,7 +251,9 @@ impl Event {
     /// The event id.
     pub const fn id(&self) -> EventId {
         match &self.body {
-            EventBody::ListingListed(change) | EventBody::ListingCleared(change) => change.event_id,
+            EventBody::ListingListed(change)
+            | EventBody::ListingCleared(change)
+            | EventBody::ListingChanged(change) => change.event_id,
             EventBody::RblHealthChanged(change) => change.event_id,
             EventBody::ScanFailed(failure) => failure.event_id,
         }
@@ -229,9 +262,9 @@ impl Event {
     /// When the event happened.
     pub const fn occurred_at(&self) -> Timestamp {
         match &self.body {
-            EventBody::ListingListed(change) | EventBody::ListingCleared(change) => {
-                change.occurred_at
-            }
+            EventBody::ListingListed(change)
+            | EventBody::ListingCleared(change)
+            | EventBody::ListingChanged(change) => change.occurred_at,
             EventBody::RblHealthChanged(change) => change.occurred_at,
             EventBody::ScanFailed(failure) => failure.occurred_at,
         }
@@ -245,7 +278,9 @@ impl Event {
     /// The address the event is about, for listing events.
     pub const fn ip(&self) -> Option<IpAddr> {
         match &self.body {
-            EventBody::ListingListed(change) | EventBody::ListingCleared(change) => Some(change.ip),
+            EventBody::ListingListed(change)
+            | EventBody::ListingCleared(change)
+            | EventBody::ListingChanged(change) => Some(change.ip),
             EventBody::RblHealthChanged(_) | EventBody::ScanFailed(_) => None,
         }
     }
@@ -253,9 +288,9 @@ impl Event {
     /// The RBL the event is about, for listing and health events.
     pub const fn rbl_id(&self) -> Option<RblId> {
         match &self.body {
-            EventBody::ListingListed(change) | EventBody::ListingCleared(change) => {
-                Some(change.rbl.id)
-            }
+            EventBody::ListingListed(change)
+            | EventBody::ListingCleared(change)
+            | EventBody::ListingChanged(change) => Some(change.rbl.id),
             EventBody::RblHealthChanged(change) => Some(change.rbl.id),
             EventBody::ScanFailed(_) => None,
         }
@@ -264,7 +299,9 @@ impl Event {
     /// The severity of the listing, for listing events.
     pub const fn severity(&self) -> Option<Severity> {
         match &self.body {
-            EventBody::ListingListed(change) | EventBody::ListingCleared(change) => change.severity,
+            EventBody::ListingListed(change)
+            | EventBody::ListingCleared(change)
+            | EventBody::ListingChanged(change) => change.severity,
             EventBody::RblHealthChanged(_) | EventBody::ScanFailed(_) => None,
         }
     }
@@ -276,6 +313,7 @@ impl EventBody {
         match self {
             Self::ListingListed(_) => EventType::ListingListed,
             Self::ListingCleared(_) => EventType::ListingCleared,
+            Self::ListingChanged(_) => EventType::ListingChanged,
             Self::RblHealthChanged(_) => EventType::RblHealthChanged,
             Self::ScanFailed(_) => EventType::ScanFailed,
         }
@@ -313,7 +351,9 @@ impl NotificationFilter {
             return false;
         }
         match body {
-            EventBody::ListingListed(change) | EventBody::ListingCleared(change) => {
+            EventBody::ListingListed(change)
+            | EventBody::ListingCleared(change)
+            | EventBody::ListingChanged(change) => {
                 let severity_ok = self
                     .min_severity
                     .is_none_or(|min| change.severity.unwrap_or(Severity::Info) >= min);
@@ -361,6 +401,9 @@ pub struct ScanDigest {
     pub listed: Vec<ListingChange>,
     /// Cleared listings.
     pub cleared: Vec<ListingChange>,
+    /// Listings that stayed listed but changed codes or rose in severity.
+    #[serde(default)]
+    pub changed: Vec<ListingChange>,
     /// RBL health changes detected during the scan.
     pub health_changes: Vec<RblHealthChange>,
     /// The failure, if the scan failed.
@@ -377,6 +420,7 @@ impl ScanDigest {
             scan,
             listed: Vec::new(),
             cleared: Vec::new(),
+            changed: Vec::new(),
             health_changes: Vec::new(),
             failure: None,
         };
@@ -384,12 +428,14 @@ impl ScanDigest {
             match &event.body {
                 EventBody::ListingListed(change) => digest.listed.push(change.clone()),
                 EventBody::ListingCleared(change) => digest.cleared.push(change.clone()),
+                EventBody::ListingChanged(change) => digest.changed.push(change.clone()),
                 EventBody::RblHealthChanged(change) => digest.health_changes.push(change.clone()),
                 EventBody::ScanFailed(failure) => digest.failure = Some(failure.clone()),
             }
         }
         let empty = digest.listed.is_empty()
             && digest.cleared.is_empty()
+            && digest.changed.is_empty()
             && digest.health_changes.is_empty()
             && digest.failure.is_none();
         (!empty).then_some(digest)
@@ -418,6 +464,9 @@ pub enum NotificationData {
     /// A single cleared listing (per-event channels).
     #[serde(rename = "listing.cleared")]
     ListingCleared(ListingChange),
+    /// A single changed listing (per-event channels).
+    #[serde(rename = "listing.changed")]
+    ListingChanged(ListingChange),
     /// An RBL went up or down.
     #[serde(rename = "rbl.health_changed")]
     RblHealthChanged(RblHealthChange),
@@ -436,6 +485,7 @@ impl NotificationData {
             Self::ScanDigest(_) => NotificationType::ScanDigest,
             Self::ListingListed(_) => NotificationType::ListingListed,
             Self::ListingCleared(_) => NotificationType::ListingCleared,
+            Self::ListingChanged(_) => NotificationType::ListingChanged,
             Self::RblHealthChanged(_) => NotificationType::RblHealthChanged,
             Self::ScanFailed(_) => NotificationType::ScanFailed,
             Self::Test(_) => NotificationType::Test,
@@ -448,6 +498,7 @@ impl From<EventBody> for NotificationData {
         match body {
             EventBody::ListingListed(change) => Self::ListingListed(change),
             EventBody::ListingCleared(change) => Self::ListingCleared(change),
+            EventBody::ListingChanged(change) => Self::ListingChanged(change),
             EventBody::RblHealthChanged(change) => Self::RblHealthChanged(change),
             EventBody::ScanFailed(failure) => Self::ScanFailed(failure),
         }
@@ -537,6 +588,8 @@ mod tests {
             codes: vec![Ipv4Addr::new(127, 0, 0, 2)],
             meanings: vec!["SBL (Spamhaus Block List)".into()],
             txt: vec!["https://check.spamhaus.org/listed/?searchterm=198.41.0.4".into()],
+            previous_codes: None,
+            previous_severity: None,
             labels: labels.iter().map(|&l| l.to_owned()).collect(),
         }
     }
@@ -549,6 +602,16 @@ mod tests {
             meanings: vec![],
             txt: vec![],
             ..listing(n, Severity::Critical, &["mail"])
+        }
+    }
+
+    fn changed(n: u128, from: Severity, to: Severity) -> ListingChange {
+        ListingChange {
+            from: ListingStatus::Listed,
+            codes: vec![Ipv4Addr::new(127, 0, 0, 2), Ipv4Addr::new(127, 0, 0, 10)],
+            previous_codes: Some(vec![Ipv4Addr::new(127, 0, 0, 10)]),
+            previous_severity: Some(from),
+            ..listing(n, to, &["mail"])
         }
     }
 
@@ -630,6 +693,14 @@ mod tests {
                 data: NotificationData::ListingCleared(cleared(2)),
             },
             NotificationPayload {
+                timestamp: ts(11),
+                data: NotificationData::ListingChanged(changed(
+                    3,
+                    Severity::Info,
+                    Severity::Critical,
+                )),
+            },
+            NotificationPayload {
                 timestamp: ts(6),
                 data: NotificationData::RblHealthChanged(health()),
             },
@@ -709,6 +780,8 @@ mod tests {
             ..listing(3, Severity::Info, &[])
         });
         let clear = EventBody::ListingCleared(cleared(4));
+        let worse = EventBody::ListingChanged(changed(5, Severity::Info, Severity::Critical));
+        let better = EventBody::ListingChanged(changed(6, Severity::Critical, Severity::Info));
         let down = EventBody::RblHealthChanged(health());
         let failed = EventBody::ScanFailed(failure());
 
@@ -725,6 +798,16 @@ mod tests {
         assert!(!severe.matches(&info));
         assert!(!severe.matches(&unknown_severity));
         assert!(severe.matches(&clear), "a cleared critical listing passes");
+        assert!(
+            severe.matches(&worse),
+            "a change is judged by its new severity"
+        );
+        assert!(!severe.matches(&better));
+        assert_eq!(
+            event(worse).severity(),
+            Some(Severity::Critical),
+            "the event severity is the new one"
+        );
         assert!(
             severe.matches(&down) && severe.matches(&failed),
             "non-listing events ignore severity"
@@ -771,6 +854,11 @@ mod tests {
                 &["mail"],
             ))),
             event(EventBody::ListingCleared(cleared(3))),
+            event(EventBody::ListingChanged(changed(
+                4,
+                Severity::Info,
+                Severity::Critical,
+            ))),
             event(EventBody::RblHealthChanged(health())),
             event(EventBody::ScanFailed(failure())),
         ];
@@ -783,6 +871,7 @@ mod tests {
             ),
             (2, 1, 1)
         );
+        assert_eq!(digest.changed.len(), 1);
         assert!(digest.failure.is_some());
 
         let severe = NotificationFilter {
@@ -819,12 +908,7 @@ mod tests {
         assert_eq!(digest_dedupe_key(scan), format!("scan:{scan}"));
         let event_id: EventId = fixed(5);
         assert_eq!(event_dedupe_key(event_id), format!("event:{event_id}"));
-        for kind in [
-            EventType::ListingListed,
-            EventType::ListingCleared,
-            EventType::RblHealthChanged,
-            EventType::ScanFailed,
-        ] {
+        for kind in EventType::ALL {
             assert_eq!(serde_json::to_value(kind).unwrap(), kind.as_str());
             assert_eq!(NotificationType::from(kind).as_str(), kind.as_str());
         }

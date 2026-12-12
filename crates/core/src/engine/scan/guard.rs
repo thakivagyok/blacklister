@@ -10,14 +10,14 @@
 //! This catches a resolver that starts answering NXDOMAIN for everything mid-scan: such
 //! answers are no errors, so neither the state machine nor the circuit breaker would notice.
 
-use std::{collections::BTreeMap, sync::Arc};
+use std::{collections::BTreeMap, net::IpAddr, sync::Arc};
 
 use jiff::Timestamp;
 
 use super::prober::probe_and_record;
 use crate::{
     domain::{
-        HeldClears, MassClearDecision, Observation, RblId, Step, mass_clear_decision,
+        FamilyHealth, HeldClears, MassClearDecision, Observation, RblId, Step, mass_clear_decision,
         resolve_held_clears,
     },
     engine::context::EngineContext,
@@ -54,10 +54,34 @@ impl HeldClearSet {
     }
 }
 
-/// Decides whether the `count` held clears of `rbl_id` may be committed.
+/// Which held clears of one RBL may be committed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Release {
+    /// Below the threshold: all of them.
+    All,
+    /// Above the threshold and no re-probe allowed: none of them.
+    Nothing,
+    /// Above the threshold: those whose address family the re-probe verified as `up`.
+    Verified(FamilyHealth),
+}
+
+impl Release {
+    /// Whether the held clear of `ip` is committed.
+    pub(crate) fn commits(self, ip: IpAddr) -> bool {
+        match self {
+            Self::All => true,
+            Self::Nothing => false,
+            Self::Verified(health) => resolve_held_clears(health.for_ip(ip)) == HeldClears::Commit,
+        }
+    }
+}
+
+/// Decides which of the `count` held clears of `rbl_id` may be committed.
 ///
 /// Without `allow_reprobe` (the scan was cancelled or is shutting down) clears above the
-/// threshold are discarded instead of re-probed.
+/// threshold are discarded instead of re-probed. A re-probe releases clears only for the
+/// families that its own round verified: a damped `up` after an inconclusive round is not
+/// enough to commit a mass clear.
 pub(crate) async fn release_held<D: Deps>(
     ctx: &Arc<EngineContext<D>>,
     epoch: LeaseEpoch,
@@ -65,28 +89,29 @@ pub(crate) async fn release_held<D: Deps>(
     rbl_id: RblId,
     count: u64,
     allow_reprobe: bool,
-) -> Result<bool, StoreError> {
+) -> Result<Release, StoreError> {
     let listed = ctx.deps.store().listed_count(rbl_id).await?;
     match mass_clear_decision(listed, count, &ctx.config.mass_clear) {
-        MassClearDecision::Commit => Ok(true),
+        MassClearDecision::Commit => Ok(Release::All),
         MassClearDecision::HoldAndReprobe if !allow_reprobe => {
             tracing::warn!(%rbl_id, listed, count, "mass clear held and discarded (scan ending)");
-            Ok(false)
+            Ok(Release::Nothing)
         }
         MassClearDecision::HoldAndReprobe => {
             tracing::warn!(%rbl_id, listed, count, "mass clear held; re-probing the zone");
             let health = probe_and_record(ctx, epoch, Some(&[rbl_id]), Some(run)).await?;
-            let status = health.get(&rbl_id).copied().unwrap_or_default();
-            let commit = resolve_held_clears(status) == HeldClears::Commit;
-            if !commit {
+            let verified = health
+                .get(&rbl_id)
+                .map_or_else(FamilyHealth::default, |probed| probed.verified);
+            if let Some(reason) = verified.skip_reason() {
                 tracing::warn!(
                     %rbl_id,
                     count,
-                    health = status.as_str(),
-                    "mass clear discarded: the zone is not healthy"
+                    reason,
+                    "mass clear discarded where the zone is not healthy"
                 );
             }
-            Ok(commit)
+            Ok(Release::Verified(verified))
         }
     }
 }

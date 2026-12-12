@@ -44,13 +44,13 @@ use super::{
     limits::{CircuitBreaker, RblLimiter},
     lookup::lookup,
     metrics::{self, ScanFault},
-    prober::{probe_and_record, rbl_ref},
+    prober::{ProbedHealth, probe_and_record, rbl_ref},
     writer::{Checked, Feedback, Writer, WriterEnd, sleep_until_opt},
 };
 use crate::{
     domain::{
-        DampingConfig, IpFamily, Observation, ObservationError, RblHealthStatus, RblId, RblRef,
-        ScanCounters, ScanStatus, TargetSet, coalesce,
+        DampingConfig, FamilyHealth, IpFamily, Observation, ObservationError, RblHealthStatus,
+        RblId, RblRef, ScanCounters, ScanStatus, TargetSet, coalesce,
     },
     engine::{
         context::{EngineContext, PIPELINE_CAPACITY},
@@ -70,8 +70,8 @@ pub(crate) struct ScanRbl {
     pub(crate) rbl: Rbl,
     /// Its reference for events.
     pub(crate) reference: RblRef,
-    /// Health after the pre-scan probe.
-    pub(crate) health: RblHealthStatus,
+    /// Health per address family after the pre-scan probe.
+    pub(crate) health: FamilyHealth,
     /// Damping parameters.
     pub(crate) damping: DampingConfig,
     /// Rate and concurrency limits.
@@ -342,7 +342,7 @@ fn prepare_rbls<D: Deps>(
     ctx: &EngineContext<D>,
     run: &ScanRun,
     rbls: Vec<Rbl>,
-    health: &HashMap<RblId, RblHealthStatus>,
+    health: &HashMap<RblId, ProbedHealth>,
     stream: &broadcast::Sender<ScanStreamEvent>,
 ) -> Vec<Arc<ScanRbl>> {
     let interval = ctx.scan_interval();
@@ -355,7 +355,9 @@ fn prepare_rbls<D: Deps>(
             };
             Arc::new(ScanRbl {
                 reference: rbl_ref(&rbl),
-                health: health.get(&rbl.id).copied().unwrap_or(rbl.health),
+                health: health
+                    .get(&rbl.id)
+                    .map_or_else(|| FamilyHealth::uniform(rbl.health), |probed| probed.gate),
                 damping,
                 limiter: ctx.rbl_limits.get(&rbl),
                 breaker: CircuitBreaker::new(ctx.config.circuit_breaker),
@@ -363,15 +365,15 @@ fn prepare_rbls<D: Deps>(
             })
         })
         .collect();
-    for rbl in scan_rbls
+    for (rbl, reason) in scan_rbls
         .iter()
-        .filter(|rbl| rbl.health != RblHealthStatus::Up)
+        .filter_map(|rbl| rbl.health.skip_reason().map(|reason| (rbl, reason)))
     {
-        tracing::warn!(scan = %run.id, rbl = %rbl.reference.zone, health = rbl.health.as_str(), "RBL skipped: not healthy");
+        tracing::warn!(scan = %run.id, rbl = %rbl.reference.zone, reason, "RBL skipped: not healthy");
         let _ = stream.send(ScanStreamEvent::RblSkipped {
             scan_id: run.id,
             rbl: rbl.reference.clone(),
-            reason: format!("health is {}", rbl.health.as_str()),
+            reason,
         });
     }
     scan_rbls
@@ -541,7 +543,8 @@ async fn work<D: Deps>(
 ) {
     let rbl = &job.rbl;
     let skipped = |error| (Observation::Error { error }, true);
-    let (observation, skipped) = if rbl.health != RblHealthStatus::Up {
+    let health = rbl.health.for_ip(job.ip);
+    let (observation, skipped) = if health != RblHealthStatus::Up {
         skipped(ObservationError::RblUnhealthy)
     } else if rbl.breaker.is_open() {
         skipped(ObservationError::CircuitOpen)
@@ -566,7 +569,7 @@ async fn work<D: Deps>(
             ctx.deps.resolver(),
             job.ip,
             &rbl.rbl.definition,
-            rbl.health,
+            health,
             ctx.config.dns.timeout,
             rbl.rbl.definition.fetch_txt,
         );

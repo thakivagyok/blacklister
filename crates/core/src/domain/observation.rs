@@ -220,8 +220,10 @@ impl Observation {
 ///
 /// 1. any A record outside `127.0.0.0/8`: [`ObservationError::Hijacked`];
 /// 2. any A record in `error_codes`: [`ObservationError::Refused`];
-/// 3. any A record in `listed_codes`: [`Observation::Listed`], other unrecognized codes kept
-///    in `unknown_extra_codes`;
+/// 3. any A record in `listed_codes` that is not ignored: [`Observation::Listed`], other
+///    unrecognized codes kept in `unknown_extra_codes`, ignored codes dropped. An ignored
+///    pattern beats a listed pattern that is broader or equally specific
+///    ([`RblDefinition::is_ignored_code`]);
 /// 4. only A records in `ignored_codes`: not listed;
 /// 5. only unrecognized `127.0.0.0/8` records: [`ObservationError::UnknownCode`];
 /// 6. NXDOMAIN: not listed;
@@ -652,6 +654,33 @@ mod tests {
             &rbl,
             &answers([err(1)])
         )));
+    }
+
+    #[test]
+    fn ignored_code_beats_a_broader_listed_pattern() {
+        // A catch-all zone (127.0.0.0/8 listed) whose .20 answer means "neutral".
+        let mut rbl =
+            RblDefinition::simple("rep.example.org".parse().unwrap(), "x", Severity::Medium);
+        rbl.ignored_codes.insert(CodePattern::low(20));
+        assert_eq!(rbl.validate(), Ok(()));
+
+        assert_eq!(
+            classify_answer(&rbl, &answers([lo(20)])),
+            not_listed(NotListedReason::IgnoredCodes)
+        );
+        assert_eq!(
+            classify_answer(&rbl, &answers([lo(20), lo(2)])),
+            listed(&[lo(2)], &[]),
+            "the ignored code is neither a listing code nor an unknown extra"
+        );
+        assert_eq!(rbl.severity_of(&[lo(20)]), None);
+        assert_eq!(rbl.meanings_of(&[lo(20)]), Vec::<String>::new());
+        // Hijack and error precedence is untouched.
+        assert!(refused(err(1), RefusalReason::Other)(&classify_answer(
+            &rbl,
+            &answers([lo(20), err(1)])
+        )));
+        assert!(classify_answer(&rbl, &answers([lo(20), Ipv4Addr::new(10, 0, 0, 1)])).is_error());
     }
 
     #[test]

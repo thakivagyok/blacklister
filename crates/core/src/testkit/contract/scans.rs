@@ -12,9 +12,10 @@ use super::{
 };
 use crate::{
     domain::{
-        Event, EventType, ListingStatus, NotListedReason, NotificationId, Observation,
-        ObservationError, PairState, PendingChange, RblHealthStatus, RblId, ScanCounters,
-        ScanRunId, ScanStatus, ScanTrigger, Severity, TargetId, digest_dedupe_key,
+        Event, EventBody, EventId, EventSource, EventType, ListingStatus, NotListedReason,
+        NotificationId, Observation, ObservationError, PairState, PendingChange, RblHealthStatus,
+        RblId, ScanCounters, ScanRunId, ScanStatus, ScanTrigger, Severity, TargetId,
+        digest_dedupe_key,
     },
     storage::{
         BatchOutcome, ClaimToken, EventFilter, FinalizeRun, LeaseEpoch, ListingCount,
@@ -1487,6 +1488,62 @@ pub async fn events_filters<S: Store>(store: &S) {
         ..kind(EventType::ListingCleared)
     };
     assert_empty(events_matching(store, nothing).await);
+}
+
+/// A `listing.changed` event (stays listed, codes and severity changed) round-trips with its
+/// previous codes and severity, and is found by its type, address, RBL and scan.
+pub async fn events_listing_changed<S: Store>(store: &S) {
+    let epoch = leader(store).await;
+    let rbl = store
+        .create_rbl(new_rbl("zen.example.org"), at(0))
+        .await
+        .unwrap();
+    let run = store
+        .start_run(epoch, new_scan_run(ScanTrigger::Manual), at(1))
+        .await
+        .unwrap()
+        .id;
+    let addr = ip("192.0.2.1");
+    let listed = listing_event(Some(run), &rbl, addr, true, at(10));
+    let EventBody::ListingListed(mut change) = listed.body.clone() else {
+        unreachable!("listing_event(.., true, ..) is a listing")
+    };
+    change.event_id = EventId::generate();
+    change.occurred_at = at(20);
+    change.from = ListingStatus::Listed;
+    change.previous_codes = Some(change.codes.clone());
+    change.previous_severity = change.severity;
+    change.codes = vec![[127, 0, 0, 2].into(), [127, 0, 0, 4].into()];
+    change.severity = Some(Severity::Critical);
+    let changed = Event {
+        scan_id: Some(run),
+        source: EventSource::Scan,
+        body: EventBody::ListingChanged(change),
+    };
+    write_events(store, epoch, vec![listed.clone(), changed.clone()]).await;
+
+    let kind = EventFilter {
+        kind: Some(EventType::ListingChanged),
+        ..EventFilter::default()
+    };
+    assert_eq!(
+        events_matching(store, kind).await,
+        std::slice::from_ref(&changed)
+    );
+    let of_ip = EventFilter {
+        ip: Some(addr),
+        rbl_id: Some(rbl.id),
+        ..EventFilter::default()
+    };
+    assert_eq!(
+        events_matching(store, of_ip).await,
+        [changed.clone(), listed.clone()]
+    );
+    assert_eq!(
+        store.events_for_scan(run).await.unwrap(),
+        [listed, changed.clone()]
+    );
+    assert_eq!(changed.severity(), Some(Severity::Critical));
 }
 
 /// The event listing is newest first (time, then id) and paginates.

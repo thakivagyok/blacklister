@@ -851,6 +851,7 @@ expression: document(&app).await
         "enum": [
           "ListingListed",
           "ListingCleared",
+          "ListingChanged",
           "RblHealthChanged",
           "ScanFailed"
         ],
@@ -1618,6 +1619,7 @@ expression: document(&app).await
           "ScanDigest",
           "ListingListed",
           "ListingCleared",
+          "ListingChanged",
           "RblHealthChanged",
           "ScanFailed",
           "Test"
