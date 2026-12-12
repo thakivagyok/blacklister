@@ -30,7 +30,7 @@ services:
     environment:
       # Secrets are read from files (Docker/Kubernetes secrets); every secret setting has a
       # *_FILE variant and the plain variable is rejected if both are set.
-      BLACKLISTER_SECURITY__PEPPER_FILE: /run/secrets/pepper
+      BLACKLISTER_SECURITY__PEPPER_FILES__P1: /run/secrets/pepper
       BLACKLISTER_SECURITY__ENCRYPTION_KEY_FILES__K1: /run/secrets/encryption_key
       # BLACKLISTER_NOTIFY__EMAIL__PASSWORD_FILE: /run/secrets/smtp_password
       #

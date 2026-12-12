@@ -1,0 +1,43 @@
+---
+source: crates/blacklister/src/cli/tests.rs
+expression: "help(&[\"keys\", \"create\", \"--help\"])"
+---
+Create an API key and print its token once
+
+Usage: blacklister keys create [OPTIONS] --name <NAME> --scope <SCOPES>
+
+Options:
+  -c, --config <PATH>
+          TOML configuration file. Without it only `BLACKLISTER_*` environment variables and defaults apply
+          
+          [env: BLACKLISTER_CONFIG]
+
+      --name <NAME>
+          Display name of the key
+
+      --log-format <LOG_FORMAT>
+          Log output format; overrides `observability.log_format`
+
+          Possible values:
+          - json:   One JSON object per line (production)
+          - pretty: Human-readable, colored when attached to a terminal
+          
+          [env: BLACKLISTER_LOG_FORMAT]
+
+      --scope <SCOPES>
+          Granted scope (repeatable)
+
+          Possible values:
+          - read:       Read everything except keys and the audit log
+          - write:      Create and change targets, RBLs, channels and scans
+          - admin:      Everything, including keys and the audit log
+          - checks:run: On-demand checks only
+
+      --expires-in-days <DAYS>
+          Expire the key after this many days
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version

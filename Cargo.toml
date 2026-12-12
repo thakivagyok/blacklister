@@ -118,6 +118,8 @@ hmac = "0.13.0"
 rand = "0.10.4"
 sha2 = "0.11.3"
 subtle = "2.6.1"
+# Wipes key material and secrets from memory on drop. Already in the lock file (via aes-gcm).
+zeroize = "1.9.2"
 
 # Types / CLI / allocator
 clap = { version = "4.6.10", features = ["derive", "env"] }

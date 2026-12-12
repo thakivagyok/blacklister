@@ -58,16 +58,26 @@ catch_up = true
 max_concurrency = 64
 # Re-check a pending (unconfirmed) transition after this many seconds.
 recheck_delay_secs = 60
-# Skip an RBL for the rest of a scan when more than this share of its last 50 queries failed.
-circuit_breaker_error_ratio = 0.5
-# Hold clears and re-probe the RBL when more than this share of its listed IPs would clear
-# in one scan (catches resolvers that answer NXDOMAIN for everything).
-mass_clear_guard_ratio = 0.2
+# Skip an RBL for the rest of a scan when more than this percentage of its last 50 queries
+# failed.
+circuit_breaker_max_error_percent = 50
+# Hold clears and re-probe the RBL when more than this percentage of its listed IPs would
+# clear in one scan (catches resolvers that answer NXDOMAIN for everything).
+mass_clear_max_share_percent = 20
 # Interval of RFC 5782 test-point health probes between scans.
 health_probe_interval_secs = 600
-# Largest target accepted: IPv4 /20 (4096 addresses), IPv6 /120 (256 addresses).
-max_ipv4_prefix_len = 20
-max_ipv6_prefix_len = 120
+# Largest target accepted, as the shortest prefix: IPv4 /20 (4096 addresses), IPv6 /120
+# (256 addresses).
+min_ipv4_prefix_len = 20
+min_ipv6_prefix_len = 120
+
+# Defaults for RBLs created through the API without explicit values.
+[scan.rbl_defaults]
+# Consecutive answers needed before a listing / a clear is reported.
+confirm_listed = 1
+confirm_cleared = 2
+max_qps = 20
+max_concurrency = 8
 
 [notify]
 # Digest and per-event outbox delivery.
@@ -90,13 +100,17 @@ username = "blacklister"
 from = "blacklister@example.org"
 
 [security]
-# Pepper for API-key HMACs (base64, 32 bytes). Rotating it needs pepper_id to change.
-# pepper = ""
-pepper_file = "/run/secrets/pepper"
-pepper_id = "p1"
-# Encryption keyring for channel secrets (AES-256-GCM, base64, 32 bytes each).
-# New secrets use active_encryption_key; old ones stay readable until
-# `blacklister secrets rotate` re-encrypts them.
+# Keyrings: an id -> secret map plus the id of the active entry. New material uses the
+# active entry; older entries stay readable until rotated. Ids: 1-32 of [A-Za-z0-9_-].
+# Give each entry either inline ([security.peppers], [security.encryption_keys]) or as a
+# file ([security.pepper_files], [security.encryption_key_files]), never both.
+#
+# Peppers for API-key HMACs (base64, at least 32 bytes): `openssl rand -base64 32`.
+# Keys hashed with an older pepper keep working while that pepper is configured.
+active_pepper = "p1"
+# Encryption keys for channel secrets (AES-256-GCM, base64, exactly 32 bytes). To rotate:
+# add a new id, switch active_encryption_key to it, run `blacklister secrets rotate`, then
+# remove the old id.
 active_encryption_key = "k1"
 
 # Reverse proxies whose Forwarded / X-Forwarded-For headers are trusted. Empty means
@@ -109,11 +123,10 @@ rate_limit_per_ip_per_minute = 600
 rate_limit_per_key_per_minute = 1200
 # Failed authentications are charged to a stricter per-IP bucket.
 auth_failure_limit_per_minute = 10
-# Accept the API_KEY imported by `import-legacy` (scope checks:run only, removed with the legacy endpoints).
-legacy_key_enabled = false
 
-# Key id -> file with the base64 key. Add a new id here, switch active_encryption_key to it,
-# then run `blacklister secrets rotate`.
+[security.pepper_files]
+p1 = "/run/secrets/pepper"
+
 [security.encryption_key_files]
 k1 = "/run/secrets/encryption_key"
 
@@ -134,3 +147,11 @@ notifications_days = 90
 delivery_attempts_days = 30
 rbl_probes_days = 7
 orphaned_state_days = 30
+
+[legacy]
+# Serve the NestJS endpoints (GET /api/v1/check?ip=, GET /) with Deprecation and Sunset
+# headers, and accept the API_KEY imported by `blacklister import-legacy` (scope
+# checks:run). Removed one release after v1.0.
+enabled = false
+# The old API_KEY, read by `import-legacy` when neither --api-key nor API_KEY is given.
+# api_key_file = "/run/secrets/legacy_api_key"

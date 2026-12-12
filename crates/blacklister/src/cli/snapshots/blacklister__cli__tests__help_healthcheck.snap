@@ -1,0 +1,36 @@
+---
+source: crates/blacklister/src/cli/tests.rs
+expression: "help(&[\"healthcheck\", \"--help\"])"
+---
+Probe `/readyz` of a running server (container healthcheck; needs no shell or curl)
+
+Usage: blacklister healthcheck [OPTIONS]
+
+Options:
+  -c, --config <PATH>
+          TOML configuration file. Without it only `BLACKLISTER_*` environment variables and defaults apply
+          
+          [env: BLACKLISTER_CONFIG]
+
+      --url <URL>
+          URL to probe (`http://` only). Defaults to `/readyz` on `server.listen`, with an unspecified address replaced by loopback
+
+      --log-format <LOG_FORMAT>
+          Log output format; overrides `observability.log_format`
+
+          Possible values:
+          - json:   One JSON object per line (production)
+          - pretty: Human-readable, colored when attached to a terminal
+          
+          [env: BLACKLISTER_LOG_FORMAT]
+
+      --timeout <SECONDS>
+          Connect and read timeout in seconds
+          
+          [default: 5]
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+  -V, --version
+          Print version
