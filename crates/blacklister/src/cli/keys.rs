@@ -147,8 +147,8 @@ pub(crate) fn render_created(created: &CreatedKey) -> String {
 /// The output of `keys list`: one row per key.
 pub(crate) fn render_list(keys: &[ApiKey]) -> String {
     let mut out = format!(
-        "{:<36}  {:<12}  {:<20}  {:<16}  {:<8}  {}\n",
-        "ID", "KEY_ID", "NAME", "SCOPES", "STATUS", "LAST_USED"
+        "{:<36}  {:<12}  {:<20}  {:<16}  {:<8}  {:<8}  {}\n",
+        "ID", "KEY_ID", "NAME", "SCOPES", "PEPPER", "STATUS", "LAST_USED"
     );
     let now = Timestamp::now();
     for key in keys {
@@ -164,11 +164,12 @@ pub(crate) fn render_list(keys: &[ApiKey]) -> String {
             .map_or_else(|| "never".to_owned(), |at| at.to_string());
         let _ = writeln!(
             out,
-            "{:<36}  {:<12}  {:<20}  {:<16}  {:<8}  {last_used}",
+            "{:<36}  {:<12}  {:<20}  {:<16}  {:<8}  {:<8}  {last_used}",
             key.id,
             key.key_id,
             key.name,
             scopes(key),
+            key.pepper_id,
             status
         );
     }
@@ -230,6 +231,8 @@ mod tests {
         let table = render_list(&listed);
         assert!(table.contains("bootstrap"));
         assert!(table.contains("admin"));
+        assert!(table.lines().next().unwrap().contains("PEPPER"));
+        assert!(table.contains("  p1  "), "{table}");
         assert!(!table.contains(secret));
     }
 

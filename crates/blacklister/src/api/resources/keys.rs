@@ -58,6 +58,10 @@ pub(crate) struct ApiKeyDto {
     pub(crate) name: String,
     /// Granted scopes.
     pub(crate) scopes: Vec<Scope>,
+    /// Id of the pepper the key's secret was hashed with (`security.active_pepper` when it
+    /// was created). The key stops working once that pepper is no longer configured.
+    #[schema(example = "p1")]
+    pub(crate) pepper_id: String,
     /// Expiry; `null` if the key does not expire.
     #[schema(value_type = Option<String>, format = DateTime)]
     pub(crate) expires_at: Option<Timestamp>,
@@ -79,6 +83,7 @@ impl From<ApiKey> for ApiKeyDto {
             key_id: key.key_id,
             name: key.name,
             scopes: key.scopes.into_iter().map(Scope::from).collect(),
+            pepper_id: key.pepper_id,
             expires_at: key.expires_at,
             revoked_at: key.revoked_at,
             last_used_at: key.last_used_at,

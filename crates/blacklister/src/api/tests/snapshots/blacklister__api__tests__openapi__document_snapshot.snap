@@ -85,6 +85,11 @@ expression: document(&app).await
             "description": "Display name.",
             "type": "string"
           },
+          "pepper_id": {
+            "description": "Id of the pepper the key's secret was hashed with (`security.active_pepper` when it\nwas created). The key stops working once that pepper is no longer configured.",
+            "example": "p1",
+            "type": "string"
+          },
           "revoked_at": {
             "description": "Revocation time; `null` while the key is valid.",
             "format": "date-time",
@@ -106,6 +111,7 @@ expression: document(&app).await
           "key_id",
           "name",
           "scopes",
+          "pepper_id",
           "created_at"
         ],
         "type": "object"
@@ -1528,6 +1534,11 @@ expression: document(&app).await
                   "description": "Display name.",
                   "type": "string"
                 },
+                "pepper_id": {
+                  "description": "Id of the pepper the key's secret was hashed with (`security.active_pepper` when it\nwas created). The key stops working once that pepper is no longer configured.",
+                  "example": "p1",
+                  "type": "string"
+                },
                 "revoked_at": {
                   "description": "Revocation time; `null` while the key is valid.",
                   "format": "date-time",
@@ -1549,6 +1560,7 @@ expression: document(&app).await
                 "key_id",
                 "name",
                 "scopes",
+                "pepper_id",
                 "created_at"
               ],
               "type": "object"

@@ -502,7 +502,8 @@ in-memory store, SQLite and Postgres.
 42. **API keys have the form `blk_<key_id>_<secret>_<crc32>`; only an HMAC-SHA256 of the
     secret under a versioned pepper is stored; verification is constant time, unknown key
     ids cost the same work, and the checksum rejects typos without a database lookup; keys
-    hashed under an older pepper keep working while it is configured.** *Built*.
+    hashed under an older pepper keep working while it is configured; the API (`pepper_id`)
+    and `keys list` show which pepper each key was hashed with.** *Built*.
 
     Held by [`crypto/apikey.rs`](../crates/blacklister/src/crypto/apikey.rs) and
     [`crypto/keyring.rs`](../crates/blacklister/src/crypto/keyring.rs). Tests:
@@ -510,7 +511,9 @@ in-memory store, SQLite and Postgres.
     `crypto::apikey::tests::hash_matches_a_known_vector`,
     `crypto::apikey::tests::typos_fail_the_checksum`,
     `api::tests::auth::typos_are_rejected_without_a_database_lookup`,
-    `api::tests::auth::keys_hashed_with_an_older_pepper_still_work`.
+    `api::tests::auth::keys_hashed_with_an_older_pepper_still_work`,
+    `api::resources::keys::tests::keys_show_the_pepper_they_were_hashed_with`,
+    `cli::keys::tests::create_stores_only_the_hash_and_prints_the_token_once`.
 
 43. **Credentials are accepted only from `Authorization: Bearer`; a request without them gets
     `401` with a challenge.** *Built*.

@@ -1,10 +1,15 @@
 //! Tests of the API key routes.
 
+use std::collections::BTreeSet;
+
 use axum::http::StatusCode;
-use blacklister_core::storage::{AuditFilter, AuditRepo, PageRequest};
+use blacklister_core::storage::{AuditFilter, AuditRepo, KeyRepo, PageRequest, Scope};
 use serde_json::json;
 
-use crate::api::tests::{TestApp, redact};
+use crate::{
+    api::tests::{TestApp, redact},
+    crypto::apikey::{self, testing::test_pepper},
+};
 
 #[tokio::test]
 async fn create_returns_a_working_token_once() {
@@ -134,6 +139,54 @@ async fn list_paginates() {
         .json();
     assert_eq!(second["items"].as_array().unwrap().len(), 1);
     assert!(second["next_cursor"].is_null());
+}
+
+#[tokio::test]
+async fn keys_show_the_pepper_they_were_hashed_with() {
+    let app = TestApp::new().await;
+    let (id, old) = test_pepper("p1", b"test-pepper-one");
+    let generated = apikey::generate((&id, &old), BTreeSet::from([Scope::Read]));
+    let old_key = app
+        .store()
+        .create_api_key(
+            generated.new_api_key("old".to_owned(), None),
+            app.state.now(),
+        )
+        .await
+        .unwrap();
+
+    let body = app
+        .get("/api/v1/api-keys?limit=100")
+        .token(&app.admin)
+        .send()
+        .await
+        .json();
+    let peppers: Vec<(&str, &str)> = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|key| {
+            (
+                key["name"].as_str().unwrap(),
+                key["pepper_id"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert!(peppers.contains(&("old", "p1")), "{peppers:?}");
+    // The harness keys were created under the active pepper.
+    assert_eq!(
+        peppers.iter().filter(|(_, pepper)| *pepper == "p2").count(),
+        3,
+        "{peppers:?}"
+    );
+
+    let fetched = app
+        .get(&format!("/api/v1/api-keys/{}", old_key.id))
+        .token(&app.admin)
+        .send()
+        .await
+        .json();
+    assert_eq!(fetched["pepper_id"], "p1");
 }
 
 #[tokio::test]

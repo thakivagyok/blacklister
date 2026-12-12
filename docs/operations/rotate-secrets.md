@@ -72,9 +72,8 @@ Back up every new key file at once (see [backup-restore.md](backup-restore.md#wh
 
 Each stored API key records the id of the pepper it was hashed with. A key keeps working as
 long as that pepper is configured. Removing a pepper makes every key hashed with it fail with
-`401`; the log says `API key was hashed with a pepper that is not configured`. Neither the API
-nor `keys list` shows a key's pepper id: keys created before you switch the active pepper use
-the old one.
+`401`; the log says `API key was hashed with a pepper that is not configured`. The API shows
+the id as `pepper_id` and `blacklister keys list` in its `PEPPER` column.
 
 1. Create `deploy/secrets/pepper_p2` and mount it as shown above.
 2. In `deploy/config.toml`:
@@ -88,8 +87,17 @@ the old one.
    p2 = "/run/secrets/pepper_p2"
    ```
 
-3. Validate and recreate. Note the time: every key created before it uses `p1`.
-4. Reissue every active key created before the switch. For each key:
+3. Validate and recreate. New keys use `p2` from now on.
+4. List the keys that are still valid and hashed with `p1` (`admin`):
+
+   ```sh
+   curl -s -H "Authorization: Bearer $BLK" "http://127.0.0.1:3000/api/v1/api-keys?limit=100" |
+     jq -r '.items[] | select(.pepper_id == "p1" and .revoked_at == null) | "\(.id) \(.name)"'
+   ```
+
+   Follow `next_cursor` if there are more than 100 keys, or run `blacklister keys list` in the
+   container and read the `PEPPER` and `STATUS` columns.
+5. Reissue every key on that list. For each key:
    1. Create a replacement with the same scopes (`admin`):
 
       ```sh
@@ -101,11 +109,10 @@ the old one.
    2. Hand the new token to its user.
    3. Revoke the old key (see [Replace an API key](#replace-an-api-key)).
 
-   `GET /api/v1/api-keys` (`admin`) shows `created_at` and `revoked_at` of every key.
-5. When no active key is older than the switch, remove `p1`: delete it from
+6. When the list of step 4 is empty, remove `p1`: delete it from
    `[security.pepper_files]`, delete `BLACKLISTER_SECURITY__PEPPER_FILES__P1` and the `pepper`
    secret from the `blacklister` service in `deploy/compose.yaml`, then validate and recreate.
-6. Archive the old pepper file with the database backups that still contain keys hashed with
+7. Archive the old pepper file with the database backups that still contain keys hashed with
    it, or delete it if you will never restore those.
 
 ## Rotate the encryption key
