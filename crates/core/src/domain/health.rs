@@ -257,13 +257,14 @@ pub fn wildcard_probe_address(family: IpFamily, random: u32) -> IpAddr {
 /// ```
 /// use blacklister_core::domain::{ProbeKind, probe_plan, spamhaus_zen};
 ///
+/// // ZEN lists documentation space (PBL), so the catalog skips its wildcard probe.
 /// let zen = spamhaus_zen(None).unwrap();
 /// let kinds = |ipv6| probe_plan(&zen, 7, ipv6).iter().map(|p| p.kind).collect::<Vec<_>>();
 /// assert_eq!(kinds(true), [
-///     ProbeKind::PositiveV4, ProbeKind::NegativeV4, ProbeKind::Wildcard,
+///     ProbeKind::PositiveV4, ProbeKind::NegativeV4,
 ///     ProbeKind::PositiveV6, ProbeKind::NegativeV6,
 /// ]);
-/// assert_eq!(kinds(false), [ProbeKind::PositiveV4, ProbeKind::NegativeV4, ProbeKind::Wildcard]);
+/// assert_eq!(kinds(false), [ProbeKind::PositiveV4, ProbeKind::NegativeV4]);
 /// ```
 pub fn probe_plan(rbl: &RblDefinition, random: u32, ipv6_targets: bool) -> Vec<Probe> {
     let overrides = &rbl.health_overrides;
@@ -600,6 +601,14 @@ mod tests {
         results
     }
 
+    /// A dual-stack zone without overrides, so every probe kind is planned.
+    fn generic() -> RblDefinition {
+        let mut rbl =
+            RblDefinition::simple("bl.example.org".parse().unwrap(), "Example", Severity::High);
+        rbl.families = Families::BOTH;
+        rbl
+    }
+
     fn dronebl() -> RblDefinition {
         builtin_catalog(&CatalogOptions::default())
             .unwrap()
@@ -691,7 +700,7 @@ mod tests {
         let zen = spamhaus_zen(None).unwrap();
         let report = judge(&zen, &[]);
         assert_eq!(report.status, RblHealthStatus::Down);
-        assert_eq!(report.failures.len(), 5);
+        assert_eq!(report.failures.len(), probe_plan(&zen, 42, true).len());
         assert!(report.is_inconclusive());
 
         // One probe task failed: the round is not up, however well the others went.
@@ -745,14 +754,14 @@ mod tests {
 
     #[test]
     fn wildcarding_is_detected() {
-        let zen = spamhaus_zen(None).unwrap();
+        let zone = generic();
         for kind in [
             ProbeKind::NegativeV4,
             ProbeKind::Wildcard,
             ProbeKind::NegativeV6,
         ] {
-            let results = with_outcome(healthy(&zen, lo(2)), kind, DnsOutcome::answers([lo(2)]));
-            let report = judge(&zen, &results);
+            let results = with_outcome(healthy(&zone, lo(2)), kind, DnsOutcome::answers([lo(2)]));
+            let report = judge(&zone, &results);
             assert_eq!(report.status, RblHealthStatus::Down, "{kind:?}");
             assert_eq!(
                 report.failures[0].failure,
@@ -762,8 +771,8 @@ mod tests {
         // A hijacking resolver answers with its own address for nonexistent names.
         let hijacked = DnsOutcome::answers([Ipv4Addr::new(198, 51, 100, 1)]);
         let report = judge(
-            &zen,
-            &with_outcome(healthy(&zen, lo(2)), ProbeKind::Wildcard, hijacked),
+            &zone,
+            &with_outcome(healthy(&zone, lo(2)), ProbeKind::Wildcard, hijacked),
         );
         assert_matches!(
             &report.failures[0].failure,
@@ -774,8 +783,28 @@ mod tests {
     }
 
     #[test]
-    fn lookup_errors_fail_the_probe() {
+    fn zen_policy_listings_of_documentation_space_keep_it_up() {
+        // Live ZEN answers 127.0.0.11 (PBL) for 203.0.113.154: no wildcard probe is sent.
         let zen = spamhaus_zen(None).unwrap();
+        assert!(zen.health_overrides.skip_wildcard);
+        let plan = probe_plan(&zen, 0x9902, true);
+        assert!(plan.iter().all(|probe| probe.kind != ProbeKind::Wildcard));
+        assert_eq!(
+            judge(&zen, &healthy(&zen, lo(2))).status,
+            RblHealthStatus::Up
+        );
+        // The negative probes still catch a wildcarding zone or resolver.
+        let results = with_outcome(
+            healthy(&zen, lo(2)),
+            ProbeKind::NegativeV4,
+            DnsOutcome::answers([lo(11)]),
+        );
+        assert_eq!(judge(&zen, &results).status, RblHealthStatus::Down);
+    }
+
+    #[test]
+    fn lookup_errors_fail_the_probe() {
+        let zen = generic();
         for outcome in [
             DnsOutcome::Timeout,
             DnsOutcome::ServFail,
@@ -990,7 +1019,7 @@ mod tests {
     #[test]
     fn families_are_gated_by_their_own_probes() {
         use RblHealthStatus::{Down, Unknown, Up};
-        let zen = spamhaus_zen(None).unwrap();
+        let zen = generic();
         let plan = probe_plan(&zen, 42, true);
         let v4_only_plan = probe_plan(&zen, 42, false);
         let fail = |kind, outcome| judge(&zen, &with_outcome(healthy(&zen, lo(2)), kind, outcome));
