@@ -36,6 +36,7 @@ are not proposed again as new ideas. What the system must do today is in
 | [0011](#0011-the-http-api-is-generic-over-deps) | The HTTP API is generic over Deps | Accepted, built |
 | [0012](#0012-project-knowledge-lives-in-a-decision-log-requirements-clarifications-and-a-work-list) | Project knowledge lives in a decision log, requirements, clarifications and a work list | Accepted, built |
 | [0013](#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup) | DroneBL's testing class reads as not listed on every lookup | Accepted, built |
+| [0014](#0014-allowlisted-internal-webhook-receivers-may-use-plain-http) | Allowlisted internal webhook receivers may use plain http | Accepted, built |
 
 ---
 
@@ -638,3 +639,44 @@ broken resolver and is noise.
 ### When to revisit
 
 If DroneBL starts using class 1 for real listings.
+
+---
+
+## 0014. Allowlisted internal webhook receivers may use plain http
+
+**Status:** Accepted, built · **Date:** 2026-12-12 · **Decided by:** thakivagyok
+
+### Context
+
+Delivery let plain `http://` through to hosts on `notify.allowed_internal_hosts`, but the
+channels API accepted only `https://` URLs, so the plain-http path could never be used. Raised
+as *clarification [2026-12-12] (Plain-http webhooks to internal hosts)*; the owner asked for a
+recommendation and took it.
+
+### Decision
+
+The channels API accepts an `http://` URL for a webhook channel only when `allow_internal` is
+set. Delivery is unchanged: plain `http` reaches only a host named in
+`notify.allowed_internal_hosts`, or an IP literal inside a listed network. Slack channels and
+every other webhook stay `https` only.
+
+### Rejected: https only, removing the plain-http branch from delivery
+
+The safer rule in general (OWASP's webhook guidance asks for https), but the receivers it would
+shut out are the ones this branch exists for: services on the operator's own network, such as
+automation tools and chat bots, which often have no TLS certificate. Both gates stay with the
+operator, who alone edits the allowlist; an `admin` API user cannot point a channel at plain
+http on a host the operator did not list.
+
+### Consequences
+
+- A payload to such a receiver, and its Standard Webhooks signature, travel unencrypted on
+  that network. The signature still proves origin and freshness, and the payload holds
+  listing events, not secrets.
+- An `http` URL with `allow_internal` on a host the operator has not listed is accepted by the
+  API and fails at delivery, as an internal `https` host that is not listed already does.
+
+### When to revisit
+
+If channels can be created by people who should not reach internal hosts, or a receiver needs
+the payload kept confidential on its network.

@@ -431,7 +431,7 @@ expression: document(&app).await
         "description": "A channel to create. Which fields apply depends on `kind`:\n\n- `email`: `to` (required), `subject_prefix`;\n- `slack`: `url` (required, the incoming webhook URL; stored encrypted);\n- `webhook`: `url` (required), `secret` (required: one or more space-separated\n  `whsec_<base64>` signing secrets; stored encrypted), `allow_internal`.",
         "properties": {
           "allow_internal": {
-            "description": "Webhook: allow the endpoint to be a non-global address (default `false`).",
+            "description": "Webhook: allow the endpoint to be a non-global address, or a plain `http` URL (default\n`false`). Delivery still requires the host on the operator's\n`notify.allowed_internal_hosts`.",
             "type": [
               "boolean",
               "null"
@@ -484,7 +484,7 @@ expression: document(&app).await
             ]
           },
           "url": {
-            "description": "Slack or webhook: the `https` URL.",
+            "description": "Slack or webhook: the `https` URL. A webhook with `allow_internal` may use `http`.",
             "type": [
               "string",
               "null"

@@ -101,7 +101,10 @@ max_attempts = 12
 max_backoff_secs = 21_600
 # Outbound requests (Slack, webhooks) must be https and may only reach public addresses.
 # Their host names are resolved through the [dns] resolvers (never /etc/hosts).
-# Hosts listed here bypass the SSRF guard (internal receivers).
+# Hosts and networks listed here bypass the SSRF guard (internal receivers), for webhook
+# channels created with allow_internal. Those may also use plain http, to a host listed here
+# by name or to an IP literal inside a listed network; the payload and its signature then
+# travel unencrypted on that network.
 allowed_internal_hosts = []
 
 [notify.email]

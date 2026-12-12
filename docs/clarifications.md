@@ -1,7 +1,7 @@
 # Pending clarifications
 
 Questions waiting on a person: the owner's answer, or an artifact only someone outside this
-repository can produce. **4 are open.**
+repository can produce. **3 are open.**
 
 | The blocker is | Lives in |
 |---|---|
@@ -27,35 +27,11 @@ repository can produce. **4 are open.**
 - 2026-12-12: *DroneBL's answer for the 127.0.0.2 test point* closed. Answer: report it as
   "not listed" on every lookup. Recorded as decision
   [0013](decisions.md#0013-dronebls-testing-class-reads-as-not-listed-on-every-lookup).
+- 2026-12-12: *Plain-http webhooks to internal hosts* closed. Answer: the API accepts `http`
+  with `allow_internal`; delivery keeps requiring the operator's allowlist. Decision
+  [0014](decisions.md#0014-allowlisted-internal-webhook-receivers-may-use-plain-http).
 
 ## Open questions
-
-### [2026-12-12] Plain-http webhooks to internal hosts
-
-**Context:** Delivery and the API disagree. At delivery, hosts listed in
-`notify.allowed_internal_hosts` may be reached over plain `http://` and at non-global
-addresses
-([`notify/http.rs`](../crates/blacklister/src/notify/http.rs)). The channels API accepts only
-`https://` URLs whatever the allowlist says
-([`api/resources/channels.rs`](../crates/blacklister/src/api/resources/channels.rs)), and the
-example configuration says outbound requests "must be https". So an allowlisted internal
-receiver is reachable over https, never over plain http.
-
-**Options:**
-
-1. Keep https only. Remove the plain-http branch from delivery and say so in the example
-   configuration.
-2. Let the API accept `http://` for allowlisted hosts, so delivery and API agree. Traffic to
-   those receivers, including the Standard Webhooks signature, is then unencrypted on the
-   internal network.
-
-**Question for the owner:** Should allowlisted internal receivers be reachable over plain
-http?
-
-**What answering it unblocks:** Aligning `validate_url` in the channels API with the delivery
-guard, the example configuration text, and tests for whichever behaviour is chosen.
-
-**Answer:**
 
 ### [2026-12-12] Publishing the metrics port in compose
 

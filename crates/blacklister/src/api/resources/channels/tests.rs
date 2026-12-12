@@ -425,6 +425,24 @@ async fn internal_receivers_can_be_allowed() {
     .send()
     .await
     .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Plain http is accepted for internal receivers only; delivery checks the allowlist.
+    let plain = create(
+        &app,
+        &json!({ "name": "P", "kind": "webhook", "url": "http://receiver.internal:8080/hook",
+                 "secret": WHSEC, "allow_internal": true }),
+    )
+    .await;
+    assert_eq!(plain["allow_internal"], true);
+    app.patch(&format!(
+        "/api/v1/channels/{}",
+        plain["id"].as_str().unwrap()
+    ))
+    .token(&app.admin)
+    .json(&json!({ "allow_internal": false }))
+    .send()
+    .await
+    .assert_status(StatusCode::UNPROCESSABLE_ENTITY);
 }
 
 #[tokio::test]

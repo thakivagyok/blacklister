@@ -309,9 +309,11 @@ pub(crate) struct CreateChannel {
     to: Option<Vec<String>>,
     /// Email: prefix of the subject line (at most 100 characters).
     subject_prefix: Option<String>,
-    /// Slack or webhook: the `https` URL.
+    /// Slack or webhook: the `https` URL. A webhook with `allow_internal` may use `http`.
     url: Option<String>,
-    /// Webhook: allow the endpoint to be a non-global address (default `false`).
+    /// Webhook: allow the endpoint to be a non-global address, or a plain `http` URL (default
+    /// `false`). Delivery still requires the host on the operator's
+    /// `notify.allowed_internal_hosts`.
     allow_internal: Option<bool>,
     /// Webhook: signing secret(s), `whsec_` followed by 24 to 64 base64 bytes.
     #[schema(example = "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw")]
@@ -386,15 +388,20 @@ fn validate_subject_prefix(prefix: &str, errors: &mut Vec<FieldError>) {
     }
 }
 
-/// Checks that `url` is an absolute `https` URL. Unless `allow_internal`, literal non-global
-/// addresses and `localhost` are rejected here already (delivery re-checks every resolved
-/// address).
+/// Checks that `url` is an absolute `https` URL, or with `allow_internal` an `http` one.
+/// Unless `allow_internal`, literal non-global addresses and `localhost` are rejected here
+/// already. Delivery re-checks every resolved address, and lets plain `http` through only to
+/// hosts on the operator's `notify.allowed_internal_hosts`.
 fn validate_url(url: &str, allow_internal: bool, pointer: &str, errors: &mut Vec<FieldError>) {
     let host = (url.len() <= MAX_URL_LEN
         && !url.chars().any(|c| c.is_whitespace() || c.is_control()))
     .then(|| url.parse::<axum::http::Uri>().ok())
     .flatten()
-    .filter(|uri| uri.scheme_str() == Some("https"))
+    .filter(|uri| match uri.scheme_str() {
+        Some("https") => true,
+        Some("http") => allow_internal,
+        _ => false,
+    })
     .and_then(|uri| {
         uri.authority()
             .map(|authority| authority.host().to_owned())
@@ -403,7 +410,10 @@ fn validate_url(url: &str, allow_internal: bool, pointer: &str, errors: &mut Vec
     let Some(host) = host else {
         errors.push(FieldError::body(
             pointer,
-            format!("must be an absolute https URL of at most {MAX_URL_LEN} characters"),
+            format!(
+                "must be an absolute https URL (http only with `allow_internal`) of at most \
+                 {MAX_URL_LEN} characters"
+            ),
         ));
         return;
     };

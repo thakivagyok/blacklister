@@ -601,15 +601,19 @@ in-memory store, SQLite and Postgres.
 
 ## Network safety
 
-50. **Outbound notification requests use `https` only, never follow redirects and ignore proxy
-    settings from the environment.** *Partly built*: plain `http` is accepted for hosts on
-    the internal allow list (see the limitation below).
+50. **Outbound notification requests use `https`, never follow redirects and ignore proxy
+    settings from the environment. Plain `http` is allowed only for webhook channels with
+    `allow_internal` whose host is on the operator's `notify.allowed_internal_hosts`; the API
+    accepts an `http` URL only with `allow_internal`.** *Built*.
 
     Held by `check_url` and the client in
-    [`notify/http.rs`](../crates/blacklister/src/notify/http.rs). Tests:
+    [`notify/http.rs`](../crates/blacklister/src/notify/http.rs), and `validate_url` in
+    [`api/resources/channels.rs`](../crates/blacklister/src/api/resources/channels.rs). Tests:
     `notify::http::tests::https_only_unless_allowlisted`,
     `notify::http::tests::redirects_are_not_followed`,
-    `notify::slack::tests::plain_http_to_public_hosts_is_refused_without_leaking_the_url`.
+    `notify::slack::tests::plain_http_to_public_hosts_is_refused_without_leaking_the_url`,
+    `api::resources::channels::tests::internal_receivers_can_be_allowed`. Decision
+    [0014](decisions.md#0014-allowlisted-internal-webhook-receivers-may-use-plain-http).
 
 51. **Outbound host names resolve only through the configured `[dns]` resolvers (never the
     hosts file); an answer with any non-global address is rejected, the connection is pinned
@@ -943,12 +947,6 @@ in-memory store, SQLite and Postgres.
   enabled by default, or needs a key, is open:
   *clarification [2026-12-12](clarifications.md) (Spamhaus licensing for commercial
   monitoring)*.
-- **Plain `http` is accepted for allow-listed internal receivers.** Falls short of §50.
-  `check_url` lets `http://` through for hosts and networks in
-  `notify.allowed_internal_hosts`, so a payload to such a receiver travels unencrypted.
-  Removing it would break plain-http receivers on trusted networks; keeping it needs the
-  owner's decision: *clarification [2026-12-12](clarifications.md) (Plain-http webhooks to
-  internal hosts)*.
 - **The compose stack's metrics cannot be scraped.** Falls short of §67. The metrics
   listener defaults to `127.0.0.1:9090` inside the container and
   [`deploy/compose.yaml`](../deploy/compose.yaml) neither changes it nor publishes a port, so
