@@ -72,12 +72,15 @@ impl From<ListingCount> for ListingCountDto {
 /// Notification outbox numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, ToSchema)]
 pub(crate) struct OutboxStatsDto {
-    /// Waiting for delivery.
+    /// Waiting for delivery (paused ones included).
     pending: u64,
-    /// Being delivered.
+    /// Being delivered (paused ones included).
     sending: u64,
     /// Given up (retry with `POST /notifications/{id}/retry`).
     dead: u64,
+    /// Pending or sending notifications of disabled channels: kept, and delivered once the
+    /// channel is enabled again.
+    paused: u64,
 }
 
 /// A scan run summary.
@@ -149,6 +152,7 @@ pub(crate) async fn get_stats<D: Deps>(
             pending: outbox.pending,
             sending: outbox.sending,
             dead: outbox.dead,
+            paused: outbox.paused,
         },
         scans: ScanStatsDto {
             running: running.into_iter().next().map(Into::into),
@@ -173,9 +177,65 @@ mod tests {
             response.json(),
             json!({
                 "listings": { "tracked_ips": 0, "listed_ips": 0, "listed_pairs": 0, "by_rbl": [] },
-                "outbox": { "pending": 0, "sending": 0, "dead": 0 },
+                "outbox": { "pending": 0, "sending": 0, "dead": 0, "paused": 0 },
                 "scans": { "running": null, "last_completed": null }
             })
+        );
+    }
+
+    #[tokio::test]
+    async fn notifications_of_disabled_channels_are_paused() {
+        use blacklister_core::{
+            domain::{
+                ChannelId, NotificationData, NotificationFilter, NotificationId,
+                NotificationPayload, TestMessage,
+            },
+            storage::{ChannelConfig, ChannelRepo, NewChannel, NewNotification, OutboxRepo},
+        };
+
+        let app = TestApp::new().await;
+        let now = app.state.now();
+        let channel_id = ChannelId::generate();
+        app.store()
+            .create_channel(
+                NewChannel {
+                    id: channel_id,
+                    name: "off".to_owned(),
+                    config: ChannelConfig::Email {
+                        to: vec!["ops@example.com".to_owned()],
+                        subject_prefix: None,
+                    },
+                    secret: None,
+                    filter: NotificationFilter::default(),
+                    digest: true,
+                    enabled: false,
+                },
+                now,
+            )
+            .await
+            .unwrap();
+        app.store()
+            .enqueue_notification(NewNotification {
+                id: NotificationId::generate(),
+                channel_id,
+                dedupe_key: "event:1".to_owned(),
+                payload: NotificationPayload {
+                    timestamp: now,
+                    data: NotificationData::Test(TestMessage {
+                        channel_id,
+                        message: "hello".to_owned(),
+                    }),
+                },
+                suppressed: false,
+                created_at: now,
+            })
+            .await
+            .unwrap();
+        let response = app.get("/api/v1/stats").token(&app.read).send().await;
+        response.assert_status(StatusCode::OK);
+        assert_eq!(
+            response.json()["outbox"],
+            json!({ "pending": 1, "sending": 0, "dead": 0, "paused": 1 })
         );
     }
 

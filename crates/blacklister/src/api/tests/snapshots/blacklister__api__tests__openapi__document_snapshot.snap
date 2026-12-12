@@ -1633,14 +1633,20 @@ expression: document(&app).await
             "minimum": 0,
             "type": "integer"
           },
+          "paused": {
+            "description": "Pending or sending notifications of disabled channels: kept, and delivered once the\nchannel is enabled again.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "pending": {
-            "description": "Waiting for delivery.",
+            "description": "Waiting for delivery (paused ones included).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "sending": {
-            "description": "Being delivered.",
+            "description": "Being delivered (paused ones included).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1649,7 +1655,8 @@ expression: document(&app).await
         "required": [
           "pending",
           "sending",
-          "dead"
+          "dead",
+          "paused"
         ],
         "type": "object"
       },
