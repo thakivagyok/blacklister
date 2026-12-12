@@ -1,0 +1,105 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, cidr, labels, description, enabled, created_at, updated_at\n               FROM targets\n               WHERE ($1::text IS NULL OR $1 = ANY (labels))\n                 AND ($2::boolean IS NULL OR enabled = $2)\n                 AND ($3::inet IS NULL OR cidr >>= $3)\n                 AND ($4::text IS NULL\n                      OR strpos(lower(cidr::text), lower($4)) > 0\n                      OR strpos(lower(description), lower($4)) > 0\n                      OR EXISTS (SELECT FROM unnest(labels) AS label\n                                 WHERE strpos(lower(label), lower($4)) > 0))\n                 AND ($5::uuid IS NULL OR id > $5)\n               ORDER BY id\n               LIMIT $6",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Uuid",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "cidr",
+        "type_info": "Cidr",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "cidr"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "labels",
+        "type_info": "TextArray",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "description",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "created_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "updated_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Bool",
+        "Inet",
+        "Text",
+        "Uuid",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "9b732fcfc15cd9f5f46e2dc10557ef586fb8955e5a9c2816918c92b76ae6d6c9"
+}

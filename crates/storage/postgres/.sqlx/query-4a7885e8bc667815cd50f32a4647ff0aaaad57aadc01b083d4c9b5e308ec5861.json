@@ -1,0 +1,21 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE rbls\n             SET zone = $2, definition = $3, enabled = $4, health = $5, health_reason = $6,\n                 health_checked_at = $7, updated_at = $8\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Text",
+        "Text",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4a7885e8bc667815cd50f32a4647ff0aaaad57aadc01b083d4c9b5e308ec5861"
+}

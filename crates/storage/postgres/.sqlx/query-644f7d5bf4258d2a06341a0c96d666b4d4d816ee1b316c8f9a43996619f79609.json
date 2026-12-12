@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO listing_state (ip, rbl_id, status, since, pending_status, pending_count,\n                                    pending_since, consecutive_errors, severity, last_checked_at,\n                                    last_success_at, last_answer, last_error, last_scan_id)\n         SELECT * FROM UNNEST($1::inet[], $2::uuid[], $3::text[], $4::timestamptz[],\n                              $5::text[], $6::smallint[], $7::timestamptz[], $8::bigint[],\n                              $9::smallint[], $10::timestamptz[], $11::timestamptz[],\n                              $12::jsonb[], $13::jsonb[], $14::uuid[])\n         ON CONFLICT (ip, rbl_id) DO UPDATE SET\n             status = EXCLUDED.status,\n             since = EXCLUDED.since,\n             pending_status = EXCLUDED.pending_status,\n             pending_count = EXCLUDED.pending_count,\n             pending_since = EXCLUDED.pending_since,\n             consecutive_errors = EXCLUDED.consecutive_errors,\n             severity = EXCLUDED.severity,\n             last_checked_at = EXCLUDED.last_checked_at,\n             last_success_at = EXCLUDED.last_success_at,\n             last_answer = EXCLUDED.last_answer,\n             last_error = EXCLUDED.last_error,\n             last_scan_id = EXCLUDED.last_scan_id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "InetArray",
+        "UuidArray",
+        "TextArray",
+        "TimestamptzArray",
+        "TextArray",
+        "Int2Array",
+        "TimestamptzArray",
+        "Int8Array",
+        "Int2Array",
+        "TimestamptzArray",
+        "TimestamptzArray",
+        "JsonbArray",
+        "JsonbArray",
+        "UuidArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "644f7d5bf4258d2a06341a0c96d666b4d4d816ee1b316c8f9a43996619f79609"
+}

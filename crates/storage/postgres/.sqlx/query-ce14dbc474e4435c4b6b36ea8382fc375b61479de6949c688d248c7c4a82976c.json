@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(DISTINCT ls.ip) AS \"tracked!\",\n                      count(DISTINCT ls.ip) FILTER (WHERE ls.status = 'listed') AS \"listed!\"\n               FROM listing_state AS ls\n               WHERE EXISTS (SELECT FROM targets AS t WHERE t.enabled AND t.cidr >>= ls.ip)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "tracked!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "listed!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "ce14dbc474e4435c4b6b36ea8382fc375b61479de6949c688d248c7c4a82976c"
+}

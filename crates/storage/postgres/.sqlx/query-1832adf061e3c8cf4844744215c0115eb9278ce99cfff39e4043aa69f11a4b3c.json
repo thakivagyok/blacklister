@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE notifications\n             SET status = 'delivered', locked_until = NULL, last_http_status = $2,\n                 last_error = $3, delivered_at = $4\n             WHERE id = $1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Uuid",
+        "Int4",
+        "Text",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "1832adf061e3c8cf4844744215c0115eb9278ce99cfff39e4043aa69f11a4b3c"
+}
