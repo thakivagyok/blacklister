@@ -135,8 +135,19 @@ allow_private_targets = false
 # Per-replica request budgets.
 rate_limit_per_ip_per_minute = 600
 rate_limit_per_key_per_minute = 1200
-# Failed authentications are charged to a stricter per-IP bucket.
+# Failed authentications are charged to a stricter bucket: per client for legacy and
+# malformed credentials, per client and key id for well-formed blk_ tokens (so a valid key
+# still works from an address shared with someone who keeps failing).
 auth_failure_limit_per_minute = 10
+# Failed attempts with the legacy API_KEY, all clients together. Once exhausted, legacy
+# keys are refused everywhere until the budget refills (blk_ keys are unaffected).
+legacy_key_failure_limit_per_minute = 30
+# IPv6 clients are rate limited per prefix of this length (32-128); a host usually owns a
+# whole /64.
+rate_limit_ipv6_prefix_len = 64
+# Most clients tracked per bucket family between prunes (1000-10000000). Beyond that, new
+# clients share one overflow bucket, so memory stays bounded under address spraying.
+rate_limit_max_tracked_clients = 100000
 
 [security.pepper_files]
 p1 = "/run/secrets/pepper"

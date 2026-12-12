@@ -241,8 +241,14 @@ pub(crate) struct SecuritySettings {
     pub(crate) rate_limit_per_ip_per_minute: NonZeroU32,
     /// Requests per minute per API key.
     pub(crate) rate_limit_per_key_per_minute: NonZeroU32,
-    /// Failed authentications per minute per client address.
+    /// Failed authentications per minute per client (and key id for `blk_` tokens).
     pub(crate) auth_failure_limit_per_minute: NonZeroU32,
+    /// Failed legacy-key authentications per minute, all clients together.
+    pub(crate) legacy_key_failure_limit_per_minute: NonZeroU32,
+    /// IPv6 clients are counted per prefix of this length.
+    pub(crate) rate_limit_ipv6_prefix_len: u8,
+    /// Most clients each rate limit bucket family tracks.
+    pub(crate) rate_limit_max_tracked_clients: NonZeroUsize,
 }
 
 /// Logs and metrics.

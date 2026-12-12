@@ -2,11 +2,19 @@
 //!
 //! [`authenticate`] runs as middleware in front of every protected route: it takes the token
 //! from `Authorization: Bearer` (or `X-API-Key` for legacy clients), verifies it and stores
-//! the [`Principal`] in the request extensions. A failed attempt is charged to the stricter
-//! per-IP penalty bucket. Handlers then declare the scope they need with an [`Auth`]
-//! extractor, such as `Auth<RequireWrite>`.
+//! the [`Principal`] in the request extensions. Handlers then declare the scope they need
+//! with an [`Auth`] extractor, such as `Auth<RequireWrite>`.
+//!
+//! Failed attempts are charged to the stricter failure bucket (see [`super::ratelimit`]):
+//!
+//! - a well-formed `blk_` token is charged per client *and key id*, and only that pair's
+//!   penalty is checked before the token is verified, so a valid key keeps working from an
+//!   address shared with someone who keeps failing;
+//! - a legacy or malformed credential is charged per client and refused while the client is
+//!   in the penalty box; legacy keys additionally share one global failure budget, because
+//!   the legacy `API_KEY` is an arbitrary string that could be guessed from many addresses.
 
-use std::{collections::BTreeSet, marker::PhantomData};
+use std::{collections::BTreeSet, marker::PhantomData, net::IpAddr, time::Duration};
 
 use axum::{
     extract::{FromRequestParts, Request, State},
@@ -24,7 +32,7 @@ use jiff::Timestamp;
 use super::{
     client_ip::ClientIp,
     error::{ApiError, headers},
-    ratelimit::RateState,
+    ratelimit::{FailureScope, RateState},
     state::AppState,
 };
 use crate::crypto::apikey::{self, LEGACY_KEY_ID, TokenError};
@@ -315,6 +323,36 @@ async fn verify_legacy<D: Deps>(
     })
 }
 
+/// How a presented credential is accounted for by the failure buckets.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum CredentialKind {
+    /// A syntactically valid `blk_` token (checksum included) naming this key id.
+    Token(String),
+    /// A raw legacy key (no `blk_` prefix).
+    Legacy,
+    /// Anything else: a malformed `blk_` token or an unusable header.
+    Malformed,
+}
+
+impl CredentialKind {
+    fn of(token: &str) -> Self {
+        if !apikey::has_token_prefix(token) {
+            return Self::Legacy;
+        }
+        apikey::parse(token).map_or(Self::Malformed, |parsed| {
+            Self::Token(parsed.key_id.to_owned())
+        })
+    }
+
+    /// Who a failure is charged to.
+    fn scope(&self, ip: IpAddr) -> FailureScope {
+        match self {
+            Self::Token(key_id) => FailureScope::Key(ip, key_id.clone()),
+            Self::Legacy | Self::Malformed => FailureScope::Client(ip),
+        }
+    }
+}
+
 /// Middleware: authenticates the request (see the module documentation).
 pub(crate) async fn authenticate<D: Deps>(
     State(state): State<AppState<D>>,
@@ -322,19 +360,33 @@ pub(crate) async fn authenticate<D: Deps>(
     next: Next,
 ) -> Response {
     let ip = ClientIp::of(&request);
-    if let Some(wait) = state.limiters().penalty(ip) {
-        return penalty_response(&state, wait);
-    }
-    let token = match credential(request.headers()) {
-        Ok(Some(token)) => token.to_owned(),
+    let (token, kind) = match credential(request.headers()) {
+        Ok(Some(token)) => (token.to_owned(), CredentialKind::of(token)),
         Ok(None) => {
+            if let Some(wait) = state.limiters().penalty(&FailureScope::Client(ip)) {
+                return penalty_response(&state, wait);
+            }
             return ApiError::Unauthorized(
                 "missing credentials: send `Authorization: Bearer <token>`".to_owned(),
             )
             .into_response();
         }
-        Err(error) => return failed(&state, ip, error),
+        Err(error) => {
+            if let Some(wait) = state.limiters().penalty(&FailureScope::Client(ip)) {
+                return penalty_response(&state, wait);
+            }
+            return failed(&state, ip, &CredentialKind::Malformed, error);
+        }
     };
+    let scope = kind.scope(ip);
+    if let Some(wait) = state.limiters().penalty(&scope) {
+        return penalty_response(&state, wait);
+    }
+    if kind == CredentialKind::Legacy
+        && let Some(wait) = state.limiters().legacy_penalty()
+    {
+        return legacy_penalty_response(&state, wait);
+    }
     match verify(&state, &token).await {
         Ok(Ok(principal)) => {
             if let Some(id) = principal.actor() {
@@ -349,6 +401,7 @@ pub(crate) async fn authenticate<D: Deps>(
             failed(
                 &state,
                 ip,
+                &kind,
                 ApiError::Unauthorized("invalid credentials".to_owned()),
             )
         }
@@ -356,18 +409,38 @@ pub(crate) async fn authenticate<D: Deps>(
     }
 }
 
-/// Charges a failed attempt and answers `401`, or `429` once the failure budget is gone.
-fn failed<D: Deps>(state: &AppState<D>, ip: std::net::IpAddr, error: ApiError) -> Response {
-    match state.limiters().charge_auth_failure(ip) {
-        None => error.into_response(),
-        Some(wait) => penalty_response(state, wait),
+/// Charges a failed attempt and answers `401`, or `429` once a failure budget is gone.
+fn failed<D: Deps>(
+    state: &AppState<D>,
+    ip: IpAddr,
+    kind: &CredentialKind,
+    error: ApiError,
+) -> Response {
+    let limiters = state.limiters();
+    let penalty = limiters.charge_auth_failure(&kind.scope(ip));
+    let legacy_penalty = (*kind == CredentialKind::Legacy)
+        .then(|| limiters.charge_legacy_failure())
+        .flatten();
+    match (penalty, legacy_penalty) {
+        (Some(wait), _) => penalty_response(state, wait),
+        (None, Some(wait)) => legacy_penalty_response(state, wait),
+        (None, None) => error.into_response(),
     }
 }
 
-fn penalty_response<D: Deps>(state: &AppState<D>, wait: std::time::Duration) -> Response {
+fn penalty_response<D: Deps>(state: &AppState<D>, wait: Duration) -> Response {
     super::ratelimit::limited_response(&RateState {
         policy: "auth",
-        quota: state.config().rate_limits.auth_failures,
+        quota: state.limiters().config().auth_failures,
+        remaining: 0,
+        reset: wait,
+    })
+}
+
+fn legacy_penalty_response<D: Deps>(state: &AppState<D>, wait: Duration) -> Response {
+    super::ratelimit::limited_response(&RateState {
+        policy: "legacy-auth",
+        quota: state.limiters().config().legacy_failures,
         remaining: 0,
         reset: wait,
     })

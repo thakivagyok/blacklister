@@ -20,6 +20,7 @@ fn config(per_ip: u32, auth_failures: u32, per_key: u32) -> ApiConfig {
             per_ip: quota(per_ip),
             auth_failures: quota(auth_failures),
             per_key: quota(per_key),
+            ..RateLimitConfig::default()
         },
         ..ApiConfig::default()
     }
@@ -100,16 +101,141 @@ async fn bad_keys_get_429_after_the_failure_threshold() {
             .starts_with("\"auth\";r=0;")
     );
 
-    // While in the penalty box even a valid key is refused (guessing right does not help).
+    // While in the penalty box a legacy key is refused even if right (guessing right does
+    // not help)...
+    app.get("/api/v1/me")
+        .header("x-api-key", super::LEGACY_KEY)
+        .send()
+        .await
+        .assert_status(StatusCode::TOO_MANY_REQUESTS);
+    // ...but a valid, well-formed key from the same (possibly shared) address works: its
+    // failures are accounted per key id.
+    app.get("/api/v1/targets")
+        .token(&app.read)
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+    // Other addresses are not affected.
+    app.get("/api/v1/targets")
+        .token(&app.read)
+        .peer("198.51.100.77")
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn wrong_secrets_for_a_key_id_box_only_that_key_id_from_that_client() {
+    let app = TestApp::with_config(config(100, 2, 100)).await;
+    // Same key id as the real `read` key, wrong secret (well-formed, valid checksum).
+    let key_id = app.read.split('_').nth(1).unwrap().to_owned();
+    let wrong = crate::crypto::apikey::assemble(&key_id, &"x".repeat(43));
+    for _ in 0..2 {
+        app.get("/api/v1/targets")
+            .token(&wrong)
+            .send()
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+    }
+    app.get("/api/v1/targets")
+        .token(&wrong)
+        .send()
+        .await
+        .assert_status(StatusCode::TOO_MANY_REQUESTS);
+    // That key id is boxed for this client, even with the right secret...
     app.get("/api/v1/targets")
         .token(&app.read)
         .send()
         .await
         .assert_status(StatusCode::TOO_MANY_REQUESTS);
-    // Other addresses are not affected.
+    // ...but other keys from the same client, and the same key elsewhere, are fine.
+    app.get("/api/v1/targets")
+        .token(&app.write)
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
     app.get("/api/v1/targets")
         .token(&app.read)
         .peer("198.51.100.77")
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+    // A legacy client behind the same address is not penalised by those failures either.
+    app.get("/api/v1/me")
+        .header("x-api-key", super::LEGACY_KEY)
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn legacy_key_guessing_has_a_global_budget() {
+    let app = TestApp::with_config(ApiConfig {
+        rate_limits: RateLimitConfig {
+            legacy_failures: quota(3),
+            ..config(100, 100, 100).rate_limits
+        },
+        ..ApiConfig::default()
+    })
+    .await;
+    // Guesses spread over many addresses...
+    for last in 1..=3 {
+        app.get("/api/v1/me")
+            .header("x-api-key", "guess")
+            .peer(&format!("203.0.113.{last}"))
+            .send()
+            .await
+            .assert_status(StatusCode::UNAUTHORIZED);
+    }
+    let response = app
+        .get("/api/v1/me")
+        .header("x-api-key", "guess")
+        .peer("203.0.113.4")
+        .send()
+        .await;
+    response.assert_status(StatusCode::TOO_MANY_REQUESTS);
+    assert!(
+        response
+            .header("ratelimit")
+            .unwrap()
+            .starts_with("\"legacy-auth\";r=0;")
+    );
+    // ...exhaust the legacy budget: even the right legacy key waits...
+    app.get("/api/v1/me")
+        .header("x-api-key", super::LEGACY_KEY)
+        .peer("198.51.100.200")
+        .send()
+        .await
+        .assert_status(StatusCode::TOO_MANY_REQUESTS);
+    // ...while generated keys are unaffected.
+    app.get("/api/v1/targets")
+        .token(&app.read)
+        .peer("198.51.100.200")
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+}
+
+#[tokio::test]
+async fn ipv6_clients_share_the_bucket_of_their_64() {
+    let app = TestApp::with_config(config(2, 100, 100)).await;
+    for peer in ["2001:db8:0:1::1", "2001:db8:0:1::2"] {
+        app.get("/api/v1/targets")
+            .token(&app.read)
+            .peer(peer)
+            .send()
+            .await
+            .assert_status(StatusCode::OK);
+    }
+    app.get("/api/v1/targets")
+        .token(&app.read)
+        .peer("2001:db8:0:1:dead:beef:0:3")
+        .send()
+        .await
+        .assert_status(StatusCode::TOO_MANY_REQUESTS);
+    app.get("/api/v1/targets")
+        .token(&app.read)
+        .peer("2001:db8:0:2::1")
         .send()
         .await
         .assert_status(StatusCode::OK);

@@ -34,8 +34,12 @@ forged "clean" result hides an incident).
 under a versioned server-side pepper is stored. Lookup is by `key_id`, comparison is
 constant time, and unknown ids cost the same computation as known ones. Keys have scopes
 (`read`, `write`, `admin`), optional expiry and revocation, and are shown once at
-creation. Rate limiting runs before authentication; failed attempts are charged to a
-stricter per-IP bucket, so key guessing is throttled. Admin mutations are written to an
+creation. Rate limiting runs before authentication (IPv6 clients are counted per `/64` by
+default, and the number of tracked clients is bounded). Failed attempts are charged to a
+stricter bucket, so key guessing is throttled: per client and key id for well-formed `blk_`
+tokens (a valid key keeps working from an address shared with a failing client), per client
+for legacy and malformed credentials, and, for the arbitrary legacy `API_KEY`, also to one
+global budget so that guessing spread over many addresses is throttled too. Admin mutations are written to an
 audit log with the acting key. The first admin key is created from the CLI
 (`blacklister keys create --scope admin`), never through an open endpoint.
 

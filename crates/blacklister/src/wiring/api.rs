@@ -31,6 +31,9 @@ pub(crate) fn api_config(config: &Config) -> ApiConfig {
             per_ip: per_minute(security.rate_limit_per_ip_per_minute),
             auth_failures: per_minute(security.auth_failure_limit_per_minute),
             per_key: per_minute(security.rate_limit_per_key_per_minute),
+            legacy_failures: per_minute(security.legacy_key_failure_limit_per_minute),
+            ipv6_prefix_len: security.rate_limit_ipv6_prefix_len,
+            max_tracked: security.rate_limit_max_tracked_clients,
         },
         request_timeout: config.server.request_timeout,
         body_limit: config.server.body_limit_bytes,
@@ -88,6 +91,7 @@ mod tests {
         config.security.rate_limit_per_ip_per_minute = NonZeroU32::new(7).unwrap();
         config.security.allow_private_targets = true;
         config.security.client_ip_header = ClientIpHeader::XRealIp;
+        config.security.rate_limit_ipv6_prefix_len = 56;
         config.server.body_limit_bytes = 1234;
         config.scan.rbl_defaults.max_qps = NonZeroU32::new(3).unwrap();
         config.legacy.enabled = false;
@@ -99,6 +103,12 @@ mod tests {
         );
         assert!(api.allow_private_targets);
         assert_eq!(api.client_ip_header, client_ip::ClientIpHeader::XRealIp);
+        assert_eq!(api.rate_limits.ipv6_prefix_len, 56);
+        assert_eq!(
+            api.rate_limits.legacy_failures,
+            RateQuota::new(NonZeroU32::new(30).unwrap(), Duration::from_mins(1))
+        );
+        assert_eq!(api.rate_limits.max_tracked.get(), 100_000);
         assert_eq!(api.body_limit, 1234);
         assert_eq!(api.rbl_defaults.max_qps.get(), 3);
         assert!(!api.legacy.enabled);

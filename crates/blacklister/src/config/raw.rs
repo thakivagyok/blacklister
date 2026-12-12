@@ -418,6 +418,12 @@ pub(super) struct RawSecurity {
     pub(super) rate_limit_per_key_per_minute: u32,
     #[garde(range(min = 1))]
     pub(super) auth_failure_limit_per_minute: u32,
+    #[garde(range(min = 1))]
+    pub(super) legacy_key_failure_limit_per_minute: u32,
+    #[garde(range(min = 32, max = 128))]
+    pub(super) rate_limit_ipv6_prefix_len: u8,
+    #[garde(range(min = 1000, max = 10_000_000))]
+    pub(super) rate_limit_max_tracked_clients: u32,
 }
 
 impl Default for RawSecurity {
@@ -435,6 +441,9 @@ impl Default for RawSecurity {
             rate_limit_per_ip_per_minute: 600,
             rate_limit_per_key_per_minute: 1200,
             auth_failure_limit_per_minute: 10,
+            legacy_key_failure_limit_per_minute: 30,
+            rate_limit_ipv6_prefix_len: 64,
+            rate_limit_max_tracked_clients: 100_000,
         }
     }
 }

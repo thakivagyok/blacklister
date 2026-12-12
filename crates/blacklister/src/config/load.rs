@@ -478,6 +478,18 @@ fn convert_security(security: RawSecurity) -> Result<SecuritySettings, Problem> 
             "security.auth_failure_limit_per_minute",
             security.auth_failure_limit_per_minute,
         )?,
+        legacy_key_failure_limit_per_minute: non_zero_u32(
+            "security.legacy_key_failure_limit_per_minute",
+            security.legacy_key_failure_limit_per_minute,
+        )?,
+        rate_limit_ipv6_prefix_len: security.rate_limit_ipv6_prefix_len,
+        rate_limit_max_tracked_clients: at(
+            "security.rate_limit_max_tracked_clients",
+            usize::try_from(security.rate_limit_max_tracked_clients)
+                .ok()
+                .and_then(NonZeroUsize::new)
+                .ok_or("must be positive"),
+        )?,
     })
 }
 
