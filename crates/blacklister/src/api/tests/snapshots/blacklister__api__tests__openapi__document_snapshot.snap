@@ -2714,7 +2714,7 @@ expression: document(&app).await
             ]
           },
           "retry_after": {
-            "description": "Seconds to wait before retrying, for rate limiting and saturation problems (also sent\nas `Retry-After`).",
+            "description": "Seconds to wait before retrying, for rate limiting, saturation and `not-leader`\nproblems (also sent as `Retry-After`).",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -6729,7 +6729,7 @@ expression: document(&app).await
         ]
       },
       "post": {
-        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`. Scans run on the leader replica only.\n\n`write` starts ordinary scans; a baseline scan (`\"baseline\": true`), which records the\ncurrent state without notifying, needs `admin`. Both are written to the audit log\n(`scan.trigger`, `scan.baseline`).",
+        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`.\n\nScans run on the leader replica only. With several replicas behind a load balancer, a\nfollower answers `503` with the `not-leader` problem and `Retry-After` (seconds); retry,\nideally through the balancer so that another replica can take the request.\n\n`write` starts ordinary scans; a baseline scan (`\"baseline\": true`), which records the\ncurrent state without notifying, needs `admin`. Both are written to the audit log\n(`scan.trigger`, `scan.baseline`).",
         "operationId": "trigger_scan",
         "requestBody": {
           "content": {
@@ -6816,7 +6816,17 @@ expression: document(&app).await
                 }
               }
             },
-            "description": "Not the leader, shutting down or engine unavailable"
+            "description": "Not the leader (`not-leader`, with `Retry-After`), shutting down or engine unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying (`not-leader`)",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6971,7 +6981,17 @@ expression: document(&app).await
                 }
               }
             },
-            "description": "Not the leader or engine unavailable"
+            "description": "Not the leader (`not-leader`, with `Retry-After`) or engine unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying (`not-leader`)",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [

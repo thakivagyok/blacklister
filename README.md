@@ -123,6 +123,11 @@ is the generated OpenAPI document at `/api/v1/openapi.json`.
 | Stats and audit | `GET /stats`, `GET /audit-log` (admin) |
 | Operations (unauthenticated) | `/livez`, `/readyz`, `/metrics` (separate listener), `/docs` |
 
+With several replicas (Postgres), every replica serves the whole API, but scans run on the
+leader only: `POST /scans` and `POST /scans/{id}/cancel` on a follower answer `503` with a
+`not-leader` problem and `Retry-After`, so clients should retry, preferably through the load
+balancer. Rate limits are per replica.
+
 ## Architecture
 
 ```mermaid

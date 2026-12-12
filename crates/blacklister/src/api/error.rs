@@ -77,8 +77,8 @@ pub(crate) struct Problem {
     /// Invalid fields, for validation problems.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(crate) errors: Vec<FieldError>,
-    /// Seconds to wait before retrying, for rate limiting and saturation problems (also sent
-    /// as `Retry-After`).
+    /// Seconds to wait before retrying, for rate limiting, saturation and `not-leader`
+    /// problems (also sent as `Retry-After`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(crate) retry_after: Option<u64>,
     /// The running scan, for `scan-already-running`.
@@ -336,6 +336,11 @@ pub(crate) enum ApiError {
     Internal(String),
 }
 
+/// `Retry-After` of a `not-leader` answer: the leader lease renew interval, the soonest a
+/// leadership change can be noticed. A load balancer that spreads retries over the replicas
+/// will usually reach the leader sooner.
+pub(crate) const NOT_LEADER_RETRY_AFTER: Duration = Duration::from_secs(10);
+
 /// `Retry-After` seconds: rounded up, at least 1.
 pub(crate) fn retry_after_secs(wait: Duration) -> u64 {
     let secs = wait.as_secs() + u64::from(wait.subsec_nanos() > 0);
@@ -407,6 +412,9 @@ impl ApiError {
             }
             Self::RateLimited { retry_after } | Self::ChecksSaturated { retry_after } => {
                 problem.retry_after = Some(retry_after_secs(*retry_after));
+            }
+            Self::NotLeader => {
+                problem.retry_after = Some(retry_after_secs(NOT_LEADER_RETRY_AFTER));
             }
             Self::ScanAlreadyRunning(id) => problem.scan_id = Some(*id),
             Self::Forbidden { required } => {
@@ -582,5 +590,15 @@ mod tests {
         for (error, status) in cases {
             assert_eq!(ApiError::from(error).to_problem().status, status);
         }
+    }
+
+    #[test]
+    fn not_leader_tells_when_to_retry() {
+        let response = ApiError::from(EngineError::NotLeader).into_response();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(response.headers()[header::RETRY_AFTER], "10");
+        let problem = ApiError::NotLeader.to_problem();
+        assert_eq!(problem.retry_after, Some(10));
+        assert_eq!(problem.kind, "urn:blacklister:problem:not-leader");
     }
 }

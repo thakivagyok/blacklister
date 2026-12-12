@@ -406,7 +406,11 @@ fn accepted<T: Serialize>(location: &str, body: T) -> Response {
 ///
 /// Answers as soon as the run exists; follow it with `GET /scans/{id}` or the
 /// `/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the
-/// answer is `409` naming it in `scan_id`. Scans run on the leader replica only.
+/// answer is `409` naming it in `scan_id`.
+///
+/// Scans run on the leader replica only. With several replicas behind a load balancer, a
+/// follower answers `503` with the `not-leader` problem and `Retry-After` (seconds); retry,
+/// ideally through the balancer so that another replica can take the request.
 ///
 /// `write` starts ordinary scans; a baseline scan (`"baseline": true`), which records the
 /// current state without notifying, needs `admin`. Both are written to the audit log
@@ -423,7 +427,8 @@ fn accepted<T: Serialize>(location: &str, body: T) -> Response {
         (status = 409, description = "A scan is already running", body = Problem, content_type = "application/problem+json"),
         (status = 415, description = "A body that is not JSON", body = Problem, content_type = "application/problem+json"),
         (status = 422, description = "Invalid scope", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "Not the leader, shutting down or engine unavailable", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Not the leader (`not-leader`, with `Retry-After`), shutting down or engine unavailable", body = Problem, content_type = "application/problem+json",
+            headers(("Retry-After" = u64, description = "Seconds to wait before retrying (`not-leader`)"))),
     ),
 )]
 pub(crate) async fn trigger_scan<D: Deps>(
@@ -472,7 +477,8 @@ pub(crate) async fn trigger_scan<D: Deps>(
         (status = 202, description = "Cancellation requested", body = ScanRunDto),
         (status = 404, description = "No such run", body = Problem, content_type = "application/problem+json"),
         (status = 409, description = "The run is not running (on this replica)", body = Problem, content_type = "application/problem+json"),
-        (status = 503, description = "Not the leader or engine unavailable", body = Problem, content_type = "application/problem+json"),
+        (status = 503, description = "Not the leader (`not-leader`, with `Retry-After`) or engine unavailable", body = Problem, content_type = "application/problem+json",
+            headers(("Retry-After" = u64, description = "Seconds to wait before retrying (`not-leader`)"))),
     ),
 )]
 pub(crate) async fn cancel_scan<D: Deps>(
