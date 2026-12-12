@@ -104,7 +104,7 @@ jobs:
       - uses: ./.github/actions/setup-rust
         with:
           cache-key: test-postgres
-          tools: cargo-nextest
+          tools: cargo-nextest,just
       - name: nextest (Postgres backend only)
         run: >-
           cargo nextest run
@@ -112,24 +112,15 @@ jobs:
           --no-default-features --features postgres
       - name: nextest (full workspace, both backends)
         run: cargo nextest run --workspace --all-features
+      - name: deploy/config.example.toml passes `blacklister config check`
+        run: just config-check
 
   sqlx-offline-check:
-    name: sqlx offline metadata (${{ matrix.crate }})
+    name: sqlx offline metadata
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
       contents: read
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - crate: storage-sqlite
-            dir: crates/storage/sqlite
-            # Must match the variable named in the crate's sqlx.toml.
-            url: sqlite:///tmp/sqlx-check.db
-          - crate: storage-postgres
-            dir: crates/storage/postgres
-            url: postgres://postgres:postgres@localhost:5432/sqlx_check
     services:
       postgres:
         image: postgres:18-alpine
@@ -144,32 +135,27 @@ jobs:
           --health-timeout 5s
           --health-retries 10
     env:
-      # NOTE: each crate's sqlx.toml may rename the URL variable read by the query macros;
-      # keep this name in step with it (sqlx-cli itself receives --database-url below).
-      DATABASE_URL: ${{ matrix.url }}
-      SQLX_OFFLINE: "false"
+      # The variable names come from each storage crate's sqlx.toml (`database-url-var`).
+      # SQLITE_DATABASE_URL is left to the script (a throwaway file).
+      POSTGRES_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sqlx_check
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: sqlx-${{ matrix.crate }}
+          cache-key: sqlx
       - name: Install sqlx-cli
         uses: taiki-e/cache-cargo-install-action@9ee83daaa7b96a6fab930949ecf1122bba04a389 # v3.0.8
         with:
-          tool: sqlx-cli
+          # Keep in step with the sqlx version in Cargo.lock.
+          tool: sqlx-cli@0.9.1
           no-default-features: true
           features: rustls,sqlite,postgres,sqlx-toml
-      - name: Create database and apply migrations
-        working-directory: ${{ matrix.dir }}
-        run: |
-          cargo sqlx database create --database-url "$DATABASE_URL"
-          cargo sqlx migrate run --database-url "$DATABASE_URL"
-      - name: Check .sqlx metadata is up to date
-        # Run per crate on purpose; never --workspace, the dialects must not mix.
-        working-directory: ${{ matrix.dir }}
-        run: cargo sqlx prepare --check --database-url "$DATABASE_URL" -- --all-targets
+      - name: Check .sqlx metadata is up to date (per crate, never --workspace)
+        # Same script as `just sqlx-check`: creates and migrates each crate's database, then
+        # runs `cargo sqlx prepare --check` inside the crate directory.
+        run: scripts/sqlx-prepare.sh --check
 
   coverage:
     runs-on: ubuntu-latest
