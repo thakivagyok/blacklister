@@ -16,7 +16,7 @@ use serde_json::json;
 
 use super::{format_uptime, legacy_response};
 use crate::api::{
-    state::ApiConfig,
+    state::{ApiConfig, LegacyConfig},
     tests::{LEGACY_KEY, TestApp},
 };
 
@@ -235,6 +235,29 @@ async fn private_addresses_allowed_by_config() {
         .send()
         .await
         .problem("unavailable");
+}
+
+#[tokio::test]
+async fn disabled_legacy_serves_nothing_and_rejects_the_key() {
+    let app = TestApp::with_config(ApiConfig {
+        legacy: LegacyConfig {
+            enabled: false,
+            ..LegacyConfig::default()
+        },
+        ..ApiConfig::default()
+    })
+    .await;
+    app.get("/").send().await.problem("route-not-found");
+    app.get("/api/v1/check?ip=198.41.0.4")
+        .header("x-api-key", LEGACY_KEY)
+        .send()
+        .await
+        .problem("route-not-found");
+    app.get("/api/v1/checks/198.41.0.4")
+        .header("x-api-key", LEGACY_KEY)
+        .send()
+        .await
+        .problem("unauthorized");
 }
 
 #[tokio::test]

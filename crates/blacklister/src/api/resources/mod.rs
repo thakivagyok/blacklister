@@ -51,7 +51,7 @@ use super::{
 
 /// Routes that require authentication (all of `/api/v1` except the docs).
 pub(super) fn protected_routes<D: Deps>(config: &ApiConfig) -> OpenApiRouter<AppState<D>> {
-    OpenApiRouter::new()
+    let routes = OpenApiRouter::new()
         .merge(targets::routes::<D>(config))
         .merge(checks::routes::<D>())
         .merge(listings::routes::<D>())
@@ -63,13 +63,21 @@ pub(super) fn protected_routes<D: Deps>(config: &ApiConfig) -> OpenApiRouter<App
         .merge(keys::routes::<D>())
         .merge(account::routes::<D>())
         .merge(stats::routes::<D>())
-        .merge(audit::routes::<D>())
-        .merge(legacy::protected_routes::<D>())
+        .merge(audit::routes::<D>());
+    if config.legacy.enabled {
+        routes.merge(legacy::protected_routes::<D>())
+    } else {
+        routes
+    }
 }
 
-/// Rate-limited routes without authentication (the legacy status page).
-pub(super) fn public_routes<D: Deps>() -> OpenApiRouter<AppState<D>> {
-    legacy::public_routes::<D>()
+/// Rate-limited routes without authentication (the legacy status page, if enabled).
+pub(super) fn public_routes<D: Deps>(config: &ApiConfig) -> OpenApiRouter<AppState<D>> {
+    if config.legacy.enabled {
+        legacy::public_routes::<D>()
+    } else {
+        OpenApiRouter::new()
+    }
 }
 
 /// `201 Created` with a `Location` header and a JSON body.

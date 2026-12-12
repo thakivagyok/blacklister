@@ -209,6 +209,7 @@ enum Rejected {
     UnknownPepper,
     Inactive,
     NoLegacyKey,
+    LegacyDisabled,
 }
 
 impl Rejected {
@@ -223,6 +224,7 @@ impl Rejected {
             Self::UnknownPepper => "unknown pepper",
             Self::Inactive => "revoked or expired key",
             Self::NoLegacyKey => "no legacy key configured",
+            Self::LegacyDisabled => "legacy keys are disabled (legacy.enabled = false)",
         }
     }
 }
@@ -271,7 +273,8 @@ async fn verify<D: Deps>(
     }))
 }
 
-/// Verifies a raw legacy key (no `blk_` prefix).
+/// Verifies a raw legacy key (no `blk_` prefix). Always rejected while the legacy
+/// compatibility is disabled.
 ///
 /// The key imported by `blacklister import-legacy` (an API key record with key id
 /// [`LEGACY_KEY_ID`], hashed like generated keys) is authoritative: if it exists, the token
@@ -284,6 +287,9 @@ async fn verify_legacy<D: Deps>(
     state: &AppState<D>,
     token: &str,
 ) -> Result<Result<Principal, Rejected>, ApiError> {
+    if !state.config().legacy.enabled {
+        return Ok(Err(Rejected::LegacyDisabled));
+    }
     let peppers = &state.secrets().peppers;
     if let Some(key) = state.store().find_api_key(LEGACY_KEY_ID).await? {
         let Some(pepper) = peppers.get(&key.pepper_id) else {

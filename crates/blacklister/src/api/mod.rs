@@ -88,7 +88,7 @@ fn api_routes<D: Deps>(state: &AppState<D>) -> (Router<AppState<D>>, utoipa::ope
 
     let (router, document) = OpenApiRouter::with_openapi(openapi::ApiDoc::openapi())
         .merge(protected)
-        .merge(resources::public_routes::<D>())
+        .merge(resources::public_routes::<D>(config))
         .layer(no_store())
         .layer(from_fn_with_state(state.clone(), ratelimit::limit_per_ip::<D>))
         // Health probes are neither authenticated nor rate limited.

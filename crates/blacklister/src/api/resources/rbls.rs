@@ -623,6 +623,7 @@ pub(crate) async fn create_rbl<D: Deps>(
         ));
     };
     let mut definition = RblDefinition::simple(zone, name, DomainSeverity::Medium);
+    state.config().rbl_defaults.apply(&mut definition);
     changes.apply(&mut definition);
     validate_definition(&definition)?;
     let new = NewRbl {
