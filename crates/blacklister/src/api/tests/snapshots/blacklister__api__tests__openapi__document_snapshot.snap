@@ -524,7 +524,7 @@ expression: document(&app).await
             "additionalProperties": {
               "$ref": "#/components/schemas/RefusalCodeDto"
             },
-            "description": "Codes meaning \"refused\" (default: `127.255.255.0/24` is an unspecified refusal).",
+            "description": "Codes meaning \"refused\", checked before `listed_codes`. The conventional refusal range\n`127.255.255.0/24` is always included (as an unspecified refusal unless given here\nwith another meaning) and cannot be removed: an answer in it is never a listing.",
             "propertyNames": {
               "type": "string"
             },
@@ -3902,7 +3902,7 @@ expression: document(&app).await
             "additionalProperties": {
               "$ref": "#/components/schemas/RefusalCodeDto"
             },
-            "description": "New error codes (replaces the table).",
+            "description": "New error codes (replaces the table; `127.255.255.0/24` is always kept).",
             "propertyNames": {
               "type": "string"
             },

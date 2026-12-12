@@ -297,6 +297,51 @@ async fn listing_filters_by_source_and_enabled() {
 }
 
 #[tokio::test]
+async fn the_default_refusal_range_is_always_merged() {
+    let app = TestApp::new().await;
+    let rbl = create(
+        &app,
+        &json!({
+            "zone": "bl.example.org",
+            "name": "Example",
+            "error_codes": { "127.0.0.255": { "meaning": "quota exceeded", "reason": "rate_limited" } },
+        }),
+    )
+    .await;
+    let codes = &rbl["error_codes"];
+    assert_eq!(codes["127.0.0.255"]["reason"], "rate_limited");
+    assert_eq!(codes["127.255.255.0/24"]["reason"], "other");
+
+    // Replacing the table, even with an empty one, keeps the refusal range...
+    let uri = format!("/api/v1/rbls/{}", rbl["id"].as_str().unwrap());
+    let updated = app
+        .patch(&uri)
+        .token(&app.admin)
+        .json(&json!({ "error_codes": {} }))
+        .send()
+        .await;
+    updated.assert_status(StatusCode::OK);
+    let codes = updated.json()["error_codes"].clone();
+    assert_eq!(codes.as_object().unwrap().len(), 1, "{codes}");
+    assert_eq!(codes["127.255.255.0/24"]["reason"], "other");
+
+    // ...and an explicit entry for it only changes its meaning.
+    let updated = app
+        .patch(&uri)
+        .token(&app.admin)
+        .json(&json!({ "error_codes": {
+            "127.255.255.0/24": { "meaning": "refused by policy", "reason": "public_resolver" },
+        } }))
+        .send()
+        .await
+        .json();
+    assert_eq!(
+        updated["error_codes"]["127.255.255.0/24"]["meaning"],
+        "refused by policy"
+    );
+}
+
+#[tokio::test]
 async fn patch_updates_and_resets_health_only_for_definition_changes() {
     let app = TestApp::new().await;
     let rbl = app.seed_rbl("bl.example.org").await;
