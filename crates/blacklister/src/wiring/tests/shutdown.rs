@@ -12,7 +12,7 @@ use crate::{
     dns::testing::DnsScript,
     wiring::{
         commands::ServeOptions,
-        serve::{Listeners, run_with},
+        serve::{Listeners, READINESS_GRACE, run_with},
         store::open_existing_store,
         telemetry,
     },
@@ -95,6 +95,15 @@ async fn serve_answers_ops_endpoints_and_shuts_down_within_its_budget() {
 
     let started = Instant::now();
     shutdown.cancel();
+    // Readiness flips first, while the listener still accepts connections and serves.
+    wait_until("readiness to flip", READINESS_GRACE / 2, || async {
+        get(&client, &readyz).await == Some(503)
+    })
+    .await;
+    assert_eq!(
+        get(&client, &format!("http://{api_addr}/livez")).await,
+        Some(200)
+    );
     let result = tokio::time::timeout(SHUTDOWN_TIMEOUT + Duration::from_secs(5), server)
         .await
         .expect("serve did not return")

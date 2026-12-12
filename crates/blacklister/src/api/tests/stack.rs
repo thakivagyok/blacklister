@@ -99,6 +99,35 @@ async fn readyz_follows_the_shared_lease() {
 }
 
 #[tokio::test]
+async fn readyz_turns_unavailable_once_shutdown_begins() {
+    let app = TestApp::new().await;
+    app.store()
+        .try_acquire_lease(
+            LEADER_LEASE,
+            "this-replica",
+            app.state.now(),
+            Duration::from_secs(30),
+        )
+        .await
+        .unwrap()
+        .unwrap();
+    let response = app.get("/readyz").send().await;
+    response.assert_status(StatusCode::OK);
+    assert_eq!(response.json()["shutting_down"], false);
+
+    // Database and lease are still fine, but the process is going away.
+    app.state.begin_draining();
+    let response = app.get("/readyz").send().await;
+    response.assert_status(StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(response.json()["status"], "not_ready");
+    assert_eq!(response.json()["shutting_down"], true);
+    assert_eq!(response.json()["database"], "ok");
+    assert_eq!(response.json()["leader_lease"], "fresh");
+    // Liveness is unaffected: the process must not be restarted while it drains.
+    app.get("/livez").send().await.assert_status(StatusCode::OK);
+}
+
+#[tokio::test]
 async fn readyz_reports_an_unreachable_database() {
     let app = TestApp::new().await;
     app.store().fail_next(2);
