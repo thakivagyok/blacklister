@@ -128,8 +128,10 @@ Rules are applied in this order; the first match wins:
 |---|---|---|
 | 1 | Any A record outside 127/8 | `Error::Hijacked` (resolver rewriting) |
 | 2 | Any A record in `error_codes` (default `127.255.255.0/24`) | `Error::Refused` (Spamhaus .250/.251/.252/.254/.255 mapped to specific reasons) |
-| 3 | Any A record in `listed_codes` | `Listed { codes, txt }`; additional unrecognized 127/8 codes are kept in `codes` and logged/counted as a metric, not treated as an error |
+| 3 | Any A record in `listed_codes` that is not ignored | `Listed { codes, txt }`; additional unrecognized 127/8 codes are kept in `codes` and logged/counted as a metric, not treated as an error; ignored codes are dropped |
 | 4 | Only A records in `ignored_codes` (per RBL, e.g. reputation "neutral/good" answers) | `NotListed` |
+
+`ignored_codes` beat `listed_codes` for the codes they match: a code is ignored when the most specific ignored pattern matching it is at least as specific as every listed pattern matching it, so `127.0.0.20` can be carved out of a `127.0.0.0/8` catch-all while a listed `127.0.0.10` still wins over an ignored `127.0.0.0/24`. Rules 1 and 2 (hijack, error codes) keep precedence over both.
 | 5 | Only unrecognized 127/8 A records | `Error::UnknownCode` (never clean) |
 | 6 | NXDOMAIN | `NotListed`, valid only while the RBL's health is `up` |
 | 7 | NODATA (NOERROR, no A) | `NotListed` with a logged anomaly |
