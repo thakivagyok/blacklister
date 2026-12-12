@@ -82,9 +82,12 @@ egress ranges Spamhaus may still answer error codes; set a free DQS key in `[dns
 
 ## Configuration
 
-A TOML file plus `BLACKLISTER_*` environment overrides (`BLACKLISTER_DNS__TIMEOUT_MS=3000`),
-validated at start with all errors reported at once (`blacklister config check`). Secrets
-accept `*_FILE` variants for Docker and Kubernetes secrets. Every option is documented in
+A TOML file (`--config`, or `BLACKLISTER_CONFIG`) plus `BLACKLISTER_*` environment overrides
+(`BLACKLISTER_DNS__TIMEOUT_MS=3000`), validated at start with all errors reported at once
+(`blacklister config check`). Secrets accept `*_file` variants for Docker and Kubernetes
+secrets (`BLACKLISTER_DATABASE__URL_FILE`); keyring entries take a file per key id
+(`BLACKLISTER_SECURITY__PEPPER_FILES__P1`,
+`BLACKLISTER_SECURITY__ENCRYPTION_KEY_FILES__K1`). Every option is documented in
 [deploy/config.example.toml](deploy/config.example.toml).
 
 | Section | Controls |
@@ -94,9 +97,10 @@ accept `*_FILE` variants for Docker and Kubernetes secrets. Every option is docu
 | `[dns]` | resolver addresses, timeouts, cache TTL caps, optional Spamhaus DQS key |
 | `[scan]` | cron and timezone, startup scan and catch-up, concurrency, circuit breaker, mass-clear guard |
 | `[notify]`, `[notify.email]` | retry policy, SMTP, outbound SSRF allow-list |
-| `[security]` | API-key pepper, encryption keyring, trusted proxies, rate limits |
+| `[security]` | API-key pepper keyring, encryption keyring, trusted proxies, rate limits |
 | `[observability]` | metrics address, log format and level |
 | `[retention]` | per-table retention in days |
+| `[legacy]` | NestJS-compatible endpoints and the imported `API_KEY`, for one release |
 
 Targets, RBL zones, notification channels and API keys are runtime data managed through
 the API and CLI, not configuration.
@@ -172,13 +176,16 @@ blacklister import-legacy --sqlite old.db \
   --monitored-ips "$MONITORED_IPS" --rbls "$RBL_DOMAINS_TO_USE" --dry-run
 ```
 
-1. Run the import without `--dry-run`: targets come from the old env var, previous
-   listed/not-listed history becomes `legacy` events, and the old `API_KEY` becomes a
-   `checks:run` key named `legacy`.
+1. Run the import without `--dry-run` while the server is stopped (the import holds the
+   leader lease and refuses to run next to a server): targets come from the old env var,
+   previous listed/not-listed history becomes `legacy` events (zones missing from the new
+   catalog, such as SORBS, are reported and skipped), and the old `API_KEY` (read from the
+   `API_KEY` environment variable, `--api-key` or `[legacy] api_key_file`) becomes a
+   `checks:run` key named `legacy`. Re-running the import is safe.
 2. A mandatory baseline scan establishes state without sending notifications.
 3. Run both versions side by side for a week and compare listings.
 4. `GET /api/v1/check?ip=` and `GET /` keep working for one release with `Deprecation`
-   and `Sunset` headers.
+   and `Sunset` headers when `[legacy] enabled = true`.
 
 The NestJS code and its [usage guide](docs/usage-guide.md) remain in the repository until
 the cutover. The image name `ghcr.io/thakivagyok/blacklister` is unchanged.
