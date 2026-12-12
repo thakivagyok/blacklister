@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO scan_runs\n                 (id, trigger, status, notify, requested_by, scope, lease_epoch, started_at)\n             VALUES (?1, ?2, 'running', ?3, ?4, ?5, ?6, ?7)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": []
+  },
+  "hash": "334810b7b39ba229bdfe13e53bf883a4058e7bb987abd0e2f11bef4c198a50a3"
+}

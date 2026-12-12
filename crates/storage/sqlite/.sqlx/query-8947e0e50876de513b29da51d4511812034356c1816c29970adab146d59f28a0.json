@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE channels\n             SET name = ?2, config = ?3, secret = ?4, filter = ?5, digest = ?6, enabled = ?7,\n                 updated_at = ?8\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 8
+    },
+    "nullable": []
+  },
+  "hash": "8947e0e50876de513b29da51d4511812034356c1816c29970adab146d59f28a0"
+}

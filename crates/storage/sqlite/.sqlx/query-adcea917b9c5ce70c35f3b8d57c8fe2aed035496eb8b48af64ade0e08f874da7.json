@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications SET locked_until = NULL, last_http_status = ?2, last_error = ?3\n         WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 3
+    },
+    "nullable": []
+  },
+  "hash": "adcea917b9c5ce70c35f3b8d57c8fe2aed035496eb8b48af64ade0e08f874da7"
+}

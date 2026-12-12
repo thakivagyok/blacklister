@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM listing_state\n         WHERE NOT EXISTS (\n                 SELECT 1 FROM targets t\n                 WHERE t.enabled = 1 AND t.family = listing_state.family\n                   AND t.net_start <= listing_state.ip AND t.net_end >= listing_state.ip)\n           AND (last_checked_at IS NULL OR last_checked_at < ?1)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "aa2af96838d92e7078cde292cd0a0453b993e5bb56311f9f95f15a15ec696c1d"
+}

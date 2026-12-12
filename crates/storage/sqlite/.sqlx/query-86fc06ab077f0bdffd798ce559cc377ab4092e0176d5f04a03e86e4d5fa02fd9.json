@@ -1,0 +1,254 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, zone, name, families, listed_codes, error_codes, ignored_codes,\n                      fetch_txt AS \"fetch_txt: bool\", confirm_listed, confirm_cleared, max_qps,\n                      max_concurrency, health_overrides, enabled AS \"enabled: bool\", source,\n                      health, health_reason, health_checked_at AS \"health_checked_at: Ts\",\n                      created_at AS \"created_at: Ts\", updated_at AS \"updated_at: Ts\"\n               FROM rbls WHERE zone = ?1",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "zone",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "zone"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "families",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "families"
+          }
+        }
+      },
+      {
+        "name": "listed_codes",
+        "ordinal": 4,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "listed_codes"
+          }
+        }
+      },
+      {
+        "name": "error_codes",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "error_codes"
+          }
+        }
+      },
+      {
+        "name": "ignored_codes",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "ignored_codes"
+          }
+        }
+      },
+      {
+        "name": "fetch_txt: bool",
+        "ordinal": 7,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "fetch_txt"
+          }
+        }
+      },
+      {
+        "name": "confirm_listed",
+        "ordinal": 8,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "confirm_listed"
+          }
+        }
+      },
+      {
+        "name": "confirm_cleared",
+        "ordinal": 9,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "confirm_cleared"
+          }
+        }
+      },
+      {
+        "name": "max_qps",
+        "ordinal": 10,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "max_qps"
+          }
+        }
+      },
+      {
+        "name": "max_concurrency",
+        "ordinal": 11,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "max_concurrency"
+          }
+        }
+      },
+      {
+        "name": "health_overrides",
+        "ordinal": 12,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "health_overrides"
+          }
+        }
+      },
+      {
+        "name": "enabled: bool",
+        "ordinal": 13,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "source",
+        "ordinal": 14,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "source"
+          }
+        }
+      },
+      {
+        "name": "health",
+        "ordinal": 15,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "health"
+          }
+        }
+      },
+      {
+        "name": "health_reason",
+        "ordinal": 16,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "health_reason"
+          }
+        }
+      },
+      {
+        "name": "health_checked_at: Ts",
+        "ordinal": 17,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "health_checked_at"
+          }
+        }
+      },
+      {
+        "name": "created_at: Ts",
+        "ordinal": 18,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at: Ts",
+        "ordinal": 19,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "rbls",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      false,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "86fc06ab077f0bdffd798ce559cc377ab4092e0176d5f04a03e86e4d5fa02fd9"
+}

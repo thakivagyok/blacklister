@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO leases (name, holder_id, epoch, expires_at) VALUES (?1, ?2, ?3, ?4)\n             ON CONFLICT (name) DO UPDATE SET\n                 holder_id = excluded.holder_id,\n                 epoch = excluded.epoch,\n                 expires_at = excluded.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "22a73dbedd32e7bebe7b86babc917e9b84c5049fe0b9d81ff916ac80e91b74c5"
+}

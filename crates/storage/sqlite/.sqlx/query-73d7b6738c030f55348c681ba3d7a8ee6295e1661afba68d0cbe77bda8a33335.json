@@ -1,0 +1,98 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT id, cidr, labels, description, enabled AS \"enabled: bool\",\n                      created_at AS \"created_at: Ts\", updated_at AS \"updated_at: Ts\"\n               FROM targets WHERE (?1 IS NULL OR EXISTS (SELECT 1 FROM json_each(targets.labels) WHERE value = ?1))\n               AND (?2 IS NULL OR enabled = ?2)\n               AND (?3 IS NULL OR (family = ?3 AND net_start <= ?4 AND net_end >= ?4))\n               AND (?5 IS NULL\n                    OR instr(lower(cidr), ?5) > 0\n                    OR instr(lower(coalesce(description, '')), ?5) > 0\n                    OR EXISTS (SELECT 1 FROM json_each(targets.labels)\n                               WHERE instr(lower(value), ?5) > 0))\n               AND (?6 IS NULL OR id > ?6)\n             ORDER BY id\n             LIMIT ?7",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "cidr",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "cidr"
+          }
+        }
+      },
+      {
+        "name": "labels",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "labels"
+          }
+        }
+      },
+      {
+        "name": "description",
+        "ordinal": 3,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "description"
+          }
+        }
+      },
+      {
+        "name": "enabled: bool",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "enabled"
+          }
+        }
+      },
+      {
+        "name": "created_at: Ts",
+        "ordinal": 5,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "name": "updated_at: Ts",
+        "ordinal": 6,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "updated_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "73d7b6738c030f55348c681ba3d7a8ee6295e1661afba68d0cbe77bda8a33335"
+}

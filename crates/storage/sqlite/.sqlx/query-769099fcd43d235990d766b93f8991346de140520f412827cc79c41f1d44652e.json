@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE scan_runs\n             SET status = ?2, ips_total = ?3, checks_total = ?4, checks_done = ?5, listed = ?6,\n                 not_listed = ?7, errors = ?8, skipped = ?9, transitions = ?10, error = ?11,\n                 finished_at = ?12\n             WHERE id = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 12
+    },
+    "nullable": []
+  },
+  "hash": "769099fcd43d235990d766b93f8991346de140520f412827cc79c41f1d44652e"
+}

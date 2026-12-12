@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE notifications\n                 SET status = 'pending', locked_until = NULL, attempts = max(attempts - 1, 0)\n                 WHERE id = ?1 AND status = 'sending'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "e88ce59ea5ec737d86c6f345b1302897827874fdfa959202190493fd4ebe7779"
+}

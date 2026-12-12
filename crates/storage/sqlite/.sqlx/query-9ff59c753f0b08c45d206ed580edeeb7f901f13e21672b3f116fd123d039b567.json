@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT cidr FROM targets\n             WHERE enabled = 1 AND (?1 IS NULL OR id IN (SELECT value FROM json_each(?1)))\n             ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "name": "cidr",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "targets",
+            "name": "cidr"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "9ff59c753f0b08c45d206ed580edeeb7f901f13e21672b3f116fd123d039b567"
+}
