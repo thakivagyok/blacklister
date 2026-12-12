@@ -452,6 +452,26 @@ impl OutboxRepo for SqliteStore {
         Ok(row)
     }
 
+    async fn discard_notification(&self, id: NotificationId) -> Result<Notification, StoreError> {
+        let key = id.to_string();
+        let mut tx = self.write().await?;
+        let row = fetch_notification(&mut tx, id)
+            .await?
+            .ok_or_else(|| StoreError::not_found("notification", id))?;
+        if row.status != NotificationStatus::Dead {
+            return Err(StoreError::Conflict(format!(
+                "notification {id} is not dead"
+            )));
+        }
+        // The attempts go by the cascade.
+        sqlx::query!("DELETE FROM notifications WHERE id = ?1", key)
+            .execute(&mut *tx)
+            .await
+            .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        Ok(row)
+    }
+
     async fn list_notifications(
         &self,
         filter: &NotificationListFilter,

@@ -349,6 +349,7 @@ delegate_to_backend! {
             -> Result<u64, StoreError>;
         fn revive_notification(&self, id: NotificationId, now: Timestamp)
             -> Result<Notification, StoreError>;
+        fn discard_notification(&self, id: NotificationId) -> Result<Notification, StoreError>;
         fn list_notifications(&self, filter: &NotificationListFilter, page: &PageRequest)
             -> Result<Page<Notification>, StoreError>;
         fn get_notification(&self, id: NotificationId)

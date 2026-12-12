@@ -514,6 +514,7 @@ fn convert_retention(retention: &RawRetention) -> RetentionPolicy {
         probes: days(retention.rbl_probes_days),
         scan_runs: days(retention.scan_runs_days),
         notifications: days(retention.notifications_days),
+        dead_notifications: days(retention.dead_notifications_days),
         delivery_attempts: days(retention.delivery_attempts_days),
         audit_log: days(retention.audit_log_days),
         orphaned_states: days(retention.orphaned_state_days),

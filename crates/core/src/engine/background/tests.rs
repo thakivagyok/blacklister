@@ -27,7 +27,7 @@ use crate::{
         AttemptOutcome, AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelPatch,
         ChannelRepo, LEADER_LEASE, Lease, LeaseEpoch, LeaseRepo, MarkOutcome, NewAuditEntry,
         NewChannel, NewNotification, Notification, NotificationDetail, NotificationStatus,
-        OutboxRepo, PageRequest,
+        OutboxRepo, PageRequest, StoreError,
     },
     testkit::TestDeps,
 };
@@ -973,6 +973,41 @@ async fn audit_count(deps: &TestDeps) -> usize {
         .unwrap()
         .items
         .len()
+}
+
+/// A dead notification waits for a manual retry for `retention.dead_notifications` after its
+/// last attempt, then a janitor pass deletes it.
+#[tokio::test(start_paused = true)]
+async fn janitor_drops_dead_notifications_after_their_retention() {
+    let outbox = Outbox::start(|_| {}).await;
+    let channel = outbox.channel(true).await;
+    outbox
+        .deps
+        .notifier
+        .push_outcome(DeliveryOutcome::Permanent {
+            error: "404 Not Found".to_owned(),
+            http_status: Some(404),
+        });
+    let id = outbox.enqueue(channel).await;
+    outbox
+        .wait_status(id, NotificationStatus::Dead, Duration::from_secs(1))
+        .await;
+
+    // Weeks of polling would only slow the test down.
+    outbox.cancel.cancel();
+    let retention = outbox.ctx.config.retention.dead_notifications;
+    tokio::time::sleep(retention.saturating_sub(Duration::from_hours(1))).await;
+    janitor::tick(&outbox.ctx).await.unwrap();
+    assert_eq!(outbox.row(id).await.status, NotificationStatus::Dead);
+
+    tokio::time::sleep(Duration::from_hours(2)).await;
+    let report = janitor::tick(&outbox.ctx).await.unwrap();
+    assert_eq!(report.notifications, 1);
+    assert!(matches!(
+        outbox.deps.store.get_notification(id).await,
+        Err(StoreError::NotFound { .. })
+    ));
+    assert_eq!(outbox.deps.store.outbox_counts().await.unwrap().dead, 0);
 }
 
 #[tokio::test(start_paused = true)]

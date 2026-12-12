@@ -356,8 +356,8 @@ in-memory store, SQLite and Postgres.
 
 30. **Delivery is at least once: retryable failures back off with full jitter, capped at
     `notify.max_backoff_secs` (6 h) and honouring `Retry-After`; permanent failures and
-    rows that reach `notify.max_attempts` (12) go dead, and a dead row can be retried
-    through the API.** *Built*.
+    rows that reach `notify.max_attempts` (12) go dead, and a dead row can be retried or
+    discarded through the API.** *Built*.
 
     Held by [`domain/backoff.rs`](../crates/core/src/domain/backoff.rs) and
     [`engine/background/outbox.rs`](../crates/core/src/engine/background/outbox.rs). Tests:
@@ -366,7 +366,9 @@ in-memory store, SQLite and Postgres.
     `engine::background::tests::retries_with_backoff_and_honours_retry_after`,
     `engine::background::tests::goes_dead_after_max_attempts_and_revive_redelivers`,
     `engine::background::tests::permanent_failures_go_dead_at_once`,
-    `api::resources::notifications::tests::retry_revives_dead_notifications_only`.
+    `api::resources::notifications::tests::retry_revives_dead_notifications_only`,
+    `api::resources::notifications::tests::discard_deletes_dead_notifications_only`,
+    storage contract test `outbox_discard_dead`.
 
 31. **Every outbox claim carries a claim token (`claim_seq`); a result recorded under a claim
     that is no longer current writes nothing (`MarkOutcome::Stale`) and is counted in
@@ -704,13 +706,15 @@ in-memory store, SQLite and Postgres.
     `maintenance::tests::pending_migrations_are_applied_after_a_backup` (SQLite crate),
     `wiring::store::tests::backup_copies_the_database_once`.
 
-58. **The leader's janitor applies the `[retention]` periods hourly and prunes listing rows
-    whose address no enabled target covers; it runs only while its replica leads.**
-    *Built*.
+58. **The leader's janitor applies the `[retention]` periods hourly, deletes dead
+    notifications `retention.dead_notifications_days` (30) after their last attempt, and
+    prunes listing rows whose address no enabled target covers; it runs only while its
+    replica leads.** *Built*.
 
     Held by [`engine/background/janitor.rs`](../crates/core/src/engine/background/janitor.rs)
     and `MaintenanceRepo::apply_retention`. Tests:
-    `engine::background::tests::janitor_deletes_expired_rows_only_while_leader`, storage
+    `engine::background::tests::janitor_deletes_expired_rows_only_while_leader`,
+    `engine::background::tests::janitor_drops_dead_notifications_after_their_retention`, storage
     contract tests `retention_events_probes_audit`, `retention_notifications` and
     `retention_orphaned_states`.
 

@@ -63,17 +63,20 @@ impl MaintenanceRepo for PgStore {
 
         // Attempts are deleted explicitly before their notifications (instead of by the
         // cascade) so that the report counts them: old ones on their own, and all attempts
-        // of resolved notifications that are about to go.
+        // of resolved and dead notifications that are about to go. A dead row's last attempt
+        // was due at its `next_attempt_at`.
         let notification_cutoff = ts(minus(now, policy.notifications));
+        let dead_cutoff = ts(minus(now, policy.dead_notifications));
         let delivery_attempts = sqlx::query!(
             "DELETE FROM delivery_attempts AS a
              WHERE a.started_at < $2
                 OR EXISTS (SELECT FROM notifications AS n
                            WHERE n.id = a.notification_id
-                             AND n.status IN ('delivered', 'suppressed')
-                             AND n.created_at < $1)",
+                             AND ((n.status IN ('delivered', 'suppressed') AND n.created_at < $1)
+                                  OR (n.status = 'dead' AND n.next_attempt_at < $3)))",
             notification_cutoff,
             ts(minus(now, policy.delivery_attempts)),
+            dead_cutoff,
         )
         .execute(&mut *tx)
         .await
@@ -82,8 +85,10 @@ impl MaintenanceRepo for PgStore {
 
         let notifications = sqlx::query!(
             "DELETE FROM notifications
-             WHERE status IN ('delivered', 'suppressed') AND created_at < $1",
+             WHERE (status IN ('delivered', 'suppressed') AND created_at < $1)
+                OR (status = 'dead' AND next_attempt_at < $2)",
             notification_cutoff,
+            dead_cutoff,
         )
         .execute(&mut *tx)
         .await

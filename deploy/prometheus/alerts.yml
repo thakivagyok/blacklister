@@ -41,8 +41,9 @@ groups:
           summary: Notifications have exhausted their retries
           description: >-
             {{ $value }} notification(s) are dead-lettered and will not be retried
-            automatically. Inspect them with GET /api/v1/notifications?status=dead and
-            revive with POST /api/v1/notifications/{id}/retry after fixing the channel.
+            automatically. Inspect them with GET /api/v1/notifications?status=dead, then
+            revive with POST /api/v1/notifications/{id}/retry after fixing the channel, or
+            drop them with DELETE /api/v1/notifications/{id}.
           runbook_url: https://github.com/thakivagyok/blacklister/blob/main/docs/operations/runbooks.md#blacklisteroutboxdead
 
       - alert: BlacklisterNoLeader

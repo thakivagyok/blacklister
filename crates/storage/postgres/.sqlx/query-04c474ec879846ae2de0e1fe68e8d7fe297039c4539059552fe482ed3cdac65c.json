@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM delivery_attempts AS a\n             WHERE a.started_at < $2\n                OR EXISTS (SELECT FROM notifications AS n\n                           WHERE n.id = a.notification_id\n                             AND ((n.status IN ('delivered', 'suppressed') AND n.created_at < $1)\n                                  OR (n.status = 'dead' AND n.next_attempt_at < $3)))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "04c474ec879846ae2de0e1fe68e8d7fe297039c4539059552fe482ed3cdac65c"
+}

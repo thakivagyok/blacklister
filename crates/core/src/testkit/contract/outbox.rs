@@ -404,6 +404,47 @@ pub async fn outbox_mark_dead_and_revive<S: Store>(store: &S) {
     );
 }
 
+/// Discarding deletes a dead row with its attempts; other rows cannot be discarded.
+pub async fn outbox_discard_dead<S: Store>(store: &S) {
+    let epoch = leader(store).await;
+    let (_, rows) = enqueue_all(store, &[1, 500]).await;
+    let (id, pending) = (rows[0].id, rows[1].id);
+    let claimed = claim(store, epoch, 10, 10).await[0].claim();
+    recorded(
+        store
+            .mark_dead(epoch, claimed, attempt(at(10), Some("gone")))
+            .await,
+    );
+    let dead = row(store, id).await;
+
+    assert_eq!(store.discard_notification(id).await.unwrap(), dead);
+    assert_matches!(
+        store.get_notification(id).await,
+        Err(StoreError::NotFound { .. })
+    );
+    assert_matches!(
+        store.discard_notification(id).await,
+        Err(StoreError::NotFound { .. })
+    );
+    assert_eq!(store.outbox_counts().await.unwrap().dead, 0);
+
+    // Pending and sending rows are not dead.
+    assert_matches!(
+        store.discard_notification(pending).await,
+        Err(StoreError::Conflict(_))
+    );
+    let claimed = claim(store, epoch, 10, 600).await;
+    assert_eq!(claimed_ids(&claimed), vec![pending]);
+    assert_matches!(
+        store.discard_notification(pending).await,
+        Err(StoreError::Conflict(_))
+    );
+    assert_eq!(
+        row(store, pending).await.status,
+        NotificationStatus::Sending
+    );
+}
+
 /// The `mark_*` methods only act on a row that is `sending` under the presented claim; any
 /// other claim is stale and changes nothing.
 pub async fn outbox_mark_requires_current_claim<S: Store>(store: &S) {
@@ -1058,6 +1099,7 @@ fn policy() -> RetentionPolicy {
         probes: days(2),
         scan_runs: days(5),
         notifications: days(5),
+        dead_notifications: days(6),
         delivery_attempts: days(3),
         audit_log: days(10),
         orphaned_states: days(4),
@@ -1213,8 +1255,9 @@ pub async fn retention_scan_runs<S: Store>(store: &S) {
     assert_eq!(left.items.len(), 2);
 }
 
-/// Retention deletes delivered and suppressed notifications past their period together with
-/// their attempts, old attempts of kept rows, and never an unresolved notification.
+/// Retention deletes delivered and suppressed notifications past their period, and dead ones
+/// whose last attempt is past theirs, together with their attempts; old attempts of kept rows
+/// go too, and a pending or sending notification never does.
 pub async fn retention_notifications<S: Store>(store: &S) {
     let epoch = leader(store).await;
     let channel = store
@@ -1248,6 +1291,13 @@ pub async fn retention_notifications<S: Store>(store: &S) {
             .mark_dead(epoch, claimed, attempt(day(50), Some("gone")))
             .await,
     );
+    let dead_fresh = enqueue(day(96), false).await;
+    let claimed = claim_one(day(96)).await;
+    recorded(
+        store
+            .mark_dead(epoch, claimed, attempt(day(96), Some("gone")))
+            .await,
+    );
     let delivered_old = enqueue(day(94), false).await;
     let claimed = claim_one(day(94)).await;
     recorded(
@@ -1268,17 +1318,18 @@ pub async fn retention_notifications<S: Store>(store: &S) {
     let suppressed_fresh = enqueue(day(98), true).await;
     let pending = enqueue(day(60), false).await;
 
-    // Notifications older than day 95, attempts older than day 97.
+    // Resolved notifications older than day 95, dead ones last tried before day 94, attempts
+    // older than day 97.
     let report = store.apply_retention(&policy(), day(100)).await.unwrap();
     assert_eq!(
         report,
         RetentionReport {
-            notifications: 2,
-            delivery_attempts: 2,
+            notifications: 3,
+            delivery_attempts: 3,
             ..RetentionReport::default()
         }
     );
-    for gone in [delivered_old, suppressed_old] {
+    for gone in [dead, delivered_old, suppressed_old] {
         assert_matches!(
             store.get_notification(gone).await,
             Err(StoreError::NotFound { .. })
@@ -1292,14 +1343,14 @@ pub async fn retention_notifications<S: Store>(store: &S) {
             .notification
             .status
     };
-    assert_eq!(status(dead).await, NotificationStatus::Dead);
+    assert_eq!(status(dead_fresh).await, NotificationStatus::Dead);
     assert_eq!(status(sending).await, NotificationStatus::Sending);
     assert_eq!(status(pending).await, NotificationStatus::Pending);
     assert_eq!(
         status(suppressed_fresh).await,
         NotificationStatus::Suppressed
     );
-    assert_empty(store.get_notification(dead).await.unwrap().attempts);
+    assert_empty(store.get_notification(dead_fresh).await.unwrap().attempts);
     let kept = store.get_notification(delivered_fresh).await.unwrap();
     assert_eq!(kept.notification.status, NotificationStatus::Delivered);
     assert_eq!(kept.attempts.len(), 1);

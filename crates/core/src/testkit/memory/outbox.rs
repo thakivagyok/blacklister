@@ -219,6 +219,26 @@ impl OutboxRepo for MemoryStore {
         Ok(row.clone())
     }
 
+    async fn discard_notification(&self, id: NotificationId) -> Result<Notification, StoreError> {
+        let mut state = self.enter()?;
+        let row = state
+            .notifications
+            .get(&id)
+            .ok_or_else(|| StoreError::not_found("notification", id))?;
+        if row.status != NotificationStatus::Dead {
+            return Err(StoreError::Conflict(format!(
+                "notification {id} is not dead"
+            )));
+        }
+        state
+            .attempts
+            .retain(|attempt| attempt.notification_id != id);
+        state
+            .notifications
+            .remove(&id)
+            .ok_or_else(|| StoreError::not_found("notification", id))
+    }
+
     async fn list_notifications(
         &self,
         filter: &NotificationListFilter,

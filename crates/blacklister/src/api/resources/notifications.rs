@@ -3,6 +3,7 @@
 use axum::{
     Json,
     extract::{OriginalUri, State},
+    http::StatusCode,
 };
 use blacklister_core::{
     domain::{ChannelId, NotificationId},
@@ -31,7 +32,7 @@ use crate::api::{
 pub(super) fn routes<D: Deps>() -> OpenApiRouter<AppState<D>> {
     OpenApiRouter::new()
         .routes(routes!(list_notifications))
-        .routes(routes!(get_notification))
+        .routes(routes!(get_notification, discard_notification))
         .routes(routes!(retry_notification))
 }
 
@@ -209,6 +210,56 @@ pub(crate) async fn get_notification<D: Deps>(
     Ok(Json(state.store().get_notification(id).await?.into()))
 }
 
+/// Discards a dead notification: the row and its delivery attempts are deleted, so the
+/// message is never sent. Only `dead` notifications can be discarded; dead rows that are
+/// neither retried nor discarded are deleted after `retention.dead_notifications_days`.
+#[utoipa::path(
+    delete,
+    path = "/api/v1/notifications/{id}",
+    tag = "notifications",
+    params(("id" = uuid::Uuid, Path, description = "Notification id")),
+    security(("bearer" = ["write"])),
+    responses(
+        (status = 204, description = "Discarded"),
+        (status = 404, description = "No such notification", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "The notification is not dead", body = Problem, content_type = "application/problem+json"),
+    ),
+)]
+pub(crate) async fn discard_notification<D: Deps>(
+    State(state): State<AppState<D>>,
+    auth: Auth<RequireWrite>,
+    ApiPath(id): ApiPath<NotificationId>,
+) -> Result<StatusCode, ApiError> {
+    let current = state.store().get_notification(id).await?.notification;
+    ensure_dead(&current, "discarded")?;
+    let before = NotificationDto::from(state.store().discard_notification(id).await?);
+    audit(
+        &state,
+        auth.principal(),
+        "notification.discard",
+        "notification",
+        Some(id.to_string()),
+        Some(serde_json::json!({ "before": before })),
+    )
+    .await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A conflict unless `notification` is dead; `action` completes "only dead notifications can
+/// be ...".
+fn ensure_dead(notification: &Notification, action: &str) -> Result<(), ApiError> {
+    if notification.status == DomainNotificationStatus::Dead {
+        return Ok(());
+    }
+    let status = serde_json::to_value(NotificationStatus::from(notification.status))
+        .ok()
+        .and_then(|value| value.as_str().map(str::to_owned))
+        .unwrap_or_default();
+    Err(ApiError::Conflict(format!(
+        "only dead notifications can be {action}; this one is {status}"
+    )))
+}
+
 /// Retries a dead notification: it becomes `pending` with zero attempts, due now, and the
 /// last error is cleared. Only `dead` notifications can be retried.
 #[utoipa::path(
@@ -229,15 +280,7 @@ pub(crate) async fn retry_notification<D: Deps>(
     ApiPath(id): ApiPath<NotificationId>,
 ) -> Result<Json<NotificationDto>, ApiError> {
     let current = state.store().get_notification(id).await?.notification;
-    if current.status != DomainNotificationStatus::Dead {
-        let status = serde_json::to_value(NotificationStatus::from(current.status))
-            .ok()
-            .and_then(|value| value.as_str().map(str::to_owned))
-            .unwrap_or_default();
-        return Err(ApiError::Conflict(format!(
-            "only dead notifications can be retried; this one is {status}"
-        )));
-    }
+    ensure_dead(&current, "retried")?;
     let before = NotificationDto::from(current);
     let after = NotificationDto::from(state.store().revive_notification(id, state.now()).await?);
     audit(

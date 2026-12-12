@@ -5555,6 +5555,69 @@ expression: document(&app).await
       }
     },
     "/api/v1/notifications/{id}": {
+      "delete": {
+        "operationId": "discard_notification",
+        "parameters": [
+          {
+            "description": "Notification id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Discarded"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such notification"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The notification is not dead"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Discards a dead notification: the row and its delivery attempts are deleted, so the\nmessage is never sent. Only `dead` notifications can be discarded; dead rows that are\nneither retried nor discarded are deleted after `retention.dead_notifications_days`.",
+        "tags": [
+          "notifications"
+        ]
+      },
       "get": {
         "operationId": "get_notification",
         "parameters": [

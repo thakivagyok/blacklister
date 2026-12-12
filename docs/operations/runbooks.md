@@ -213,8 +213,9 @@ resolves.
 
 At least one notification is `dead`: it failed permanently, or it failed
 `notify.max_attempts` times (12 by default, with backoff capped at `notify.max_backoff_secs`,
-6 hours by default). Dead notifications are never retried automatically and are never removed
-by retention, so the alert stays until you act.
+6 hours by default). Dead notifications are never retried automatically. Retention deletes
+them `retention.dead_notifications_days` after their last attempt (30 days by default), so
+unless you act the alert stays for that long.
 
 ### Likely causes
 
@@ -277,14 +278,27 @@ Read `last_error` and `last_http_status` of the dead notifications. Typical erro
 
    Repeat while `next_cursor` is not `null`.
 
-If you do not want the messages any more, the only way to remove them is to delete the
-channel (`DELETE $API/channels/{id}`, `admin`), which also deletes all its notifications and
+If you do not want the messages any more, discard them (`write`). A discarded notification
+is deleted with its delivery attempts and never sent. Only `dead` notifications can be
+discarded; others answer `409`.
+
+```sh
+curl -s -H "Authorization: Bearer $BLK" "$API/notifications?status=dead&limit=500" |
+  jq -r '.items[].id' |
+  while read -r id; do
+    curl -s -o /dev/null -w "%{http_code} $id\n" -X DELETE \
+      -H "Authorization: Bearer $BLK" "$API/notifications/$id"
+  done
+```
+
+Each run handles up to 500 notifications; repeat it until the list is empty. Deleting
+the channel (`DELETE $API/channels/{id}`, `admin`) also removes all its notifications and
 their delivery history.
 
 ### When it clears
 
-When `blacklister_outbox_dead` is `0`, that is when every dead notification was retried
-(and did not die again) or its channel was deleted. The leader refreshes the gauge every 5
+When `blacklister_outbox_dead` is `0`, that is when every dead notification was retried (and
+did not die again), discarded, removed by retention, or its channel was deleted. The leader refreshes the gauge every 5
 seconds.
 
 ## BlacklisterNoLeader

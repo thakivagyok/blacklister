@@ -1045,9 +1045,12 @@ pub struct RetentionPolicy {
     pub probes: Duration,
     /// Finished scan runs (90 days). Running runs are never deleted.
     pub scan_runs: Duration,
-    /// Delivered and suppressed notifications (90 days). Pending, sending and dead rows are
-    /// kept until resolved.
+    /// Delivered and suppressed notifications (90 days), by creation time. Pending and
+    /// sending rows are kept until resolved.
     pub notifications: Duration,
+    /// Dead notifications (30 days), counted from their last attempt, so that a dead row
+    /// stays visible for a manual retry for this long and then goes away on its own.
+    pub dead_notifications: Duration,
     /// Delivery attempts (30 days).
     pub delivery_attempts: Duration,
     /// Audit log entries (400 days).
@@ -1064,6 +1067,7 @@ impl Default for RetentionPolicy {
             probes: DAY * 7,
             scan_runs: DAY * 90,
             notifications: DAY * 90,
+            dead_notifications: DAY * 30,
             delivery_attempts: DAY * 30,
             audit_log: DAY * 400,
             orphaned_states: DAY * 30,
@@ -1080,7 +1084,7 @@ pub struct RetentionReport {
     pub probes: u64,
     /// Scan runs deleted.
     pub scan_runs: u64,
-    /// Notifications deleted.
+    /// Notifications deleted: resolved and dead ones.
     pub notifications: u64,
     /// Delivery attempts deleted, by age or together with their notification.
     pub delivery_attempts: u64,

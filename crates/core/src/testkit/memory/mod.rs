@@ -403,13 +403,15 @@ impl MaintenanceRepo for MemoryStore {
         report.scan_runs = count(before - state.runs.len());
 
         let cutoff = minus(now, policy.notifications);
+        let dead_cutoff = minus(now, policy.dead_notifications);
         let before = state.notifications.len();
-        state.notifications.retain(|_, row| {
-            let resolved = matches!(
-                row.status,
-                NotificationStatus::Delivered | NotificationStatus::Suppressed
-            );
-            !resolved || row.created_at >= cutoff
+        state.notifications.retain(|_, row| match row.status {
+            NotificationStatus::Delivered | NotificationStatus::Suppressed => {
+                row.created_at >= cutoff
+            }
+            // The last attempt of a dead row was due at `next_attempt_at`.
+            NotificationStatus::Dead => row.next_attempt_at >= dead_cutoff,
+            NotificationStatus::Pending | NotificationStatus::Sending => true,
         });
         report.notifications = count(before - state.notifications.len());
 

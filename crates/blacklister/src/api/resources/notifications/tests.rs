@@ -263,3 +263,58 @@ async fn retry_revives_dead_notifications_only() {
     assert_eq!(diff["before"]["status"], "dead");
     assert_eq!(diff["after"]["status"], json!("pending"));
 }
+
+#[tokio::test]
+async fn discard_deletes_dead_notifications_only() {
+    let app = TestApp::new().await;
+    let channel = seed_channel(&app, "A").await;
+    let id = enqueue(&app, channel, "event:1").await;
+    let uri = format!("/api/v1/notifications/{id}");
+
+    // Pending rows cannot be discarded.
+    let response = app.delete(&uri).token(&app.write).send().await;
+    response.assert_status(StatusCode::CONFLICT);
+    assert!(
+        response.problem("conflict")["detail"]
+            .as_str()
+            .unwrap()
+            .contains("only dead notifications can be discarded; this one is pending")
+    );
+
+    kill_due(&app).await;
+    app.delete(&uri)
+        .token(&app.read)
+        .send()
+        .await
+        .assert_status(StatusCode::FORBIDDEN);
+    app.delete(&uri)
+        .token(&app.write)
+        .send()
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+    app.get(&uri)
+        .token(&app.read)
+        .send()
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    app.delete(&uri)
+        .token(&app.write)
+        .send()
+        .await
+        .assert_status(StatusCode::NOT_FOUND);
+    assert_eq!(app.store().outbox_counts().await.unwrap().dead, 0);
+
+    let audit = app
+        .store()
+        .list_audit(&AuditFilter::default(), &PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(audit.items.len(), 1);
+    let entry = &audit.items[0];
+    assert_eq!(entry.action, "notification.discard");
+    assert_eq!(entry.resource, "notification");
+    assert_eq!(entry.resource_id.as_deref(), Some(id.to_string().as_str()));
+    let diff = entry.diff.as_ref().unwrap();
+    assert_eq!(diff["before"]["status"], "dead");
+    assert_eq!(diff["before"]["attempts"], 1);
+}

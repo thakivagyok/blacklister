@@ -140,6 +140,7 @@ macro_rules! storage_contract_tests {
             outbox_mark_delivered,
             outbox_mark_retry,
             outbox_mark_dead_and_revive,
+            outbox_discard_dead,
             outbox_mark_requires_current_claim,
             outbox_stale_claim_cannot_overwrite,
             outbox_release,

@@ -173,7 +173,11 @@ log_level = "info,blacklister=info,sqlx=warn"
 events_days = 400
 audit_log_days = 400
 scan_runs_days = 90
+# Delivered and suppressed notifications, by creation time.
 notifications_days = 90
+# Dead notifications, from their last attempt: how long they wait for a manual retry
+# (POST /api/v1/notifications/{id}/retry) before they are dropped.
+dead_notifications_days = 30
 delivery_attempts_days = 30
 rbl_probes_days = 7
 orphaned_state_days = 30

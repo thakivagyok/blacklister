@@ -388,6 +388,14 @@ pub trait OutboxRepo: Send + Sync + 'static {
         now: Timestamp,
     ) -> impl Future<Output = Result<Notification, StoreError>> + Send;
 
+    /// Deletes a `dead` row and its delivery attempts, and returns the row as it was.
+    /// [`StoreError::NotFound`] if the row does not exist; [`StoreError::Conflict`] if it is
+    /// not dead. Not fenced: any replica serves `DELETE /notifications/{id}`.
+    fn discard_notification(
+        &self,
+        id: NotificationId,
+    ) -> impl Future<Output = Result<Notification, StoreError>> + Send;
+
     /// Lists rows matching `filter`, newest first (creation time, then id, descending).
     fn list_notifications(
         &self,

@@ -489,6 +489,8 @@ pub(super) struct RawRetention {
     #[garde(range(min = 1, max = 3650))]
     pub(super) notifications_days: u32,
     #[garde(range(min = 1, max = 3650))]
+    pub(super) dead_notifications_days: u32,
+    #[garde(range(min = 1, max = 3650))]
     pub(super) delivery_attempts_days: u32,
     #[garde(range(min = 1, max = 3650))]
     pub(super) rbl_probes_days: u32,
@@ -503,6 +505,7 @@ impl Default for RawRetention {
             audit_log_days: 400,
             scan_runs_days: 90,
             notifications_days: 90,
+            dead_notifications_days: 30,
             delivery_attempts_days: 30,
             rbl_probes_days: 7,
             orphaned_state_days: 30,

@@ -130,6 +130,7 @@ const PLANNED: &[(&str, &str)] = &[
     ("POST", "/api/v1/channels/{id}/test"),
     ("GET", "/api/v1/notifications"),
     ("GET", "/api/v1/notifications/{id}"),
+    ("DELETE", "/api/v1/notifications/{id}"),
     ("POST", "/api/v1/notifications/{id}/retry"),
     ("GET", "/api/v1/api-keys"),
     ("POST", "/api/v1/api-keys"),

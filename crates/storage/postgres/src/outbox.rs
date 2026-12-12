@@ -626,6 +626,37 @@ impl OutboxRepo for PgStore {
         row.try_into()
     }
 
+    async fn discard_notification(&self, id: NotificationId) -> Result<Notification, StoreError> {
+        let mut tx = self.pool.begin().await.map_err(db)?;
+        let status = sqlx::query_scalar!(
+            "SELECT status FROM notifications WHERE id = $1 FOR UPDATE",
+            id.as_uuid(),
+        )
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db)?
+        .ok_or_else(|| StoreError::not_found("notification", id))?;
+        if status != enum_name(&NotificationStatus::Dead)? {
+            return Err(StoreError::Conflict(format!(
+                "notification {id} is not dead"
+            )));
+        }
+        // The attempts go by the cascade.
+        let row = sqlx::query_as!(
+            NotificationRow,
+            "DELETE FROM notifications
+             WHERE id = $1
+             RETURNING id, channel_id, dedupe_key, payload, status, attempts, next_attempt_at,
+                       locked_until, last_error, last_http_status, created_at, delivered_at",
+            id.as_uuid(),
+        )
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(db)?;
+        tx.commit().await.map_err(db)?;
+        row.try_into()
+    }
+
     async fn list_notifications(
         &self,
         filter: &NotificationListFilter,

@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM notifications\n             WHERE (status IN ('delivered', 'suppressed') AND created_at < $1)\n                OR (status = 'dead' AND next_attempt_at < $2)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Timestamptz",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "cb942537eb8ded2068dc3178e31f126d1e6010c029eb836f8e8087b64993049b"
+}

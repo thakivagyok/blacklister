@@ -315,7 +315,7 @@ bearer tokens with `read`, `write` and `admin` scopes. The full contract is serv
 | Listings and events | `GET /listings` · `GET /ips/{ip}` · `GET /ips/{ip}/events` · `GET /events` |
 | Scans | `GET/POST /scans` · `GET /scans/{id}` · `POST /scans/{id}/cancel` · `GET /scans/{id}/results` · `GET /scans/{id}/stream` (SSE) |
 | RBLs | `GET/POST /rbls` · `GET/PATCH/DELETE /rbls/{id}` · `GET /rbls/{id}/health` · `POST /rbls/{id}/test` |
-| Notifications | `/channels` (+ `/test`) · `GET /notifications` · `POST /notifications/{id}/retry` |
+| Notifications | `/channels` (+ `/test`) · `GET /notifications` · `POST /notifications/{id}/retry` · `DELETE /notifications/{id}` |
 | API keys | `GET/POST /api-keys` · `GET/PATCH/DELETE /api-keys/{id}` · `GET /me` |
 | Stats and audit | `GET /stats` · `GET /audit-log` (admin) |
 | Operations (no auth) | `/livez` · `/readyz` · `/metrics` (separate listener) · `/docs` |

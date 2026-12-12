@@ -313,6 +313,7 @@ impl MaintenanceRepo for SqliteStore {
         let probes = Ts(minus(now, policy.probes));
         let scan_runs = Ts(minus(now, policy.scan_runs));
         let notifications = Ts(minus(now, policy.notifications));
+        let dead = Ts(minus(now, policy.dead_notifications));
         let attempts = Ts(minus(now, policy.delivery_attempts));
         let audit = Ts(minus(now, policy.audit_log));
         let orphans = minus(now, policy.orphaned_states);
@@ -341,14 +342,17 @@ impl MaintenanceRepo for SqliteStore {
         };
         // Attempts go with their notification, and on their own once they are old enough. They
         // are deleted explicitly (not by the cascade) so that the report counts them.
+        // A dead row's last attempt was due at its `next_attempt_at`.
         report.delivery_attempts = sqlx::query!(
             "DELETE FROM delivery_attempts
              WHERE started_at < ?1
                 OR notification_id IN (
                     SELECT id FROM notifications
-                    WHERE status IN ('delivered', 'suppressed') AND created_at < ?2)",
+                    WHERE (status IN ('delivered', 'suppressed') AND created_at < ?2)
+                       OR (status = 'dead' AND next_attempt_at < ?3))",
             attempts,
-            notifications
+            notifications,
+            dead
         )
         .execute(&mut *tx)
         .await
@@ -356,8 +360,10 @@ impl MaintenanceRepo for SqliteStore {
         .rows_affected();
         report.notifications = sqlx::query!(
             "DELETE FROM notifications
-             WHERE status IN ('delivered', 'suppressed') AND created_at < ?1",
-            notifications
+             WHERE (status IN ('delivered', 'suppressed') AND created_at < ?1)
+                OR (status = 'dead' AND next_attempt_at < ?2)",
+            notifications,
+            dead
         )
         .execute(&mut *tx)
         .await
