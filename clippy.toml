@@ -1,0 +1,7 @@
+# Test code may unwrap, expect and panic; production code may not (see [workspace.lints]).
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true
+allow-dbg-in-tests = true
+# Product names that are not code (`..` keeps clippy's default list).
+doc-valid-idents = ["..", "DroneBL", "SpamCop", "SpamRATS", "NordSpam", "JustSpam", "PostgreSQL", "SQLite", "UCEPROTECT", "NiX"]

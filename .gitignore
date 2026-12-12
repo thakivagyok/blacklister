@@ -70,3 +70,7 @@ lcov.info
 # Local deployment state (deploy/compose.yaml)
 /deploy/config.toml
 /deploy/secrets/
+
+# Rust
+/target
+*.snap.new

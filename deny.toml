@@ -1,0 +1,84 @@
+# cargo-deny configuration: `cargo deny check` (advisories, bans, licenses, sources).
+
+[graph]
+# Only the platforms we ship or develop on.
+targets = [
+  "x86_64-unknown-linux-musl",
+  "aarch64-unknown-linux-musl",
+  "x86_64-unknown-linux-gnu",
+  "aarch64-apple-darwin",
+]
+all-features = true
+
+[advisories]
+version = 2
+yanked = "deny"
+# Unmaintained crates fail the check wherever they are in the graph.
+unmaintained = "all"
+ignore = [
+  # Pulled in by testcontainers (bollard); dev-dependency of the Postgres contract tests only,
+  # never part of a release binary.
+  { id = "RUSTSEC-2026-0440", reason = "astral-tokio-tar: dev-only via testcontainers" },
+]
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# Permissive licenses only. Additions are a conscious decision.
+allow = [
+  "MIT",
+  "Apache-2.0",
+  "Apache-2.0 WITH LLVM-exception",
+  "0BSD",
+  "BSD-2-Clause",
+  "BSD-3-Clause",
+  "ISC",
+  "Unicode-3.0",
+  "Zlib",
+  "CDLA-Permissive-2.0",
+]
+
+[licenses.private]
+# Workspace packages are `publish = false` and MIT licensed.
+ignore = true
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+  # rustls everywhere; no system OpenSSL in a static musl binary.
+  { crate = "openssl-sys", reason = "use rustls" },
+  { crate = "openssl", reason = "use rustls" },
+  { crate = "native-tls", reason = "use rustls" },
+  # One crypto provider (ring); aws-lc-sys needs a C toolchain for musl.
+  { crate = "aws-lc-sys", reason = "use the ring provider of rustls" },
+  # jiff is the date-time library (RUSTSEC-2026-0543: chrono is unmaintained).
+  { crate = "chrono", reason = "use jiff" },
+  # The following are banned as direct dependencies of workspace packages; the listed
+  # third-party crates may still bring them in.
+  { crate = "time", reason = "use jiff", wrappers = [
+    "bollard",
+    "bollard-stubs",
+    "hickory-server",
+    "standardwebhooks",
+  ] },
+  { crate = "async-trait", reason = "use `-> impl Future + Send` in traits", wrappers = [
+    "hickory-net",
+    "hickory-server",
+    "lettre",
+    "testcontainers",
+    "tonic",
+  ] },
+  { crate = "lazy_static", reason = "use std::sync::LazyLock", wrappers = [
+    "deadpool",
+    "sharded-slab",
+  ] },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
