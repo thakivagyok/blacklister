@@ -244,7 +244,7 @@ expression: document(&app).await
             "type": "string"
           },
           "url": {
-            "description": "Webhook: the `https` endpoint. Slack: `\"***\"` (the incoming webhook URL is a secret).",
+            "description": "Webhook: the `https` endpoint, redacted: user info and query (which may carry\ncredentials) are shown as `***`, as in `https://***@hooks.example.com/hook?***`.\nSlack: `\"***\"` (the incoming webhook URL is a secret).",
             "example": "https://hooks.example.com/blacklister",
             "type": [
               "string",
@@ -1886,7 +1886,7 @@ expression: document(&app).await
                   "type": "string"
                 },
                 "url": {
-                  "description": "Webhook: the `https` endpoint. Slack: `\"***\"` (the incoming webhook URL is a secret).",
+                  "description": "Webhook: the `https` endpoint, redacted: user info and query (which may carry\ncredentials) are shown as `***`, as in `https://***@hooks.example.com/hook?***`.\nSlack: `\"***\"` (the incoming webhook URL is a secret).",
                   "example": "https://hooks.example.com/blacklister",
                   "type": [
                     "string",
@@ -3860,7 +3860,7 @@ expression: document(&app).await
             ]
           },
           "url": {
-            "description": "Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint.",
+            "description": "Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint, complete (the\nredacted form returned by the API is rejected).",
             "type": [
               "string",
               "null"

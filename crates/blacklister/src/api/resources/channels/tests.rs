@@ -113,6 +113,138 @@ async fn webhook_secrets_are_sealed_and_masked() {
     assert!(!text.contains("whsec_"), "{text}");
 }
 
+#[test]
+fn webhook_urls_are_redacted_for_display() {
+    use super::redact_url;
+    for (url, shown) in [
+        (
+            "https://hooks.example.com/blacklister",
+            "https://hooks.example.com/blacklister",
+        ),
+        (
+            "https://user:pa55word@hooks.example.com:8443/a/b?token=s3cr3t&x=1#frag",
+            "https://***@hooks.example.com:8443/a/b?***#***",
+        ),
+        (
+            "https://only-user@hooks.example.com/",
+            "https://***@hooks.example.com/",
+        ),
+        (
+            "https://hooks.example.com/?s3cr3t",
+            "https://hooks.example.com/?***",
+        ),
+        ("https://[2001:db8::1]/hook", "https://[2001:db8::1]/hook"),
+        ("not a url", "***"),
+    ] {
+        assert_eq!(redact_url(url), shown, "{url}");
+    }
+}
+
+/// Collects every log line written while the returned guard is alive (current thread).
+fn capture_logs() -> (
+    std::sync::Arc<std::sync::Mutex<Vec<u8>>>,
+    tracing::subscriber::DefaultGuard,
+) {
+    #[derive(Clone)]
+    struct Buffer(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+    impl std::io::Write for Buffer {
+        fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+            self.0.lock().unwrap().extend_from_slice(bytes);
+            Ok(bytes.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let buffer = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let writer = Buffer(std::sync::Arc::clone(&buffer));
+    let subscriber = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::TRACE)
+        .with_ansi(false)
+        .with_writer(move || writer.clone())
+        .finish();
+    (buffer, tracing::subscriber::set_default(subscriber))
+}
+
+#[tokio::test]
+async fn webhook_url_credentials_never_leave_the_store() {
+    const URL: &str = "https://hookuser:pa55word@hooks.example.com/blacklister?token=s3cr3t";
+    const NEW_URL: &str = "https://other.example.com/hook?sig=n3wt0ken";
+    let (logs, _guard) = capture_logs();
+    let app = TestApp::new().await;
+    let response = app
+        .post("/api/v1/channels")
+        .token(&app.admin)
+        .json(&json!({ "name": "W", "kind": "webhook", "url": URL, "secret": WHSEC }))
+        .send()
+        .await;
+    response.assert_status(StatusCode::CREATED);
+    let channel = response.json();
+    assert_eq!(
+        channel["url"],
+        "https://***@hooks.example.com/blacklister?***"
+    );
+    let id = id_of(&channel);
+    // Delivery still has the complete URL.
+    match app.store().get_channel(id).await.unwrap().config {
+        blacklister_core::storage::ChannelConfig::Webhook { url, .. } => assert_eq!(url, URL),
+        other => panic!("{other:?}"),
+    }
+
+    let mut texts = vec![response.text()];
+    for request in [
+        app.get(&format!("/api/v1/channels/{id}")).token(&app.read),
+        app.get("/api/v1/channels").token(&app.read),
+    ] {
+        let response = request.send().await;
+        response.assert_status(StatusCode::OK);
+        texts.push(response.text());
+    }
+    // Sending the redacted URL back is refused instead of overwriting the real one.
+    let response = app
+        .patch(&format!("/api/v1/channels/{id}"))
+        .token(&app.admin)
+        .json(&json!({ "url": channel["url"] }))
+        .send()
+        .await;
+    response.assert_status(StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        response.problem("validation-failed")["errors"][0]["pointer"],
+        "/url"
+    );
+    let response = app
+        .patch(&format!("/api/v1/channels/{id}"))
+        .token(&app.admin)
+        .json(&json!({ "url": NEW_URL }))
+        .send()
+        .await;
+    response.assert_status(StatusCode::OK);
+    assert_eq!(response.json()["url"], "https://other.example.com/hook?***");
+    texts.push(response.text());
+    app.delete(&format!("/api/v1/channels/{id}"))
+        .token(&app.admin)
+        .send()
+        .await
+        .assert_status(StatusCode::NO_CONTENT);
+
+    let (actions, audit) = audit_text(&app).await;
+    assert_eq!(
+        actions,
+        ["channel.delete", "channel.update", "channel.create"]
+    );
+    texts.push(audit);
+    texts.push(String::from_utf8(logs.lock().unwrap().clone()).unwrap());
+    for text in &texts {
+        for secret in ["hookuser", "pa55word", "s3cr3t", "n3wt0ken"] {
+            assert!(!text.contains(secret), "`{secret}` leaked: {text}");
+        }
+    }
+    assert!(
+        texts.last().unwrap().contains("request finished"),
+        "logs were captured"
+    );
+}
+
 #[tokio::test]
 async fn slack_urls_are_secrets() {
     let app = TestApp::new().await;
