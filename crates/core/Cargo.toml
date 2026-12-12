@@ -17,11 +17,13 @@ base64.workspace = true
 croner.workspace = true
 ipnet.workspace = true
 jiff.workspace = true
+metrics.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
+tracing.workspace = true
 uuid.workspace = true
 
 [dev-dependencies]
