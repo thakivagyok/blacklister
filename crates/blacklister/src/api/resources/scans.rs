@@ -23,8 +23,8 @@ use blacklister_core::{
     engine::{EngineError, ScanRequest, ScanStreamEvent},
     ports::Deps,
     storage::{
-        EventFilter, EventRepo, RblRepo, ScanFilter, ScanRepo, ScanRun, ScanScope, StoreError,
-        TargetRepo,
+        EventFilter, EventRepo, RblRepo, ScanFilter, ScanRepo, ScanRun, ScanScope, Scope,
+        StoreError, TargetRepo,
     },
 };
 use futures::{Stream, StreamExt as _};
@@ -283,6 +283,8 @@ pub(crate) struct TriggerScan {
     #[schema(value_type = Option<Vec<uuid::Uuid>>)]
     target_ids: Option<Vec<TargetId>>,
     /// Run a baseline scan: establish listing state without notifying (default `false`).
+    /// Requires the `admin` scope, because a baseline silently absorbs listings that would
+    /// otherwise be reported.
     #[serde(default)]
     baseline: bool,
 }
@@ -405,6 +407,10 @@ fn accepted<T: Serialize>(location: &str, body: T) -> Response {
 /// Answers as soon as the run exists; follow it with `GET /scans/{id}` or the
 /// `/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the
 /// answer is `409` naming it in `scan_id`. Scans run on the leader replica only.
+///
+/// `write` starts ordinary scans; a baseline scan (`"baseline": true`), which records the
+/// current state without notifying, needs `admin`. Both are written to the audit log
+/// (`scan.trigger`, `scan.baseline`).
 #[utoipa::path(
     post,
     path = "/api/v1/scans",
@@ -426,13 +432,21 @@ pub(crate) async fn trigger_scan<D: Deps>(
     request: Request,
 ) -> Result<Response, ApiError> {
     let input: TriggerScan = optional_json(request).await?;
+    let baseline = input.baseline;
+    if baseline {
+        auth.principal().require(Scope::Admin)?;
+    }
     let request = validate_trigger(&state, input, auth.principal().name.clone()).await?;
     let id = state.engine()?.trigger_scan(request).await?;
     let run = ScanRunDto::from(state.store().get_run(id).await?);
     audit(
         &state,
         auth.principal(),
-        "scan.trigger",
+        if baseline {
+            "scan.baseline"
+        } else {
+            "scan.trigger"
+        },
         "scan",
         Some(id.to_string()),
         serde_json::to_value(&run)

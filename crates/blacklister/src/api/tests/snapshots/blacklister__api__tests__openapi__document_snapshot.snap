@@ -3732,7 +3732,7 @@ expression: document(&app).await
         "description": "A scan to start. Every field is optional, and so is the body itself.",
         "properties": {
           "baseline": {
-            "description": "Run a baseline scan: establish listing state without notifying (default `false`).",
+            "description": "Run a baseline scan: establish listing state without notifying (default `false`).\nRequires the `admin` scope, because a baseline silently absorbs listings that would\notherwise be reported.",
             "type": "boolean"
           },
           "rbl_ids": {
@@ -6729,7 +6729,7 @@ expression: document(&app).await
         ]
       },
       "post": {
-        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`. Scans run on the leader replica only.",
+        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`. Scans run on the leader replica only.\n\n`write` starts ordinary scans; a baseline scan (`\"baseline\": true`), which records the\ncurrent state without notifying, needs `admin`. Both are written to the audit log\n(`scan.trigger`, `scan.baseline`).",
         "operationId": "trigger_scan",
         "requestBody": {
           "content": {

@@ -321,7 +321,7 @@ async fn triggering_needs_the_engine() {
             .token(&app.write)
             .raw_body("application/json", "  "),
         app.post("/api/v1/scans")
-            .token(&app.write)
+            .token(&app.admin)
             .json(&json!({ "baseline": true })),
     ] {
         request
@@ -330,6 +330,27 @@ async fn triggering_needs_the_engine() {
             .assert_status(StatusCode::SERVICE_UNAVAILABLE)
             .problem("unavailable");
     }
+}
+
+#[tokio::test]
+async fn baseline_scans_need_admin() {
+    let app = TestApp::new().await;
+    let problem = app
+        .post("/api/v1/scans")
+        .token(&app.write)
+        .json(&json!({ "baseline": true }))
+        .send()
+        .await
+        .assert_status(StatusCode::FORBIDDEN)
+        .problem("forbidden");
+    assert_eq!(problem["required_scope"], "admin");
+    // An explicit `false` is an ordinary scan.
+    app.post("/api/v1/scans")
+        .token(&app.write)
+        .json(&json!({ "baseline": false }))
+        .send()
+        .await
+        .assert_status(StatusCode::SERVICE_UNAVAILABLE);
 }
 
 #[tokio::test]
@@ -659,6 +680,30 @@ async fn trigger_answers_202_with_location_and_audits() {
         .unwrap();
     assert_eq!(audit.items[0].action, "scan.trigger");
     assert_eq!(audit.items[0].resource_id.as_deref(), Some(id));
+}
+
+#[tokio::test]
+async fn an_admin_baseline_is_audited_as_such() {
+    let app = TestApp::with_engine().await;
+    app.seed_rbl("bl.example.org").await;
+    app.seed_target("198.41.0.0/30").await;
+    let response = app
+        .post("/api/v1/scans")
+        .token(&app.admin)
+        .json(&json!({ "baseline": true }))
+        .send()
+        .await;
+    response.assert_status(StatusCode::ACCEPTED);
+    let run = response.json();
+    assert_eq!(run["trigger"], "baseline");
+    assert_eq!(run["notify"], false);
+    let audit = app
+        .store()
+        .list_audit(&AuditFilter::default(), &PageRequest::default())
+        .await
+        .unwrap();
+    assert_eq!(audit.items[0].action, "scan.baseline");
+    assert_eq!(audit.items[0].resource_id.as_deref(), run["id"].as_str());
 }
 
 #[tokio::test]

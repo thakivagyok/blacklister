@@ -183,7 +183,8 @@ blacklister import-legacy --sqlite old.db \
    catalog, such as SORBS, are reported and skipped), and the old `API_KEY` (read from the
    `API_KEY` environment variable, `--api-key` or `[legacy] api_key_file`) becomes a
    `checks:run` key named `legacy`. Re-running the import is safe.
-2. A mandatory baseline scan establishes state without sending notifications.
+2. A mandatory baseline scan (`POST /api/v1/scans` with `{"baseline": true}`, `admin`
+   scope) establishes state without sending notifications.
 3. Run both versions side by side for a week and compare listings.
 4. `GET /api/v1/check?ip=` and `GET /` keep working for one release with `Deprecation`
    and `Sunset` headers when `[legacy] enabled = true`.
