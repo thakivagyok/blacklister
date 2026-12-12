@@ -224,14 +224,15 @@ pub(super) fn load(sources: &Sources) -> Result<Config, ConfigError> {
 }
 
 /// The graceful shutdown runs its phases one after another (HTTP drain, in-flight DNS
-/// lookups, the state writer, the outbox dispatcher), so `server.shutdown_timeout` must cover
-/// their sum, or a slow shutdown is cut short and reported as failed.
+/// lookups, the state writer, the outbox dispatcher, the lease release, then closing the
+/// metrics listener and the pools), so `server.shutdown_timeout` must cover their sum, or a
+/// slow shutdown is cut short and reported as failed.
 fn check_shutdown_budget(config: &Config) -> Result<(), Problem> {
     let shutdown = config.engine_config().shutdown;
     let needed = crate::wiring::serve::HTTP_DRAIN_BUDGET
         .saturating_add(config.dns.lookup_deadline())
-        .saturating_add(shutdown.writer)
-        .saturating_add(shutdown.outbox);
+        .saturating_add(shutdown.engine_budget())
+        .saturating_add(crate::wiring::serve::CLOSE_BUDGET);
     if config.server.shutdown_timeout >= needed {
         return Ok(());
     }
@@ -239,8 +240,8 @@ fn check_shutdown_budget(config: &Config) -> Result<(), Problem> {
         "server.shutdown_timeout_secs".to_owned(),
         format!(
             "must be at least {}s: the HTTP drain, one DNS lookup deadline \
-             (dns.timeout_ms x dns.attempts), the state writer and the outbox dispatcher \
-             stop one after another",
+             (dns.timeout_ms x dns.attempts), the state writer, the outbox dispatcher, the \
+             lease release and closing the listeners and pools happen one after another",
             needed.as_secs_f64().ceil()
         ),
     ))

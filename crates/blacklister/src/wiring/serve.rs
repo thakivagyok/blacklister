@@ -10,7 +10,12 @@
 //! 2. the engine is cancelled and awaited: scans stop, the state writer commits and
 //!    finalizes a running scan as `interrupted`, the dispatcher releases its outbox claims,
 //!    and the lease loop releases the leader lease last;
-//! 3. the metrics listener stops and the connection pools are closed.
+//! 3. the metrics listener stops and the connection pools are closed, within
+//!    [`CLOSE_BUDGET`].
+//!
+//! The configuration check makes `server.shutdown_timeout` cover the sum of these budgets
+//! (plus one DNS lookup deadline), so a slow phase is cut short rather than the whole
+//! shutdown.
 
 use std::{convert::Infallible, sync::Arc, time::Duration};
 
@@ -40,6 +45,9 @@ pub(crate) const HTTP_DRAIN_BUDGET: Duration = Duration::from_secs(5);
 /// How long the API keeps accepting connections after `/readyz` turned `503`, so that
 /// readiness probes and load balancers notice before the listener closes.
 pub(crate) const READINESS_GRACE: Duration = Duration::from_secs(1);
+
+/// Longest time the metrics listener and the connection pools get to close, together.
+pub(crate) const CLOSE_BUDGET: Duration = Duration::from_secs(1);
 
 /// How often the Prometheus recorder runs its upkeep (histogram maintenance).
 const METRICS_UPKEEP_INTERVAL: Duration = Duration::from_secs(5);
@@ -192,9 +200,10 @@ pub(crate) async fn run_with(
     let mut in_time = finish_by(deadline, "the engine", engine_tasks.wait()).await;
 
     // 3. Maintenance, metrics listener and connection pools.
+    let close_deadline = deadline.min(Instant::now() + CLOSE_BUDGET);
     servers.close();
-    in_time &= finish_by(deadline, "the metrics listener", servers.wait()).await;
-    in_time &= finish_by(deadline, "the database pool", store.close()).await;
+    in_time &= finish_by(close_deadline, "the metrics listener", servers.wait()).await;
+    in_time &= finish_by(close_deadline, "the database pool", store.close()).await;
 
     api_result?;
     anyhow::ensure!(

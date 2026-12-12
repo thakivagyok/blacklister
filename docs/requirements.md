@@ -812,13 +812,15 @@ in-memory store, SQLite and Postgres.
 66. **On SIGTERM or SIGINT the process shuts down within `server.shutdown_timeout_secs`, in
     order: readiness off, HTTP drain, scans stop and a running scan is finalized as
     `interrupted`, the dispatcher releases its claims, the lease is released last, then the
-    metrics listener and pools close.** *Built*.
+    metrics listener and pools close. Each phase has its own budget, and the configuration
+    check requires `server.shutdown_timeout_secs` to cover their sum.** *Built*.
 
     Held by [`wiring/serve.rs`](../crates/blacklister/src/wiring/serve.rs) and
     [`engine/background/lease.rs`](../crates/core/src/engine/background/lease.rs). Tests:
     `wiring::tests::shutdown::serve_answers_ops_endpoints_and_shuts_down_within_its_budget`,
     `engine::scan::tests::shutdown_mid_scan_finalizes_as_interrupted`,
     `engine::background::tests::shutdown_waits_for_leader_tasks_then_releases_the_lease`,
+    `config::tests::the_shutdown_timeout_covers_every_shutdown_phase`,
     `api::tests::stack::maintenance_flushes_key_usage_on_shutdown`.
 
 67. **Prometheus metrics are served on a separate listener (`observability.metrics_listen`,

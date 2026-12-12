@@ -152,6 +152,19 @@ pub struct ShutdownConfig {
     pub writer: Duration,
     /// For the dispatcher to abort in-flight sends and release its claims.
     pub outbox: Duration,
+    /// For the lease loop to release the leader lease, after the leader tasks stopped. If it
+    /// runs out, the lease simply expires after its TTL.
+    pub lease: Duration,
+}
+
+impl ShutdownConfig {
+    /// The longest the engine takes to stop: the writer and the dispatcher drain, then the
+    /// lease is released.
+    pub fn engine_budget(&self) -> Duration {
+        self.writer
+            .saturating_add(self.outbox)
+            .saturating_add(self.lease)
+    }
 }
 
 impl Default for ShutdownConfig {
@@ -159,6 +172,7 @@ impl Default for ShutdownConfig {
         Self {
             writer: Duration::from_secs(10),
             outbox: Duration::from_secs(5),
+            lease: Duration::from_secs(2),
         }
     }
 }

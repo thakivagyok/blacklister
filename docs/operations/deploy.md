@@ -376,7 +376,8 @@ These follow from the defaults; measure your own deployment before sizing tightl
   default `scan.max_addresses` of 1,000,000 would take about 14 hours.
 - One lookup waits at most `dns.timeout_ms` times `dns.attempts` (6 seconds by default).
 - Shutdown needs the HTTP drain (5 seconds), one lookup deadline, 10 seconds for the state
-  writer and 5 seconds for the dispatcher: 26 seconds by default. `server.shutdown_timeout_secs`
+  writer, 5 seconds for the dispatcher, 2 seconds to release the leader lease and 1 second to
+  close the metrics listener and the pools: 29 seconds by default. `server.shutdown_timeout_secs`
   (30) must cover that sum, and the compose `stop_grace_period` (35 seconds) must exceed it. If
   you raise `dns.timeout_ms` or `dns.attempts`, raise both.
 - Database connections: up to `database.max_connections` (10) per replica. On SQLite this is

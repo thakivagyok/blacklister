@@ -23,7 +23,7 @@
 //! On shutdown the session is cancelled, the lease is kept alive (renewed) while the leader
 //! tasks drain and make their final fenced writes, i.e. until every receiver of the leader
 //! channel is dropped or the shutdown budget (`writer + outbox`) is spent, and is then
-//! released so that a follower can take over at once.
+//! released (within `shutdown.lease`) so that a follower can take over at once.
 
 use std::{sync::Arc, time::Duration};
 
@@ -249,7 +249,7 @@ async fn shut_down<D: Deps>(
         ctx.deps
             .store()
             .release_lease(LEADER_LEASE, &config.holder_id, session.epoch, now);
-    match tokio::time::timeout(super::period(config.renew_interval), release).await {
+    match tokio::time::timeout(super::period(ctx.config.shutdown.lease), release).await {
         Ok(Ok(())) => tracing::info!(epoch = %session.epoch, "released the leader lease"),
         Ok(Err(error)) => tracing::warn!(%error, "releasing the leader lease failed"),
         Err(_elapsed) => tracing::warn!("releasing the leader lease timed out"),
