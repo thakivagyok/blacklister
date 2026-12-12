@@ -163,11 +163,84 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "CheckBatchDto": {
+        "description": "The results of a batch.",
+        "properties": {
+          "checks": {
+            "description": "One result per distinct address, in request order.",
+            "items": {
+              "$ref": "#/components/schemas/IpCheckDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "checks"
+        ],
+        "type": "object"
+      },
+      "CheckErrorDto": {
+        "description": "Why a lookup produced no usable answer.",
+        "properties": {
+          "detail": {
+            "description": "Human-readable explanation.",
+            "example": "resolver returned non-DNSBL answers [203.0.113.9] (hijacked or rewritten)",
+            "type": "string"
+          },
+          "kind": {
+            "description": "Machine-readable kind.",
+            "example": "hijacked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "detail"
+        ],
+        "type": "object"
+      },
+      "CheckRequest": {
+        "additionalProperties": false,
+        "description": "A batch of addresses to check.",
+        "properties": {
+          "include_txt": {
+            "description": "Also fetch TXT records of listings (default `false`).",
+            "type": "boolean"
+          },
+          "ips": {
+            "description": "1 to 20 IPv4 or IPv6 addresses. Repeated addresses (after canonicalization) are\nchecked once.",
+            "example": [
+              "198.51.100.7",
+              "2001:db8::1"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rbls": {
+            "description": "Only these RBLs; all enabled RBLs supporting each address family when absent.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ips"
+        ],
+        "type": "object"
+      },
       "CheckStatus": {
-        "description": "Result of one readiness check.",
+        "description": "The outcome of one lookup.",
         "enum": [
-          "ok",
-          "failing"
+          "listed",
+          "not_listed",
+          "error"
         ],
         "type": "string"
       },
@@ -257,6 +330,96 @@ expression: document(&app).await
         ],
         "description": "A newly created key with its token."
       },
+      "EventDto": {
+        "description": "A recorded event (a listing transition, an RBL health change or a scan failure).",
+        "properties": {
+          "data": {
+            "description": "The type-specific payload (the same `data` object webhooks carry).",
+            "type": "object"
+          },
+          "id": {
+            "description": "Event id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ip": {
+            "description": "The address, for listing events.",
+            "example": "198.51.100.7",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "occurred_at": {
+            "description": "When it happened.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "rbl_id": {
+            "description": "The RBL, for listing and health events.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scan_id": {
+            "description": "The scan that recorded it, if any.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "severity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Severity",
+                "description": "Severity, for listing events."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "$ref": "#/components/schemas/EventSource",
+            "description": "What produced it."
+          },
+          "type": {
+            "$ref": "#/components/schemas/EventType",
+            "description": "Kind of event."
+          }
+        },
+        "required": [
+          "id",
+          "type",
+          "occurred_at",
+          "source",
+          "data"
+        ],
+        "type": "object"
+      },
+      "EventSource": {
+        "description": "Where an event came from.",
+        "enum": [
+          "Scan",
+          "Baseline",
+          "Legacy",
+          "Health"
+        ],
+        "type": "string"
+      },
+      "EventType": {
+        "description": "Kind of a recorded event.",
+        "enum": [
+          "ListingListed",
+          "ListingCleared",
+          "RblHealthChanged",
+          "ScanFailed"
+        ],
+        "type": "string"
+      },
       "FieldError": {
         "description": "One invalid input field.",
         "properties": {
@@ -323,6 +486,33 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "IpCheckDto": {
+        "description": "The on-demand result for one address.",
+        "properties": {
+          "ip": {
+            "description": "The address in canonical form (IPv4-mapped IPv6 becomes IPv4).",
+            "example": "198.51.100.7",
+            "type": "string"
+          },
+          "results": {
+            "description": "One entry per RBL checked, ordered by zone.",
+            "items": {
+              "$ref": "#/components/schemas/RblCheckDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ListingStatus",
+            "description": "`listed` if any RBL lists it; `unknown` if every lookup failed."
+          }
+        },
+        "required": [
+          "ip",
+          "status",
+          "results"
+        ],
+        "type": "object"
+      },
       "IpFamily": {
         "description": "Address family.",
         "enum": [
@@ -330,6 +520,48 @@ expression: document(&app).await
           "V6"
         ],
         "type": "string"
+      },
+      "IpSummaryDto": {
+        "description": "Everything known about one address.",
+        "properties": {
+          "ip": {
+            "description": "The address (canonical form).",
+            "example": "198.51.100.7",
+            "type": "string"
+          },
+          "listed_count": {
+            "description": "Number of RBLs that currently list it.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "listings": {
+            "description": "One row per RBL the address has state for, ordered by RBL id.",
+            "items": {
+              "$ref": "#/components/schemas/ListingDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ListingStatus",
+            "description": "`listed` if any RBL lists it, `not_listed` if at least one RBL was checked and none\nlists it, `unknown` otherwise."
+          },
+          "targets": {
+            "description": "The enabled targets whose block contains the address, ordered by id.",
+            "items": {
+              "$ref": "#/components/schemas/TargetDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "ip",
+          "status",
+          "listed_count",
+          "listings",
+          "targets"
+        ],
+        "type": "object"
       },
       "LeaseFreshness": {
         "description": "State of the shared leader lease.",
@@ -542,6 +774,119 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "ListingDto": {
+        "description": "The current state of one (IP, RBL) pair.",
+        "properties": {
+          "a_records": {
+            "description": "A records of the last listing answer (recognized and unrecognized `127.0.0.0/8`\ncodes); empty unless the last successful lookup was a listing.",
+            "example": [
+              "127.0.0.2"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "consecutive_errors": {
+            "description": "Failed lookups since the last successful one.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ip": {
+            "description": "The address (canonical form).",
+            "example": "198.51.100.7",
+            "type": "string"
+          },
+          "last_checked_at": {
+            "description": "When the pair was last looked up, successfully or not.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_error": {
+            "description": "The last lookup error; `null` after a successful lookup.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_scan_id": {
+            "description": "The scan that last looked the pair up.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_success_at": {
+            "description": "When the pair was last looked up successfully.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pending": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PendingDto",
+                "description": "An unconfirmed change, if any."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rbl": {
+            "$ref": "#/components/schemas/RblRefDto",
+            "description": "The RBL."
+          },
+          "severity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Severity",
+                "description": "Severity while listed; after a clearing, the severity the listing had."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "since": {
+            "description": "When the current status was entered; `null` while unknown.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/ListingStatus",
+            "description": "Confirmed status."
+          },
+          "txt": {
+            "description": "TXT records of the last listing answer, if they were fetched.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "ip",
+          "rbl",
+          "status",
+          "consecutive_errors",
+          "a_records"
+        ],
+        "type": "object"
+      },
       "ListingStatsDto": {
         "description": "Listing numbers.",
         "properties": {
@@ -578,6 +923,15 @@ expression: document(&app).await
           "by_rbl"
         ],
         "type": "object"
+      },
+      "ListingStatus": {
+        "description": "Status of an (IP, RBL) pair.",
+        "enum": [
+          "Unknown",
+          "Listed",
+          "NotListed"
+        ],
+        "type": "string"
       },
       "Liveness": {
         "description": "Liveness: the process serves HTTP.",
@@ -825,6 +1179,316 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "PageBody_EventDto": {
+        "description": "One page of a listing.",
+        "properties": {
+          "items": {
+            "description": "The items, in the listing's order.",
+            "items": {
+              "description": "A recorded event (a listing transition, an RBL health change or a scan failure).",
+              "properties": {
+                "data": {
+                  "description": "The type-specific payload (the same `data` object webhooks carry).",
+                  "type": "object"
+                },
+                "id": {
+                  "description": "Event id.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "ip": {
+                  "description": "The address, for listing events.",
+                  "example": "198.51.100.7",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "occurred_at": {
+                  "description": "When it happened.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "rbl_id": {
+                  "description": "The RBL, for listing and health events.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "scan_id": {
+                  "description": "The scan that recorded it, if any.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "severity": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Severity",
+                      "description": "Severity, for listing events."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "source": {
+                  "$ref": "#/components/schemas/EventSource",
+                  "description": "What produced it."
+                },
+                "type": {
+                  "$ref": "#/components/schemas/EventType",
+                  "description": "Kind of event."
+                }
+              },
+              "required": [
+                "id",
+                "type",
+                "occurred_at",
+                "source",
+                "data"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page; `null` on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageBody_ListingDto": {
+        "description": "One page of a listing.",
+        "properties": {
+          "items": {
+            "description": "The items, in the listing's order.",
+            "items": {
+              "description": "The current state of one (IP, RBL) pair.",
+              "properties": {
+                "a_records": {
+                  "description": "A records of the last listing answer (recognized and unrecognized `127.0.0.0/8`\ncodes); empty unless the last successful lookup was a listing.",
+                  "example": [
+                    "127.0.0.2"
+                  ],
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "consecutive_errors": {
+                  "description": "Failed lookups since the last successful one.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "ip": {
+                  "description": "The address (canonical form).",
+                  "example": "198.51.100.7",
+                  "type": "string"
+                },
+                "last_checked_at": {
+                  "description": "When the pair was last looked up, successfully or not.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_error": {
+                  "description": "The last lookup error; `null` after a successful lookup.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_scan_id": {
+                  "description": "The scan that last looked the pair up.",
+                  "format": "uuid",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_success_at": {
+                  "description": "When the pair was last looked up successfully.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "pending": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PendingDto",
+                      "description": "An unconfirmed change, if any."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "rbl": {
+                  "$ref": "#/components/schemas/RblRefDto",
+                  "description": "The RBL."
+                },
+                "severity": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Severity",
+                      "description": "Severity while listed; after a clearing, the severity the listing had."
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "since": {
+                  "description": "When the current status was entered; `null` while unknown.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ListingStatus",
+                  "description": "Confirmed status."
+                },
+                "txt": {
+                  "description": "TXT records of the last listing answer, if they were fetched.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "ip",
+                "rbl",
+                "status",
+                "consecutive_errors",
+                "a_records"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page; `null` on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageBody_ScanRunDto": {
+        "description": "One page of a listing.",
+        "properties": {
+          "items": {
+            "description": "The items, in the listing's order.",
+            "items": {
+              "description": "One scan run.",
+              "properties": {
+                "counters": {
+                  "$ref": "#/components/schemas/ScanCountersDto",
+                  "description": "Progress and result counters."
+                },
+                "error": {
+                  "description": "Error description of a failed run.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "finished_at": {
+                  "description": "End time; `null` while running.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "Id.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "notify": {
+                  "description": "Whether transitions of this run notify (`false` for baseline runs).",
+                  "type": "boolean"
+                },
+                "requested_by": {
+                  "description": "Who asked for a manual run (API key name or `cli`).",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "scope": {
+                  "$ref": "#/components/schemas/ScanScopeDto",
+                  "description": "Scope restriction."
+                },
+                "started_at": {
+                  "description": "Start time.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ScanStatus",
+                  "description": "Lifecycle state."
+                },
+                "trigger": {
+                  "$ref": "#/components/schemas/ScanTrigger",
+                  "description": "What started the run."
+                }
+              },
+              "required": [
+                "id",
+                "trigger",
+                "status",
+                "notify",
+                "scope",
+                "started_at",
+                "counters"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page; `null` on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PageBody_TargetDto": {
         "description": "One page of a listing.",
         "properties": {
@@ -902,6 +1566,32 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "PendingDto": {
+        "description": "A change that has been observed but not yet confirmed (flap damping).",
+        "properties": {
+          "count": {
+            "description": "Consecutive observations of that status so far.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "since": {
+            "description": "When the first of those observations was made.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ListingStatus",
+            "description": "The status the pair is moving towards."
+          }
+        },
+        "required": [
+          "status",
+          "count",
+          "since"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "description": "An RFC 9457 problem document.",
         "properties": {
@@ -967,6 +1657,142 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "RblCheckDto": {
+        "description": "The result of looking one address up in one RBL.",
+        "properties": {
+          "a_records": {
+            "description": "Every A record of the answer, including codes the zone definition does not know.",
+            "example": [
+              "127.0.0.2"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "codes": {
+            "description": "Recognized listing return codes, if listed.",
+            "example": [
+              "127.0.0.2"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "duration_ms": {
+            "description": "Lookup time in milliseconds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CheckErrorDto",
+                "description": "Why the lookup failed, for `error`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "meanings": {
+            "description": "Meanings of those codes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rbl": {
+            "$ref": "#/components/schemas/RblRefDto",
+            "description": "The RBL."
+          },
+          "severity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Severity",
+                "description": "Severity of the listing, if listed."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CheckStatus",
+            "description": "Outcome."
+          },
+          "txt": {
+            "description": "TXT records of a listing; `null` unless requested with `include_txt` and fetched\nsuccessfully. Untrusted input: escape before rendering.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "rbl",
+          "status",
+          "codes",
+          "meanings",
+          "a_records",
+          "duration_ms"
+        ],
+        "type": "object"
+      },
+      "RblRefDto": {
+        "description": "A short reference to an RBL.",
+        "properties": {
+          "id": {
+            "description": "RBL id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Display name.",
+            "type": "string"
+          },
+          "zone": {
+            "description": "DNS zone.",
+            "example": "zen.spamhaus.org",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "zone",
+          "name"
+        ],
+        "type": "object"
+      },
+      "RblSkippedDto": {
+        "description": "Data of an `rbl_skipped` event.",
+        "properties": {
+          "rbl": {
+            "$ref": "#/components/schemas/RblRefDto",
+            "description": "The RBL skipped for the rest of the scan."
+          },
+          "reason": {
+            "description": "Why (down, or circuit breaker open).",
+            "type": "string"
+          },
+          "scan_id": {
+            "description": "The scan.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scan_id",
+          "rbl",
+          "reason"
+        ],
+        "type": "object"
+      },
       "Readiness": {
         "description": "Readiness report.",
         "properties": {
@@ -997,6 +1823,208 @@ expression: document(&app).await
           "database",
           "leader_lease"
         ],
+        "type": "object"
+      },
+      "ScanCompletedDto": {
+        "description": "Data of the `completed` event, always the last of a stream.",
+        "properties": {
+          "counters": {
+            "$ref": "#/components/schemas/ScanCountersDto",
+            "description": "Final counters."
+          },
+          "scan_id": {
+            "description": "The scan.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus",
+            "description": "Final status."
+          }
+        },
+        "required": [
+          "scan_id",
+          "status",
+          "counters"
+        ],
+        "type": "object"
+      },
+      "ScanCountersDto": {
+        "description": "Progress and result counters of a scan run.",
+        "properties": {
+          "checks_done": {
+            "description": "Lookups finished, including errors and skipped ones.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "checks_total": {
+            "description": "(IP, RBL) lookups planned.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "errors": {
+            "description": "Lookups that ended in an error (including skipped ones).",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ips_total": {
+            "description": "Distinct addresses in scope.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "listed": {
+            "description": "Lookups that observed a listing.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "not_listed": {
+            "description": "Lookups that observed no listing.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "skipped": {
+            "description": "Lookups skipped because the RBL was down or its circuit breaker open.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "transitions": {
+            "description": "Confirmed state transitions recorded as events.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ips_total",
+          "checks_total",
+          "checks_done",
+          "listed",
+          "not_listed",
+          "errors",
+          "skipped",
+          "transitions"
+        ],
+        "type": "object"
+      },
+      "ScanProgressDto": {
+        "description": "Data of a `progress` event.",
+        "properties": {
+          "counters": {
+            "$ref": "#/components/schemas/ScanCountersDto",
+            "description": "Current counters."
+          },
+          "scan_id": {
+            "description": "The scan.",
+            "format": "uuid",
+            "type": "string"
+          }
+        },
+        "required": [
+          "scan_id",
+          "counters"
+        ],
+        "type": "object"
+      },
+      "ScanRunDto": {
+        "description": "One scan run.",
+        "properties": {
+          "counters": {
+            "$ref": "#/components/schemas/ScanCountersDto",
+            "description": "Progress and result counters."
+          },
+          "error": {
+            "description": "Error description of a failed run.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "finished_at": {
+            "description": "End time; `null` while running.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "notify": {
+            "description": "Whether transitions of this run notify (`false` for baseline runs).",
+            "type": "boolean"
+          },
+          "requested_by": {
+            "description": "Who asked for a manual run (API key name or `cli`).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/ScanScopeDto",
+            "description": "Scope restriction."
+          },
+          "started_at": {
+            "description": "Start time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ScanStatus",
+            "description": "Lifecycle state."
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/ScanTrigger",
+            "description": "What started the run."
+          }
+        },
+        "required": [
+          "id",
+          "trigger",
+          "status",
+          "notify",
+          "scope",
+          "started_at",
+          "counters"
+        ],
+        "type": "object"
+      },
+      "ScanScopeDto": {
+        "description": "Restriction of a scan; `null` means every enabled one.",
+        "properties": {
+          "rbl_ids": {
+            "description": "Only these RBLs.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "target_ids": {
+            "description": "Only these targets.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "ScanStatsDto": {
@@ -1038,6 +2066,27 @@ expression: document(&app).await
         ],
         "type": "string"
       },
+      "ScanStreamData": {
+        "description": "The `data` of a scan stream event; the SSE `event` field names which one it is.",
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/ScanProgressDto",
+            "description": "`event: progress`."
+          },
+          {
+            "$ref": "#/components/schemas/ScanTransitionDto",
+            "description": "`event: transition`."
+          },
+          {
+            "$ref": "#/components/schemas/RblSkippedDto",
+            "description": "`event: rbl_skipped`."
+          },
+          {
+            "$ref": "#/components/schemas/ScanCompletedDto",
+            "description": "`event: completed`."
+          }
+        ]
+      },
       "ScanSummaryDto": {
         "description": "A scan run summary.",
         "properties": {
@@ -1073,6 +2122,99 @@ expression: document(&app).await
           "trigger",
           "status",
           "started_at"
+        ],
+        "type": "object"
+      },
+      "ScanTransitionDto": {
+        "description": "Data of a `transition` event: a committed listing change.",
+        "properties": {
+          "codes": {
+            "description": "Return codes of the listing (empty when cleared).",
+            "example": [
+              "127.0.0.2"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "event_id": {
+            "description": "Id of the recorded event.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "from": {
+            "$ref": "#/components/schemas/ListingStatus",
+            "description": "Status before the change."
+          },
+          "ip": {
+            "description": "The address.",
+            "example": "198.51.100.7",
+            "type": "string"
+          },
+          "labels": {
+            "description": "Labels of the targets covering the address.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "meanings": {
+            "description": "Meanings of those codes.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "occurred_at": {
+            "description": "When the change was confirmed.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "rbl": {
+            "$ref": "#/components/schemas/RblRefDto",
+            "description": "The RBL."
+          },
+          "scan_id": {
+            "description": "The scan.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "severity": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Severity",
+                "description": "Severity of the listing."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "to": {
+            "$ref": "#/components/schemas/ListingStatus",
+            "description": "Status after the change."
+          },
+          "txt": {
+            "description": "TXT records. Untrusted input: escape before rendering.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "scan_id",
+          "event_id",
+          "occurred_at",
+          "ip",
+          "rbl",
+          "from",
+          "to",
+          "codes",
+          "meanings",
+          "txt",
+          "labels"
         ],
         "type": "object"
       },
@@ -1186,6 +2328,39 @@ expression: document(&app).await
           "created_at",
           "updated_at"
         ],
+        "type": "object"
+      },
+      "TriggerScan": {
+        "additionalProperties": false,
+        "description": "A scan to start. Every field is optional, and so is the body itself.",
+        "properties": {
+          "baseline": {
+            "description": "Run a baseline scan: establish listing state without notifying (default `false`).",
+            "type": "boolean"
+          },
+          "rbl_ids": {
+            "description": "Only these RBLs (at most 1000); every enabled RBL when absent.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "target_ids": {
+            "description": "Only these targets (at most 1000); every enabled target when absent.",
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
         "type": "object"
       },
       "UpdateApiKey": {
@@ -1907,6 +3082,688 @@ expression: document(&app).await
         ]
       }
     },
+    "/api/v1/checks": {
+      "post": {
+        "description": "Every address is validated first; invalid ones are reported with JSON Pointers such as\n`/ips/3`. Repeated addresses are checked once and reported once. Nothing is stored.",
+        "operationId": "check_batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CheckBatchDto"
+                }
+              }
+            },
+            "description": "The results"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid fields"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "On-demand capacity exhausted (with `Retry-After`) or engine unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "checks:run"
+            ]
+          },
+          {
+            "api_key": [
+              "checks:run"
+            ]
+          }
+        ],
+        "summary": "Checks up to 20 addresses now.",
+        "tags": [
+          "checks"
+        ]
+      }
+    },
+    "/api/v1/checks/{ip}": {
+      "get": {
+        "description": "The address is looked up in every enabled RBL that supports its family (or in the RBLs\ngiven in `rbls`). Nothing is stored. Lookups use a budget of their own so they cannot\nstarve scheduled scans; when it is exhausted the answer is `503` with `Retry-After`.",
+        "operationId": "check_ip",
+        "parameters": [
+          {
+            "description": "IPv4 or IPv6 address",
+            "example": "198.51.100.7",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Comma-separated RBL ids; all enabled RBLs supporting the address family when absent.",
+            "example": "01936f3e-8c5a-7b4e-9d2f-1a2b3c4d5e6f",
+            "in": "query",
+            "name": "rbls",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Also fetch TXT records of listings (default `false`).",
+            "in": "query",
+            "name": "include_txt",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IpCheckDto"
+                }
+              }
+            },
+            "description": "The result"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid or non-global address, unknown RBL"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "On-demand capacity exhausted (with `Retry-After`) or engine unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "checks:run"
+            ]
+          },
+          {
+            "api_key": [
+              "checks:run"
+            ]
+          }
+        ],
+        "summary": "Checks one address now.",
+        "tags": [
+          "checks"
+        ]
+      }
+    },
+    "/api/v1/events": {
+      "get": {
+        "operationId": "list_events",
+        "parameters": [
+          {
+            "description": "Only events of this type.",
+            "in": "query",
+            "name": "type",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/EventType"
+            }
+          },
+          {
+            "description": "Only events about this address (IPv4-mapped IPv6 addresses are unmapped).",
+            "example": "198.51.100.7",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about this RBL.",
+            "in": "query",
+            "name": "rbl",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events at or after this time (RFC 3339, inclusive).",
+            "example": "2026-01-01T00:00:00Z",
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events before this time (RFC 3339, exclusive). Must not be before `since`.",
+            "example": "2026-02-01T00:00:00Z",
+            "in": "query",
+            "name": "until",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items (1 to 500, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_EventDto"
+                }
+              }
+            },
+            "description": "One page of events, newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "`since` is after `until`"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists events, newest first.",
+        "tags": [
+          "events"
+        ]
+      }
+    },
+    "/api/v1/ips/{ip}": {
+      "get": {
+        "operationId": "get_ip",
+        "parameters": [
+          {
+            "description": "IPv4 or IPv6 address",
+            "example": "198.51.100.7",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IpSummaryDto"
+                }
+              }
+            },
+            "description": "The address"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The address is in no enabled target and has no state"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not an IP address"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Summarizes one address: overall status, the state per RBL and the targets containing it.",
+        "tags": [
+          "listings"
+        ]
+      }
+    },
+    "/api/v1/ips/{ip}/events": {
+      "get": {
+        "operationId": "list_ip_events",
+        "parameters": [
+          {
+            "description": "IPv4 or IPv6 address",
+            "example": "198.51.100.7",
+            "in": "path",
+            "name": "ip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items (1 to 500, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_EventDto"
+                }
+              }
+            },
+            "description": "One page of events, newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not an IP address"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists the events of one address, newest first.",
+        "tags": [
+          "listings"
+        ]
+      }
+    },
+    "/api/v1/listings": {
+      "get": {
+        "operationId": "list_listings",
+        "parameters": [
+          {
+            "description": "Only rows with this status.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListingStatus"
+            }
+          },
+          {
+            "description": "Only rows of this RBL.",
+            "in": "query",
+            "name": "rbl",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only rows whose severity is at least this (rows without a severity never match).",
+            "in": "query",
+            "name": "severity",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Severity"
+            }
+          },
+          {
+            "description": "Only rows whose address is inside this target's block.",
+            "in": "query",
+            "name": "target_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only rows whose address is covered by an enabled target carrying this label.",
+            "in": "query",
+            "name": "label",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only rows of this address (IPv4-mapped IPv6 addresses are unmapped).",
+            "example": "198.51.100.7",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only rows whose status changed at or after this time (RFC 3339).",
+            "example": "2026-01-01T00:00:00Z",
+            "in": "query",
+            "name": "changed_since",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Order: `ip` (by address, then RBL; the default) or `recent` (most recently changed\nfirst).",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ListingSort"
+            }
+          },
+          {
+            "description": "Maximum number of items (1 to 500, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_ListingDto"
+                }
+              }
+            },
+            "description": "One page of listing rows in the requested order"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid filter"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists the current state of (IP, RBL) pairs. Addresses no longer covered by an enabled\ntarget are excluded.",
+        "tags": [
+          "listings"
+        ]
+      }
+    },
     "/api/v1/me": {
       "get": {
         "operationId": "me",
@@ -1945,6 +3802,572 @@ expression: document(&app).await
         "summary": "Describes the calling key. Works with every scope, including the legacy key.",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/api/v1/scans": {
+      "get": {
+        "operationId": "list_scans",
+        "parameters": [
+          {
+            "description": "Only runs with this status.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ScanStatus"
+            }
+          },
+          {
+            "description": "Only runs with this trigger.",
+            "in": "query",
+            "name": "trigger",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ScanTrigger"
+            }
+          },
+          {
+            "description": "Maximum number of items (1 to 500, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_ScanRunDto"
+                }
+              }
+            },
+            "description": "One page of runs, newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists scan runs.",
+        "tags": [
+          "scans"
+        ]
+      },
+      "post": {
+        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`. Scans run on the leader replica only.",
+        "operationId": "trigger_scan",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/TriggerScan"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanRunDto"
+                }
+              }
+            },
+            "description": "Started",
+            "headers": {
+              "Location": {
+                "description": "URL of the run",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A scan is already running"
+          },
+          "415": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "A body that is not JSON"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid scope"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not the leader, shutting down or engine unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "write"
+            ]
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Starts a scan now.",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/api/v1/scans/{id}": {
+      "get": {
+        "operationId": "get_scan",
+        "parameters": [
+          {
+            "description": "Scan run id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanRunDto"
+                }
+              }
+            },
+            "description": "The run"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Returns one scan run.",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/api/v1/scans/{id}/cancel": {
+      "post": {
+        "description": "Answers `202` once cancellation has been requested; the run then ends as `cancelled`\n(observations already made are kept). Poll `GET /scans/{id}` or follow the stream to see\nit end.",
+        "operationId": "cancel_scan",
+        "parameters": [
+          {
+            "description": "Scan run id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanRunDto"
+                }
+              }
+            },
+            "description": "Cancellation requested"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The run is not running (on this replica)"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Not the leader or engine unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "write"
+            ]
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Cancels a running scan.",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/api/v1/scans/{id}/results": {
+      "get": {
+        "description": "Unchanged pairs are not recorded per run; the current state of every pair is under\n`/listings`.",
+        "operationId": "scan_results",
+        "parameters": [
+          {
+            "description": "Scan run id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about this address.",
+            "example": "198.51.100.7",
+            "in": "query",
+            "name": "ip",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Only events about this RBL.",
+            "in": "query",
+            "name": "rbl_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items (1 to 500, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_EventDto"
+                }
+              }
+            },
+            "description": "One page of the run's events, newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists what a scan run recorded: its confirmed listing transitions (per address and RBL)\nand its failure, if any.",
+        "tags": [
+          "scans"
+        ]
+      }
+    },
+    "/api/v1/scans/{id}/stream": {
+      "get": {
+        "description": "Event names: `progress` (counters, at most one per configured interval, the latest always\ndelivered), `transition` (a committed listing change), `rbl_skipped` (an RBL is skipped\nfor the rest of the scan) and `completed` (final status and counters; the stream then\ncloses). The `data` of each event is a JSON object. A run that has already ended answers\nwith its `completed` event only. Delivery is best effort: a slow client may miss events;\nthe durable record is `GET /scans/{id}` and `/scans/{id}/results`.",
+        "operationId": "scan_stream",
+        "parameters": [
+          {
+            "description": "Scan run id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/ScanStreamData"
+                }
+              }
+            },
+            "description": "An event stream; `data` is one of the listed objects"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The run is running on another replica"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Engine unavailable"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Follows a scan live as Server-Sent Events.",
+        "tags": [
+          "scans"
         ]
       }
     },
