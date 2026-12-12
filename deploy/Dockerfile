@@ -14,18 +14,20 @@ ARG ZIGBUILD_VERSION=0.24.1
 
 FROM --platform=$BUILDPLATFORM ghcr.io/rust-cross/cargo-zigbuild:${ZIGBUILD_VERSION} AS build
 
-ARG TARGETARCH
 WORKDIR /src
 
 # Install the exact toolchain from rust-toolchain.toml (rustup >= 1.28 does not do it
 # implicitly), plus cargo-auditable so the dependency list is embedded in the binary for
-# scanners (Grype, Trivy, osv-scanner).
+# scanners (Grype, Trivy, osv-scanner). These steps come before `ARG TARGETARCH`, so they
+# are the same for every target and BuildKit runs them once; `sharing=locked` keeps two
+# builds from writing one download cache at the same time.
 COPY rust-toolchain.toml ./
-RUN --mount=type=cache,target=/usr/local/rustup/downloads \
+RUN --mount=type=cache,target=/usr/local/rustup/downloads,sharing=locked \
     rustup show active-toolchain || rustup toolchain install
-RUN --mount=type=cache,target=/usr/local/cargo/registry \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install --locked cargo-auditable
 
+ARG TARGETARCH
 COPY . .
 
 # The release version (e.g. 2026.12.0), compiled into the binary; "dev" keeps the crate
