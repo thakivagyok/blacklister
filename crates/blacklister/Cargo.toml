@@ -14,9 +14,38 @@ postgres = ["dep:storage-postgres"]
 sqlite = ["dep:storage-sqlite"]
 
 [dependencies]
+axum.workspace = true
+base64.workspace = true
+blacklister-core.workspace = true
+crc32fast.workspace = true
+governor.workspace = true
+hmac.workspace = true
+ipnet.workspace = true
+jiff.workspace = true
+metrics-exporter-prometheus.workspace = true
 mimalloc.workspace = true
+rand.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
 storage-postgres = { workspace = true, optional = true }
 storage-sqlite = { workspace = true, optional = true }
+subtle.workspace = true
+thiserror.workspace = true
+tokio = { workspace = true, features = ["net"] }
+tokio-util.workspace = true
+tower.workspace = true
+tower-http.workspace = true
+tracing.workspace = true
+utoipa.workspace = true
+utoipa-axum.workspace = true
+utoipa-scalar.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+blacklister-core = { workspace = true, features = ["testkit"] }
+insta.workspace = true
+tokio = { workspace = true, features = ["io-util", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

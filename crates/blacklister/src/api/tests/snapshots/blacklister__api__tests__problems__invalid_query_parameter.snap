@@ -1,0 +1,20 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "invalid query string: invalid digit found in string",
+    "errors": [
+      {
+        "detail": "invalid digit found in string",
+        "parameter": "limit"
+      }
+    ],
+    "status": 400,
+    "title": "Malformed request",
+    "type": "urn:blacklister:problem:bad-request"
+  },
+  "content_type": "application/problem+json",
+  "status": 400
+}

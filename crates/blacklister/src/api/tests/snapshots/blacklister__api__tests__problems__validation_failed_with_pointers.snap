@@ -1,0 +1,24 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "2 fields are invalid",
+    "errors": [
+      {
+        "detail": "10.0.0.0/24 overlaps non-global address space (private); private, loopback, link-local and reserved targets would leak internal addresses to public RBLs",
+        "pointer": "/cidr"
+      },
+      {
+        "detail": "labels are 1 to 64 letters, digits, `.`, `_`, `:` or `-`",
+        "pointer": "/labels/1"
+      }
+    ],
+    "status": 422,
+    "title": "Invalid request",
+    "type": "urn:blacklister:problem:validation-failed"
+  },
+  "content_type": "application/problem+json",
+  "status": 422
+}
