@@ -22,7 +22,7 @@ use jiff::Timestamp;
 use tokio_util::sync::CancellationToken;
 
 use super::{
-    client_ip::TrustedProxies,
+    client_ip::{ClientIpHeader, TrustedProxies},
     error::ApiError,
     ratelimit::{RateLimitConfig, RateLimiters},
     secrets::SecretSealer,
@@ -93,8 +93,10 @@ impl Default for RblDefaults {
 /// Non-secret settings of the API.
 #[derive(Debug, Clone)]
 pub(crate) struct ApiConfig {
-    /// Proxies whose `Forwarded` / `X-Forwarded-For` headers are believed. Empty by default.
+    /// Proxies whose forwarding header is believed. Empty by default.
     pub(crate) trusted_proxies: Vec<IpNet>,
+    /// The forwarding header the trusted proxies put the client address in.
+    pub(crate) client_ip_header: ClientIpHeader,
     /// Rate limit quotas.
     pub(crate) rate_limits: RateLimitConfig,
     /// Time to produce a response head (SSE streams are not affected once started).
@@ -125,6 +127,7 @@ impl Default for ApiConfig {
     fn default() -> Self {
         Self {
             trusted_proxies: Vec::new(),
+            client_ip_header: ClientIpHeader::default(),
             rate_limits: RateLimitConfig::default(),
             request_timeout: Duration::from_secs(30),
             body_limit: DEFAULT_BODY_LIMIT,
@@ -257,7 +260,10 @@ impl<D: Deps> AppState<D> {
             inner: Arc::new(Inner {
                 deps,
                 engine,
-                trusted_proxies: TrustedProxies::new(config.trusted_proxies.clone()),
+                trusted_proxies: TrustedProxies::new(
+                    config.trusted_proxies.clone(),
+                    config.client_ip_header,
+                ),
                 limiters: RateLimiters::new(config.rate_limits),
                 config,
                 secrets,

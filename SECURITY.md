@@ -39,9 +39,12 @@ stricter per-IP bucket, so key guessing is throttled. Admin mutations are writte
 audit log with the acting key. The first admin key is created from the CLI
 (`blacklister keys create --scope admin`), never through an open endpoint.
 
-**Client address and proxies.** `X-Forwarded-For` and `Forwarded` are ignored unless the
-peer is in `trusted_proxies`; trusted hops are skipped right to left. This prevents
-spoofing the client address to bypass rate limits.
+**Client address and proxies.** Forwarding headers are ignored unless the peer is in
+`trusted_proxies`. Even then only the one header named by `security.client_ip_header`
+(`x-forwarded-for` by default, or `forwarded`, `x-real-ip`) is read, because common proxies
+append to `X-Forwarded-For` but pass a client-supplied `Forwarded` header through; trusted
+hops are skipped right to left. This prevents spoofing the client address to bypass rate
+limits or to get another address penalised.
 
 **SSRF.** Notification channels make outbound requests to user-supplied URLs. They are
 https-only, never follow redirects, and resolve through a guard that rejects every

@@ -120,9 +120,16 @@ active_pepper = "p1"
 # remove the old id.
 active_encryption_key = "k1"
 
-# Reverse proxies whose Forwarded / X-Forwarded-For headers are trusted. Empty means
-# the socket peer address is always the client address.
+# Reverse proxies whose forwarding header is trusted. Empty means the socket peer address
+# is always the client address.
 trusted_proxies = []
+# The one header a trusted proxy puts the client address in; every other forwarding header
+# is ignored. "x-forwarded-for" (default; nginx $proxy_add_x_forwarded_for, Traefik,
+# HAProxy option forwardfor) and "forwarded" (RFC 7239, only if the proxy appends to it)
+# are walked right to left skipping trusted hops; "x-real-ip" is a single address the proxy
+# overwrites. Pick the header your proxy writes: most proxies pass a client-supplied
+# Forwarded header through untouched.
+client_ip_header = "x-forwarded-for"
 # Private, loopback and reserved targets are rejected unless this is true (tests only).
 allow_private_targets = false
 # Per-replica request budgets.

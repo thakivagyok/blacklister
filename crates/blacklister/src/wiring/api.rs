@@ -5,11 +5,12 @@ use std::{num::NonZeroU32, sync::Arc, time::Duration};
 
 use crate::{
     api::{
+        client_ip,
         ratelimit::{RateLimitConfig, RateQuota},
         secrets::SecretSealer,
         state::{ApiConfig, ApiSecrets, LegacyConfig, RblDefaults},
     },
-    config::Config,
+    config::{ClientIpHeader, Config},
 };
 
 /// The API settings of `[server]`, `[security]`, `[scan]` and `[legacy]`. Settings the
@@ -21,6 +22,11 @@ pub(crate) fn api_config(config: &Config) -> ApiConfig {
     let rbl = &config.scan.rbl_defaults;
     ApiConfig {
         trusted_proxies: security.trusted_proxies.clone(),
+        client_ip_header: match security.client_ip_header {
+            ClientIpHeader::XForwardedFor => client_ip::ClientIpHeader::XForwardedFor,
+            ClientIpHeader::Forwarded => client_ip::ClientIpHeader::Forwarded,
+            ClientIpHeader::XRealIp => client_ip::ClientIpHeader::XRealIp,
+        },
         rate_limits: RateLimitConfig {
             per_ip: per_minute(security.rate_limit_per_ip_per_minute),
             auth_failures: per_minute(security.auth_failure_limit_per_minute),
@@ -81,6 +87,7 @@ mod tests {
         let mut config = config();
         config.security.rate_limit_per_ip_per_minute = NonZeroU32::new(7).unwrap();
         config.security.allow_private_targets = true;
+        config.security.client_ip_header = ClientIpHeader::XRealIp;
         config.server.body_limit_bytes = 1234;
         config.scan.rbl_defaults.max_qps = NonZeroU32::new(3).unwrap();
         config.legacy.enabled = false;
@@ -91,6 +98,7 @@ mod tests {
             RateQuota::new(NonZeroU32::new(7).unwrap(), Duration::from_mins(1))
         );
         assert!(api.allow_private_targets);
+        assert_eq!(api.client_ip_header, client_ip::ClientIpHeader::XRealIp);
         assert_eq!(api.body_limit, 1234);
         assert_eq!(api.rbl_defaults.max_qps.get(), 3);
         assert!(!api.legacy.enabled);

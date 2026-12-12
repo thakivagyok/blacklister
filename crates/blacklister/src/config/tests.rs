@@ -68,6 +68,10 @@ fn defaults_apply_to_a_file_with_only_keyrings() {
         assert_eq!(config.security.peppers.active_id().as_str(), "p1");
         assert_eq!(config.security.encryption_keys.active_id().as_str(), "k1");
         assert_eq!(config.observability.log_format, LogFormat::Json);
+        assert_eq!(
+            config.security.client_ip_header,
+            ClientIpHeader::XForwardedFor
+        );
         assert_eq!(config.retention, RetentionPolicy::default());
         assert!(!config.legacy.enabled);
         Ok(())
@@ -110,6 +114,36 @@ fn environment_overrides_the_file() {
         assert_eq!(
             config.scan.schedule.to_string(),
             "*/5 * * * * (Europe/Budapest)"
+        );
+        Ok(())
+    });
+}
+
+#[test]
+fn the_client_ip_header_is_one_of_three() {
+    Jail::expect_with(|jail| {
+        jail.clear_env();
+        jail.create_file(
+            "config.toml",
+            &keyrings().replacen(
+                "[security]\n",
+                "[security]\nclient_ip_header = \"forwarded\"\n",
+                1,
+            ),
+        )?;
+        let config = Config::load(&sources(jail, Some("config.toml"))).unwrap();
+        assert_eq!(config.security.client_ip_header, ClientIpHeader::Forwarded);
+
+        jail.set_env("BLACKLISTER_SECURITY__CLIENT_IP_HEADER", "x-real-ip");
+        let config = Config::load(&sources(jail, Some("config.toml"))).unwrap();
+        assert_eq!(config.security.client_ip_header, ClientIpHeader::XRealIp);
+
+        jail.set_env("BLACKLISTER_SECURITY__CLIENT_IP_HEADER", "true-client-ip");
+        let error = Config::load(&sources(jail, Some("config.toml"))).unwrap_err();
+        assert!(
+            has_problem(&error, "security.client_ip_header", "x-forwarded-for")
+                || error.to_string().contains("x-forwarded-for"),
+            "{error}"
         );
         Ok(())
     });

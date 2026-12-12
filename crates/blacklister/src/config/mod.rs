@@ -34,7 +34,7 @@ use ipnet::IpNet;
 
 pub(crate) use self::{
     load::{ConfigError, Sources, listen_address},
-    raw::{LogFormat, SmtpTls},
+    raw::{ClientIpHeader, LogFormat, SmtpTls},
     secret::SecretString,
     validate::DatabaseKind,
 };
@@ -231,8 +231,10 @@ pub(crate) struct SecuritySettings {
     pub(crate) peppers: PepperRing,
     /// Channel-secret encryption keys; the active one seals new secrets.
     pub(crate) encryption_keys: EncryptionKeyring,
-    /// Reverse proxies whose forwarding headers are trusted.
+    /// Reverse proxies whose forwarding header is trusted.
     pub(crate) trusted_proxies: Vec<IpNet>,
+    /// The one forwarding header read from trusted proxies.
+    pub(crate) client_ip_header: ClientIpHeader,
     /// Accept private and reserved targets (tests only).
     pub(crate) allow_private_targets: bool,
     /// Requests per minute per client address.

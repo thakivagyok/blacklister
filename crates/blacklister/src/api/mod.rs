@@ -12,7 +12,7 @@
 //! listener.
 
 mod auth;
-mod client_ip;
+pub(crate) mod client_ip;
 mod error;
 mod extract;
 mod middleware;

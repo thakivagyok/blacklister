@@ -216,6 +216,32 @@ async fn forwarded_for_is_honoured_from_trusted_proxies() {
 }
 
 #[tokio::test]
+async fn a_client_supplied_forwarded_header_does_not_escape_the_bucket() {
+    // The proxy appends the real client to X-Forwarded-For and passes the client's own
+    // `Forwarded` header through untouched (nginx, Traefik and HAProxy all do).
+    let app = TestApp::with_config(ApiConfig {
+        trusted_proxies: vec!["10.0.0.0/8".parse().unwrap()],
+        ..config(2, 100, 100)
+    })
+    .await;
+    for spoof in ["192.0.2.1", "192.0.2.2", "192.0.2.3"] {
+        let response = app
+            .get("/api/v1/targets")
+            .token(&app.read)
+            .peer("10.0.0.1")
+            .header("forwarded", &format!("for={spoof}"))
+            .header("x-forwarded-for", "203.0.113.1")
+            .send()
+            .await;
+        if spoof == "192.0.2.3" {
+            response.assert_status(StatusCode::TOO_MANY_REQUESTS);
+        } else {
+            response.assert_status(StatusCode::OK);
+        }
+    }
+}
+
+#[tokio::test]
 async fn health_probes_are_not_rate_limited() {
     let app = TestApp::with_config(config(1, 100, 100)).await;
     for _ in 0..5 {

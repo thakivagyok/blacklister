@@ -464,6 +464,7 @@ fn convert_security(security: RawSecurity) -> Result<SecuritySettings, Problem> 
             .iter()
             .map(|proxy| at("security.trusted_proxies", validate::parse_cidr(proxy)))
             .collect::<Result<_, _>>()?,
+        client_ip_header: security.client_ip_header,
         allow_private_targets: security.allow_private_targets,
         rate_limit_per_ip_per_minute: non_zero_u32(
             "security.rate_limit_per_ip_per_minute",

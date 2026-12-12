@@ -377,6 +377,19 @@ impl Default for RawEmail {
     }
 }
 
+/// The forwarding header that trusted proxies put the client address in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ClientIpHeader {
+    /// `X-Forwarded-For`, walked right to left.
+    #[default]
+    XForwardedFor,
+    /// `Forwarded` (RFC 7239), walked right to left.
+    Forwarded,
+    /// `X-Real-IP`, a single address set by the proxy.
+    XRealIp,
+}
+
 /// `[security]`.
 #[derive(Debug, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
@@ -395,6 +408,8 @@ pub(super) struct RawSecurity {
     pub(super) encryption_key_files: BTreeMap<String, PathBuf>,
     #[garde(inner(custom(validate::cidr)))]
     pub(super) trusted_proxies: Vec<String>,
+    #[garde(skip)]
+    pub(super) client_ip_header: ClientIpHeader,
     #[garde(skip)]
     pub(super) allow_private_targets: bool,
     #[garde(range(min = 1))]
@@ -415,6 +430,7 @@ impl Default for RawSecurity {
             encryption_keys: BTreeMap::new(),
             encryption_key_files: BTreeMap::new(),
             trusted_proxies: Vec::new(),
+            client_ip_header: ClientIpHeader::XForwardedFor,
             allow_private_targets: false,
             rate_limit_per_ip_per_minute: 600,
             rate_limit_per_key_per_minute: 1200,
