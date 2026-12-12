@@ -1,0 +1,19 @@
+[package]
+name = "storage-sqlite"
+version = "0.1.0"
+description = "sqlite backend for the blacklister storage traits."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[dependencies]
+blacklister-core.workspace = true
+sqlx = { workspace = true, features = ["sqlite"] }
+
+[dev-dependencies]
+blacklister-core = { workspace = true, features = ["testkit"] }
+
+[lints]
+workspace = true

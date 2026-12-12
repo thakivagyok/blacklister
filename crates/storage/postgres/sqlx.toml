@@ -1,0 +1,11 @@
+# Per-crate sqlx configuration (sqlx 0.9, feature `sqlx-toml`).
+#
+# The workspace has two backends with different SQL dialects. Each reads its own database URL,
+# so the compile-time checked macros and `cargo sqlx prepare` of one crate never see the
+# other's database. Run sqlx-cli from inside this directory, never with `--workspace`.
+
+[common]
+database-url-var = "POSTGRES_DATABASE_URL"
+
+[migrate]
+migrations-dir = "migrations"
