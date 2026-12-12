@@ -6,8 +6,9 @@ name: Release
 #
 # Required setup (once):
 #   - A GitHub App installed on this repository with Contents and Pull requests
-#     (read and write) permissions. Store its ID in the repository variable
-#     RELEASE_APP_ID and its private key in the secret RELEASE_APP_PRIVATE_KEY.
+#     (read and write) permissions. Store its client ID in the repository variable
+#     RELEASE_APP_CLIENT_ID and its private key in the secret RELEASE_APP_PRIVATE_KEY.
+#     Until the variable is set, both jobs are skipped instead of failing.
 #   - Why an App token and not GITHUB_TOKEN: events created with GITHUB_TOKEN do not start
 #     other workflows, so the release PR would get no CI and the tag would never build the
 #     image. https://release-plz.dev/docs/github/token
@@ -29,8 +30,8 @@ jobs:
     name: release PR
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    # Forks have no App credentials.
-    if: ${{ !github.event.repository.fork }}
+    # Forks, and this repository until the App exists, have no App credentials.
+    if: ${{ !github.event.repository.fork && vars.RELEASE_APP_CLIENT_ID != '' }}
     permissions:
       contents: read
     steps:
@@ -38,7 +39,7 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -58,7 +59,7 @@ jobs:
     name: tag and GitHub release
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    if: ${{ !github.event.repository.fork }}
+    if: ${{ !github.event.repository.fork && vars.RELEASE_APP_CLIENT_ID != '' }}
     permissions:
       contents: read
     steps:
@@ -66,7 +67,7 @@ jobs:
         id: app-token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
-          app-id: ${{ vars.RELEASE_APP_ID }}
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

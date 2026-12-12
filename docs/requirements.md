@@ -946,8 +946,9 @@ in-memory store, SQLite and Postgres.
 ## Current known limitations
 
 - **Releases cannot be cut yet.** Falls short of §75. The release workflow needs a GitHub App
-  (`RELEASE_APP_ID`, `RELEASE_APP_PRIVATE_KEY`) that does not exist yet, so no release PR,
-  tag or published image is produced. Decided in
+  (`RELEASE_APP_CLIENT_ID`, `RELEASE_APP_PRIVATE_KEY`) that does not exist yet, so no
+  release PR, tag or published image is produced; until it exists, the release jobs are
+  skipped. Decided in
   [0017](decisions.md#0017-release-automation-authenticates-as-a-github-app); the setup is
   [go-live](go-live.md) item 3.
 
