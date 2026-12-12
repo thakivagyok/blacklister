@@ -5,7 +5,7 @@ expression: report
 invalid configuration (20 problems):
   - database.max_connections: lower than 1
   - database.url: the URL scheme must be `sqlite:` or `postgres:` (for example sqlite:///data/blacklister.db)
-  - dns.resolvers[0]: 8.8.8.8 is a public resolver; DNSBLs refuse or blind those. Use a private recursive resolver (the compose stack runs unbound) or set dns.allow_public_resolvers = true
+  - dns.resolvers[0]: 8.8.8.8 is a public resolver (Google Public DNS); DNSBLs refuse or blind those. Use a private recursive resolver (the compose stack runs unbound) or set dns.allow_public_resolvers = true
   - dns.resolvers[2]: `not-an-ip` is not an IP address or `ip:port`
   - notify.email.from: `blacklister` is not a valid sender address
   - notify.email.smtp_host: required when email is enabled
