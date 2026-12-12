@@ -1,17 +1,36 @@
 # blacklister + a private recursive resolver (unbound), optionally with Postgres.
 #
 #   cp deploy/config.example.toml deploy/config.toml        # edit [notify.*] and friends
-#   mkdir -p deploy/secrets && umask 077
-#   openssl rand -base64 32 > deploy/secrets/encryption_key
-#   openssl rand -base64 32 > deploy/secrets/pepper
+#   mkdir -p deploy/secrets && chmod 0700 deploy/secrets && (umask 077
+#     openssl rand -base64 32 > deploy/secrets/encryption_key
+#     openssl rand -base64 32 > deploy/secrets/pepper
+#     : > deploy/secrets/postgres_password
+#     chmod 0444 deploy/secrets/*)
 #   docker compose -f deploy/compose.yaml up -d
 #   docker compose -f deploy/compose.yaml exec blacklister blacklister keys create --scope admin --name bootstrap
 #
-# Postgres instead of SQLite: see the commented block under `blacklister.environment`, then
+# Postgres instead of SQLite: uncomment BLACKLISTER_DATABASE__URL_FILE, the database_url
+# entry of `blacklister.secrets` and the top-level database_url secret, then (hex keeps
+# the password URL-safe)
+#   (umask 077; f=deploy/secrets; rm -f $f/postgres_password $f/database_url
+#     openssl rand -hex 24 > $f/postgres_password
+#     printf 'postgres://blacklister:%s@postgres/blacklister\n' "$(cat $f/postgres_password)" \
+#       > $f/database_url
+#     chmod 0444 $f/postgres_password $f/database_url)
 #   docker compose -f deploy/compose.yaml --profile postgres up -d
+# Replicas (Postgres only; one of them leads the scans, all serve the API) need a load
+# balancer instead of the fixed published port: in an override file set
+# `services.blacklister.ports: !reset []` and run `up -d --scale blacklister=2`. On a
+# follower, scan triggers and cancels answer 503 `not-leader` and live scan streams 409.
 #
 # Run from the repository root with `-f deploy/compose.yaml`; every relative path below is
 # relative to this file, not to the working directory. No host source mounts.
+#
+# Secret files are bind-mounted as they are: Compose ignores `uid`/`gid`/`mode` of file
+# secrets outside Swarm mode. The containers run as non-root users (blacklister 65532,
+# postgres 70), so on a Linux host the files must be readable by them: 0444 inside the
+# 0700 secrets directory as above (the directory is not visible in the containers), or
+# 0400 and `sudo chown` to those uids.
 
 name: blacklister
 
@@ -47,9 +66,14 @@ services:
     secrets:
       - pepper
       - encryption_key
+      # - database_url
     depends_on:
       unbound:
         condition: service_healthy
+      # Only with --profile postgres; ignored when the profile is off.
+      postgres:
+        condition: service_healthy
+        required: false
     healthcheck:
       test: ["CMD", "/usr/local/bin/blacklister", "healthcheck"]
       interval: 30s

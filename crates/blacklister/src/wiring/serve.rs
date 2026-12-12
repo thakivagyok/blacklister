@@ -3,8 +3,10 @@
 //!
 //! Shutdown, once SIGTERM or SIGINT arrives (all of it within `server.shutdown_timeout`):
 //!
-//! 1. the API stops accepting connections and drains in-flight requests for at most
-//!    [`HTTP_DRAIN_BUDGET`]; the API maintenance task then flushes key usage once more;
+//! 1. `/readyz` turns `503` and open scan event streams end; the API keeps accepting
+//!    connections for [`READINESS_GRACE`] so that probes and load balancers see it, then
+//!    stops accepting and drains in-flight requests, all within [`HTTP_DRAIN_BUDGET`]; the
+//!    API maintenance task then flushes key usage once more;
 //! 2. the engine is cancelled and awaited: scans stop, the state writer commits and
 //!    finalizes a running scan as `interrupted`, the dispatcher releases its outbox claims,
 //!    and the lease loop releases the leader lease last;
@@ -31,8 +33,13 @@ use crate::{
     config::Config,
 };
 
-/// Longest time in-flight HTTP requests get to finish once shutdown begins.
+/// Longest time in-flight HTTP requests get to finish once shutdown begins, including
+/// [`READINESS_GRACE`].
 pub(crate) const HTTP_DRAIN_BUDGET: Duration = Duration::from_secs(5);
+
+/// How long the API keeps accepting connections after `/readyz` turned `503`, so that
+/// readiness probes and load balancers notice before the listener closes.
+pub(crate) const READINESS_GRACE: Duration = Duration::from_secs(1);
 
 /// How often the Prometheus recorder runs its upkeep (histogram maintenance).
 const METRICS_UPKEEP_INTERVAL: Duration = Duration::from_secs(5);
@@ -132,7 +139,13 @@ pub(crate) async fn run_with(
         docs = api::DOCS_PATH,
         "blacklister is serving"
     );
-    let api = api::serve(listeners.api, api::router(state), shutdown.clone());
+    // Its own token: on shutdown the listener stays open until readiness has flipped.
+    let stop_accepting = CancellationToken::new();
+    let api = api::serve(
+        listeners.api,
+        api::router(state.clone()),
+        stop_accepting.clone(),
+    );
     let mut api = std::pin::pin!(api);
 
     // Run until a shutdown is requested or the API server fails on its own.
@@ -145,12 +158,21 @@ pub(crate) async fn run_with(
     tracing::info!(budget = ?config.server.shutdown_timeout, "shutting down");
     shutdown.cancel();
 
-    // 1. Drain HTTP.
+    // 1. Not ready any more, then drain HTTP.
+    state.begin_draining();
     let api_result = if let Some(result) = api_failure {
         result.context("the API server failed")
     } else {
         let budget = HTTP_DRAIN_BUDGET.min(deadline.saturating_duration_since(Instant::now()));
-        let drained = tokio::time::timeout(budget, &mut api).await;
+        let drain_deadline = Instant::now() + budget;
+        // Keep serving (now with `/readyz` at 503) until the grace period is over; the
+        // server only returns this early if it fails.
+        let early = tokio::time::timeout(READINESS_GRACE.min(budget), &mut api).await;
+        stop_accepting.cancel();
+        let drained = match early {
+            Ok(result) => Ok(result),
+            Err(_) => tokio::time::timeout_at(drain_deadline, &mut api).await,
+        };
         drained.map_or_else(
             |_| {
                 tracing::warn!(?budget, "HTTP drain budget exceeded; closing connections");

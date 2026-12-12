@@ -154,6 +154,12 @@ pub fn spamhaus_zen(dqs_key: Option<&str>) -> Result<RblDefinition, ZoneError> {
                 .insert(pattern, RefusalCode::new(reason, meaning));
         }
     }
+    // The PBL part of ZEN lists documentation space (all of 198.51.100.0/24 and
+    // 203.0.113.0/24, parts of 192.0.2.0/24, answering `.10`/`.11`), so the random TEST-NET
+    // wildcard probe would mark the zone down most of the time. Wildcarding zones and
+    // NXDOMAIN-rewriting resolvers are still caught by the 127.0.0.1 / ::ffff:7f00:1
+    // negative probes.
+    definition.health_overrides.skip_wildcard = true;
     Ok(definition)
 }
 

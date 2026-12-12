@@ -254,6 +254,8 @@ pub(super) struct RawScan {
     pub(super) min_ipv4_prefix_len: u8,
     #[garde(range(min = 96, max = 128))]
     pub(super) min_ipv6_prefix_len: u8,
+    #[garde(range(min = 1, max = 1_000_000_000))]
+    pub(super) max_addresses: u64,
     #[garde(dive)]
     pub(super) rbl_defaults: RawRblDefaults,
 }
@@ -272,6 +274,7 @@ impl Default for RawScan {
             health_probe_interval_secs: 600,
             min_ipv4_prefix_len: 20,
             min_ipv6_prefix_len: 120,
+            max_addresses: 1_000_000,
             rbl_defaults: RawRblDefaults::default(),
         }
     }

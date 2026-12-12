@@ -34,6 +34,7 @@ use tokio::{
     sync::broadcast::{self, error::RecvError},
     time::Instant,
 };
+use tokio_util::sync::CancellationToken;
 use utoipa::ToSchema;
 use utoipa_axum::{router::OpenApiRouter, routes};
 
@@ -658,6 +659,16 @@ fn sse_event(event: ScanStreamEvent) -> Option<SseEvent> {
     SseEvent::default().event(name).json_data(data).ok()
 }
 
+/// The events of a live scan stream: [`throttle_progress`], ending early once `draining`
+/// fires so that open streams do not hold up the HTTP drain at shutdown.
+fn live_events(
+    receiver: broadcast::Receiver<ScanStreamEvent>,
+    interval: Duration,
+    draining: CancellationToken,
+) -> impl Stream<Item = ScanStreamEvent> + Send + 'static {
+    throttle_progress(receiver, interval).take_until(draining.cancelled_owned())
+}
+
 /// Forwards the events of a scan subscription, rate-limiting `progress`.
 ///
 /// At most one `progress` event is emitted per `interval`; intermediate ones are dropped,
@@ -808,8 +819,12 @@ pub(crate) async fn scan_stream<D: Deps>(
         }
         Err(error) => return Err(error.into()),
     };
-    let events = throttle_progress(receiver, state.config().sse_progress_interval)
-        .filter_map(|event| std::future::ready(sse_event(event).map(Ok::<_, Infallible>)));
+    let events = live_events(
+        receiver,
+        state.config().sse_progress_interval,
+        state.draining().clone(),
+    )
+    .filter_map(|event| std::future::ready(sse_event(event).map(Ok::<_, Infallible>)));
     Ok(Sse::new(events).keep_alive(keep_alive).into_response())
 }
 

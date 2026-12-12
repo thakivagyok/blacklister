@@ -3163,6 +3163,10 @@ expression: document(&app).await
               "null"
             ]
           },
+          "shutting_down": {
+            "description": "This process is shutting down: it finishes in-flight requests but should receive no\nnew ones.",
+            "type": "boolean"
+          },
           "status": {
             "description": "`ready` or `not_ready`.",
             "example": "ready",
@@ -3172,7 +3176,8 @@ expression: document(&app).await
         "required": [
           "status",
           "database",
-          "leader_lease"
+          "leader_lease",
+          "shutting_down"
         ],
         "type": "object"
       },
@@ -7784,7 +7789,7 @@ expression: document(&app).await
     },
     "/readyz": {
       "get": {
-        "description": "Ready when the database answers and the shared leader lease is fresh, that is some\nreplica (not necessarily this one) is running the scheduler.",
+        "description": "Ready when the database answers and the shared leader lease is fresh, that is some\nreplica (not necessarily this one) is running the scheduler. Answers `503` as soon as\ngraceful shutdown begins, while in-flight requests are still being served.",
         "operationId": "readyz",
         "responses": {
           "200": {

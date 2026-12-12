@@ -42,6 +42,8 @@ migrate_on_start = true
 # allow_public_resolvers is set, because DNSBL operators refuse or blind them.
 resolvers = ["172.28.53.53"]
 allow_public_resolvers = false
+# Timeout of one query attempt, and attempts per lookup (timeouts, SERVFAIL and transport
+# errors are retried). A lookup is abandoned after timeout_ms × attempts.
 timeout_ms = 3000
 attempts = 2
 # Upper bounds for the in-process cache so rechecks are real queries.
@@ -75,6 +77,10 @@ health_probe_interval_secs = 600
 # (256 addresses).
 min_ipv4_prefix_len = 20
 min_ipv6_prefix_len = 120
+# Upper bound of distinct addresses one scan covers (after merging overlapping targets). A
+# scan whose targets cover more fails with a `scan.failed` alert; raise this, or narrow or
+# disable targets. Each address is checked against every enabled RBL.
+max_addresses = 1_000_000
 
 # Defaults for RBLs created through the API without explicit values.
 [scan.rbl_defaults]

@@ -151,6 +151,15 @@ pub(crate) struct DnsSettings {
     pub(crate) spamhaus_dqs_key: Option<SecretString>,
 }
 
+impl DnsSettings {
+    /// The longest one lookup can take with retries: `timeout × attempts`. The engine
+    /// bounds each lookup by this, not by the per-attempt `timeout`, or a retried query
+    /// would be cut off before its second attempt could answer.
+    pub(crate) fn lookup_deadline(&self) -> Duration {
+        self.timeout.saturating_mul(u32::from(self.attempts.get()))
+    }
+}
+
 /// Defaults for RBLs created without explicit limits.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RblDefaults {
@@ -185,6 +194,8 @@ pub(crate) struct ScanSettings {
     pub(crate) health_probe_interval: Duration,
     /// Largest accepted target blocks.
     pub(crate) cidr_limits: CidrLimits,
+    /// Upper bound of distinct addresses in one scan; a larger scope fails the scan.
+    pub(crate) max_addresses: u64,
     /// Defaults of new RBLs.
     pub(crate) rbl_defaults: RblDefaults,
 }
@@ -289,10 +300,11 @@ impl Config {
             catch_up: self.scan.catch_up,
             dns: DnsConfig {
                 max_concurrency: self.scan.max_concurrency.get(),
-                timeout: self.dns.timeout,
+                timeout: self.dns.lookup_deadline(),
             },
             recheck_delay: self.scan.recheck_delay,
             health_interval: self.scan.health_probe_interval,
+            max_scan_addresses: self.scan.max_addresses,
             circuit_breaker: CircuitBreakerConfig {
                 max_error_percent: self.scan.circuit_breaker_max_error_percent,
                 ..CircuitBreakerConfig::default()
