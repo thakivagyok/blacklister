@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="340" viewBox="0 0 1280 340" role="img" aria-labelledby="title desc">
+  <title id="title">blacklister</title>
+  <desc id="desc">Blocklist monitoring you can trust. A radar sweeps over monitored addresses; one is flagged as listed.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0a0f1f"/>
+      <stop offset="0.55" stop-color="#121433"/>
+      <stop offset="1" stop-color="#1d1250"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#7c5cff" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#7c5cff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="sweep" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#7c5cff" stop-opacity="0"/>
+      <stop offset="1" stop-color="#9d87ff" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="word" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="1" stop-color="#cfc6ff"/>
+    </linearGradient>
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.1" fill="#ffffff" fill-opacity="0.06"/>
+    </pattern>
+    <clipPath id="frame">
+      <rect width="1280" height="340" rx="22"/>
+    </clipPath>
+    <style>
+      .sweep { transform-origin: 1010px 170px; animation: spin 6s linear infinite; }
+      .ping { transform-origin: 1078px 112px; animation: ping 2.4s ease-out infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      @keyframes ping { 0% { transform: scale(1); opacity: .9; } 100% { transform: scale(3.2); opacity: 0; } }
+      @media (prefers-reduced-motion: reduce) { .sweep, .ping { animation: none; } }
+      text { font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Helvetica, Arial, sans-serif; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#frame)">
+    <rect width="1280" height="340" fill="url(#bg)"/>
+    <rect width="1280" height="340" fill="url(#dots)"/>
+
+    <!-- radar -->
+    <circle cx="1010" cy="170" r="210" fill="url(#glow)"/>
+    <g fill="none" stroke="#8f7bff" stroke-opacity="0.28">
+      <circle cx="1010" cy="170" r="48"/>
+      <circle cx="1010" cy="170" r="96"/>
+      <circle cx="1010" cy="170" r="144"/>
+      <circle cx="1010" cy="170" r="192"/>
+      <line x1="818" y1="170" x2="1202" y2="170"/>
+      <line x1="1010" y1="-22" x2="1010" y2="362"/>
+    </g>
+    <path class="sweep" d="M1010 170 L1202 170 A192 192 0 0 0 1145.8 34.2 Z" fill="url(#sweep)"/>
+
+    <!-- monitored addresses: clean -->
+    <g fill="#3ee6a8">
+      <circle cx="944" cy="120" r="4.5"/>
+      <circle cx="1090" cy="236" r="4.5"/>
+      <circle cx="960" cy="262" r="4.5"/>
+      <circle cx="1150" cy="168" r="4.5"/>
+      <circle cx="884" cy="196" r="4.5"/>
+      <circle cx="1040" cy="58" r="4.5"/>
+    </g>
+    <!-- one listed address -->
+    <circle class="ping" cx="1078" cy="112" r="7" fill="none" stroke="#ff5c7a" stroke-width="2"/>
+    <circle cx="1078" cy="112" r="7" fill="#ff5c7a"/>
+    <g transform="translate(1094 82)">
+      <rect width="146" height="28" rx="14" fill="#ff5c7a" fill-opacity="0.16" stroke="#ff5c7a" stroke-opacity="0.6"/>
+      <text class="mono" x="73" y="19" font-size="13" fill="#ffb3c1" text-anchor="middle">listed · critical</text>
+    </g>
+
+    <!-- wordmark -->
+    <text x="72" y="160" font-size="88" font-weight="800" letter-spacing="-2.5" fill="url(#word)">blacklister</text>
+    <text x="76" y="210" font-size="27" font-weight="500" fill="#b9b2ff">Know the minute your IPs land on a blocklist.</text>
+
+    <!-- chips -->
+    <g class="mono" font-size="14">
+      <g transform="translate(76 244)">
+        <rect width="118" height="32" rx="16" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text x="59" y="21" fill="#d9d5ff" text-anchor="middle">DNSBL · RBL</text>
+      </g>
+      <g transform="translate(204 244)">
+        <rect width="104" height="32" rx="16" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text x="52" y="21" fill="#d9d5ff" text-anchor="middle">RFC 5782</text>
+      </g>
+      <g transform="translate(318 244)">
+        <rect width="178" height="32" rx="16" fill="#ffffff" fill-opacity="0.06" stroke="#ffffff" stroke-opacity="0.14"/>
+        <text x="89" y="21" fill="#d9d5ff" text-anchor="middle">Standard Webhooks</text>
+      </g>
+      <g transform="translate(506 244)">
+        <rect width="132" height="32" rx="16" fill="#f74c00" fill-opacity="0.14" stroke="#f74c00" stroke-opacity="0.55"/>
+        <text x="66" y="21" fill="#ffc2a3" text-anchor="middle">built in Rust</text>
+      </g>
+    </g>
+  </g>
+</svg>
