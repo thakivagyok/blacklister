@@ -1,0 +1,22 @@
+[package]
+name = "blacklister"
+version = "0.1.0"
+description = "Monitors IP addresses and networks against DNS blocklists."
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+repository.workspace = true
+
+[features]
+default = ["postgres", "sqlite"]
+postgres = ["dep:storage-postgres"]
+sqlite = ["dep:storage-sqlite"]
+
+[dependencies]
+mimalloc.workspace = true
+storage-postgres = { workspace = true, optional = true }
+storage-sqlite = { workspace = true, optional = true }
+
+[lints]
+workspace = true
