@@ -223,8 +223,6 @@ Read `last_error` and `last_http_status` of the dead notifications. Typical erro
 
 - `channel secret cannot be decrypted: ...`: the encryption key that sealed the channel
   secret is not configured. See [rotate-secrets.md](rotate-secrets.md#rotate-the-encryption-key).
-- `email is not configured (no SMTP relay)`: an email channel exists, but
-  `notify.email.enabled` is `false`.
 - An HTTP status other than `408`, `429` and `5xx`, or a `3xx` (redirects are not followed):
   the receiver rejected the request. Common: a wrong URL (`404`), a revoked Slack webhook, a
   receiver that rejects the signature (`401`, `403`).
@@ -452,8 +450,10 @@ There is no alert for slow delivery. Watch `blacklister_outbox_pending` and
 
 1. Check that a replica leads; only the leader dispatches. See
    [BlacklisterNoLeader](#blacklisternoleader).
-2. Paused notifications belong to disabled channels. They are kept and delivered when the
-   channel is enabled again (`PATCH $API/channels/{id}` with `{"enabled":true}`, `admin`).
+2. Paused notifications belong to disabled channels, or to email channels while
+   `notify.email.enabled` is `false`. They are kept, without using up attempts, and delivered
+   when the channel is enabled again (`PATCH $API/channels/{id}` with `{"enabled":true}`,
+   `admin`) or once SMTP is configured and blacklister restarted.
 3. List pending notifications and their last error (`read`):
 
    ```sh

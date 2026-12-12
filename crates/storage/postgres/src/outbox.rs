@@ -8,8 +8,8 @@ use blacklister_core::{
         AttemptOutcome, AttemptRecord, Channel, ChannelPatch, ChannelRepo, ClaimToken,
         ClaimedNotification, DeliveryAttempt, LeaseEpoch, MarkOutcome, NewChannel, NewNotification,
         Notification, NotificationClaim, NotificationDetail, NotificationListFilter,
-        NotificationStatus, OutboxCounts, OutboxRepo, Page, PageRequest, SecretEnvelope,
-        StoreError,
+        NotificationStatus, OutboxCounts, OutboxRepo, Page, PageRequest, PausedKinds,
+        SecretEnvelope, StoreError,
     },
 };
 use jiff::Timestamp;
@@ -412,20 +412,22 @@ impl OutboxRepo for PgStore {
         limit: u32,
         now: Timestamp,
         lease: Duration,
+        paused: PausedKinds,
     ) -> Result<Vec<ClaimedNotification>, StoreError> {
         let mut tx = self.pool.begin().await.map_err(db)?;
         fence(&mut tx, epoch).await?;
         // `SKIP LOCKED`: a row another transaction is claiming right now is left to it. Once
         // that claim commits the row is `sending` with a future `locked_until` and no longer
         // matches, so concurrent claims never return the same row. Rows of a disabled
-        // channel are skipped: they wait for it.
+        // channel, or of a paused kind, are skipped: they wait.
         let rows = sqlx::query!(
             "WITH due AS (
                  SELECT id FROM notifications
                  WHERE ((status = 'pending' AND next_attempt_at <= $1)
                         OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1)))
                    AND EXISTS (SELECT FROM channels AS c
-                               WHERE c.id = notifications.channel_id AND c.enabled)
+                               WHERE c.id = notifications.channel_id AND c.enabled
+                                 AND NOT (c.kind = 'email' AND $4))
                  ORDER BY next_attempt_at, id
                  LIMIT $2
                  FOR UPDATE SKIP LOCKED
@@ -441,6 +443,7 @@ impl OutboxRepo for PgStore {
             ts(now),
             i64::from(limit),
             ts(plus(now, lease)),
+            paused.email,
         )
         .fetch_all(&mut *tx)
         .await
@@ -736,15 +739,17 @@ impl OutboxRepo for PgStore {
         })
     }
 
-    async fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
+    async fn outbox_counts(&self, paused: PausedKinds) -> Result<OutboxCounts, StoreError> {
         let row = sqlx::query!(
             r#"SELECT count(*) FILTER (WHERE n.status = 'pending') AS "pending!",
                       count(*) FILTER (WHERE n.status = 'sending') AS "sending!",
                       count(*) FILTER (WHERE n.status = 'dead') AS "dead!",
                       count(*) FILTER (
-                          WHERE n.status IN ('pending', 'sending') AND NOT c.enabled
+                          WHERE n.status IN ('pending', 'sending')
+                            AND (NOT c.enabled OR (c.kind = 'email' AND $1))
                       ) AS "paused!"
                FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id"#,
+            paused.email,
         )
         .fetch_one(&self.pool)
         .await

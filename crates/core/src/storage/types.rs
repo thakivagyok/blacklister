@@ -827,11 +827,42 @@ pub struct OutboxCounts {
     pub sending: u64,
     /// Dead rows.
     pub dead: u64,
-    /// Pending and sending rows whose channel is disabled. They are not claimed (an expired
-    /// claim is not taken over) until the channel is enabled again, so they wait rather than
-    /// being stuck.
+    /// Pending and sending rows whose channel is disabled or of a [`PausedKinds`] kind. They
+    /// are not claimed (an expired claim is not taken over) until the channel can deliver
+    /// again, so they wait rather than being stuck.
     #[serde(default)]
     pub paused: u64,
+}
+
+/// Channel kinds this deployment cannot deliver, such as email without an SMTP relay.
+/// Notifications of these kinds wait like those of a disabled channel: they are not claimed
+/// and count as paused.
+///
+/// ```
+/// use blacklister_core::storage::{ChannelKind, PausedKinds};
+///
+/// let paused = PausedKinds { email: true };
+/// assert!(paused.contains(ChannelKind::Email));
+/// assert!(!paused.contains(ChannelKind::Slack));
+/// assert!(!PausedKinds::NONE.contains(ChannelKind::Email));
+/// ```
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PausedKinds {
+    /// Email channels: no SMTP relay is configured (`notify.email`).
+    pub email: bool,
+}
+
+impl PausedKinds {
+    /// Every kind can be delivered.
+    pub const NONE: Self = Self { email: false };
+
+    /// Whether notifications of `kind` wait.
+    pub const fn contains(self, kind: ChannelKind) -> bool {
+        match kind {
+            ChannelKind::Email => self.email,
+            ChannelKind::Slack | ChannelKind::Webhook => false,
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -410,11 +410,15 @@ in-memory store, SQLite and Postgres.
 
 34. **Email channels send one `multipart/alternative` message (text and HTML) through the
     configured SMTP relay; a 2xx reply is delivered, a 4xx reply, connection failure or
-    timeout is retryable, and a 5xx reply is permanent.** *Built, switched off*:
-    `notify.email.enabled` is `false` by default and in
-    [`deploy/config.example.toml`](../deploy/config.example.toml).
+    timeout is retryable, and a 5xx reply is permanent. While no SMTP relay is configured,
+    email notifications wait like those of a disabled channel (not claimed, counted as
+    paused) instead of failing.** *Built, switched off*: `notify.email.enabled` is `false` by
+    default and in [`deploy/config.example.toml`](../deploy/config.example.toml).
 
-    Held by [`notify/email.rs`](../crates/blacklister/src/notify/email.rs). Tests:
+    Held by [`notify/email.rs`](../crates/blacklister/src/notify/email.rs) and `PausedKinds`
+    in [`storage/types.rs`](../crates/core/src/storage/types.rs). Tests:
+    storage contract test `outbox_claim_skips_paused_kinds`,
+    `config::tests::engine_config_follows_the_settings`,
     `notify::email::tests::delivers_multipart_text_and_html`,
     `notify::email::tests::transient_replies_are_retryable`,
     `notify::email::tests::permanent_replies_are_permanent`,

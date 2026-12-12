@@ -39,9 +39,9 @@ use super::{
         ChannelPatch, ClaimedNotification, EventFilter, FinalizeRun, ImportOutcome, Lease,
         ListingFilter, ListingState, ListingStats, MarkOutcome, NewApiKey, NewAuditEntry,
         NewChannel, NewNotification, NewRbl, NewScanRun, NewTarget, Notification,
-        NotificationClaim, NotificationDetail, NotificationListFilter, OutboxCounts, ProbeRecord,
-        Rbl, RblFilter, RblHealthUpdate, RblUpdate, RetentionPolicy, RetentionReport, ScanFilter,
-        ScanRun, Target, TargetFilter, TargetPatch, WriteBatch,
+        NotificationClaim, NotificationDetail, NotificationListFilter, OutboxCounts, PausedKinds,
+        ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblUpdate, RetentionPolicy, RetentionReport,
+        ScanFilter, ScanRun, Target, TargetFilter, TargetPatch, WriteBatch,
     },
 };
 use crate::domain::{
@@ -329,13 +329,15 @@ pub trait OutboxRepo: Send + Sync + 'static {
     /// dispatcher, or a send that outlived its claim). Claimed rows become `sending` with
     /// `locked_until = now + lease`, `attempts + 1` and a new claim token, and are returned in
     /// that state, oldest `next_attempt_at` first. Concurrent claims never return the same
-    /// row. Fenced.
+    /// row. Rows of a disabled channel, or of a channel whose kind is in `paused`, are left
+    /// alone. Fenced.
     fn claim_notifications(
         &self,
         epoch: LeaseEpoch,
         limit: u32,
         now: Timestamp,
         lease: Duration,
+        paused: PausedKinds,
     ) -> impl Future<Output = Result<Vec<ClaimedNotification>, StoreError>> + Send;
 
     /// Marks a claimed row `delivered` and records the attempt. [`MarkOutcome::Stale`] (and
@@ -409,8 +411,11 @@ pub trait OutboxRepo: Send + Sync + 'static {
         id: NotificationId,
     ) -> impl Future<Output = Result<NotificationDetail, StoreError>> + Send;
 
-    /// Current gauges.
-    fn outbox_counts(&self) -> impl Future<Output = Result<OutboxCounts, StoreError>> + Send;
+    /// Current gauges; rows of a channel whose kind is in `paused` count as paused.
+    fn outbox_counts(
+        &self,
+        paused: PausedKinds,
+    ) -> impl Future<Output = Result<OutboxCounts, StoreError>> + Send;
 }
 
 /// Notification channels. Secrets pass through as opaque

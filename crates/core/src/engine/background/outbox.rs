@@ -19,9 +19,10 @@
 //! Rows of a disabled channel are not claimed ([`OutboxRepo::claim_notifications`] skips
 //! them, an expired claim included); they keep their attempts and resume once the channel
 //! is enabled again, at the next wake-up or poll. A channel disabled between claim and send
-//! gets its row back through `release_notifications`, without consuming an attempt. Such
-//! rows are counted in `blacklister_outbox_paused` (they are also part of
-//! `blacklister_outbox_pending`).
+//! gets its row back through `release_notifications`, without consuming an attempt. Rows of
+//! a kind this deployment cannot deliver ([`OutboxConfig::paused`]: email without an SMTP
+//! relay) wait the same way. Such rows are counted in `blacklister_outbox_paused` (they are
+//! also part of `blacklister_outbox_pending`).
 //!
 //! Every result is recorded under the [`NotificationClaim`] of the claim it belongs to. A send
 //! can outlive its claim ([`OutboxConfig::claim_lease`]), after which the row is reclaimed and
@@ -243,7 +244,13 @@ impl<D: Deps> Dispatcher<D> {
             .ctx
             .deps
             .store()
-            .claim_notifications(self.session.epoch, limit, now, config.claim_lease)
+            .claim_notifications(
+                self.session.epoch,
+                limit,
+                now,
+                config.claim_lease,
+                config.paused,
+            )
             .await;
         let rows = match claimed {
             Ok(rows) => rows,
@@ -353,7 +360,8 @@ impl<D: Deps> Dispatcher<D> {
     /// Sets `blacklister_outbox_pending`, `blacklister_outbox_dead` and
     /// `blacklister_outbox_paused`.
     async fn update_gauges(&self) {
-        match self.ctx.deps.store().outbox_counts().await {
+        let paused = self.ctx.config.outbox.paused;
+        match self.ctx.deps.store().outbox_counts(paused).await {
             Ok(counts) => {
                 let gauges = &self.ctx.gauges;
                 gauges.set(

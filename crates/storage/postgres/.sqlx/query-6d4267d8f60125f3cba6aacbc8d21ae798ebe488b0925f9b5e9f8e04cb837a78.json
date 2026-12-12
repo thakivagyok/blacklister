@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "WITH due AS (\n                 SELECT id FROM notifications\n                 WHERE ((status = 'pending' AND next_attempt_at <= $1)\n                        OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1)))\n                   AND EXISTS (SELECT FROM channels AS c\n                               WHERE c.id = notifications.channel_id AND c.enabled)\n                 ORDER BY next_attempt_at, id\n                 LIMIT $2\n                 FOR UPDATE SKIP LOCKED\n             )\n             UPDATE notifications AS n\n             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1,\n                 claim_seq = n.claim_seq + 1\n             FROM due\n             WHERE n.id = due.id\n             RETURNING n.id, n.channel_id, n.dedupe_key, n.payload, n.status, n.attempts,\n                       n.next_attempt_at, n.locked_until, n.last_error, n.last_http_status,\n                       n.created_at, n.delivered_at, n.claim_seq",
+  "query": "WITH due AS (\n                 SELECT id FROM notifications\n                 WHERE ((status = 'pending' AND next_attempt_at <= $1)\n                        OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1)))\n                   AND EXISTS (SELECT FROM channels AS c\n                               WHERE c.id = notifications.channel_id AND c.enabled\n                                 AND NOT (c.kind = 'email' AND $4))\n                 ORDER BY next_attempt_at, id\n                 LIMIT $2\n                 FOR UPDATE SKIP LOCKED\n             )\n             UPDATE notifications AS n\n             SET status = 'sending', locked_until = $3, attempts = n.attempts + 1,\n                 claim_seq = n.claim_seq + 1\n             FROM due\n             WHERE n.id = due.id\n             RETURNING n.id, n.channel_id, n.dedupe_key, n.payload, n.status, n.attempts,\n                       n.next_attempt_at, n.locked_until, n.last_error, n.last_http_status,\n                       n.created_at, n.delivered_at, n.claim_seq",
   "describe": {
     "columns": [
       {
@@ -151,7 +151,8 @@
       "Left": [
         "Timestamptz",
         "Int8",
-        "Timestamptz"
+        "Timestamptz",
+        "Bool"
       ]
     },
     "nullable": [
@@ -170,5 +171,5 @@
       false
     ]
   },
-  "hash": "67701c7d1eab93886eaf5e0be61acaa4cf9504abe9d30e8ff4c4300c16bd672a"
+  "hash": "6d4267d8f60125f3cba6aacbc8d21ae798ebe488b0925f9b5e9f8e04cb837a78"
 }

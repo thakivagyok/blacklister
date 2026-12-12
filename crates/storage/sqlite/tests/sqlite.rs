@@ -12,7 +12,7 @@ use blacklister_core::{
     domain::{ChannelId, Cidr, NotificationId},
     storage::{
         ChannelRepo, LEADER_LEASE, LeaseRepo, MaintenanceRepo, NewTarget, OutboxRepo, PageRequest,
-        StoreError, TargetFilter, TargetRepo,
+        PausedKinds, StoreError, TargetFilter, TargetRepo,
     },
     testkit::{
         contract::{at, new_channel, new_notification},
@@ -267,7 +267,13 @@ async fn concurrent_claims_never_return_the_same_row() {
             let mut claimed: Vec<NotificationId> = Vec::new();
             loop {
                 let batch = store
-                    .claim_notifications(epoch, 3, at(1), Duration::from_secs(60))
+                    .claim_notifications(
+                        epoch,
+                        3,
+                        at(1),
+                        Duration::from_secs(60),
+                        PausedKinds::NONE,
+                    )
                     .await
                     .unwrap();
                 if batch.is_empty() {
@@ -285,7 +291,7 @@ async fn concurrent_claims_never_return_the_same_row() {
     assert_eq!(all.len(), ROWS, "rows claimed more than once or lost");
     assert_eq!(distinct.len(), ROWS);
 
-    let counts = first.outbox_counts().await.unwrap();
+    let counts = first.outbox_counts(PausedKinds::NONE).await.unwrap();
     assert_eq!((counts.pending, counts.sending), (0, 120));
     first.close().await;
     second.close().await;

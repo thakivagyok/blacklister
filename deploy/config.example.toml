@@ -101,8 +101,9 @@ max_backoff_secs = 21_600
 allowed_internal_hosts = []
 
 [notify.email]
-# Enable to let channels of kind "email" send. smtp_host, username and from below are
-# examples (no defaults; `from` deliberately so). username needs password or password_file.
+# Enable to let channels of kind "email" send. While disabled, their notifications wait
+# (counted as paused) and are sent once SMTP is enabled. smtp_host, username and from below
+# are examples (no defaults; `from` deliberately so). username needs password or password_file.
 enabled = false
 smtp_host = "smtp.example.org"
 smtp_port = 587

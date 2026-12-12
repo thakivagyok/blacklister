@@ -11,7 +11,7 @@ use crate::{
         AttemptOutcome, AttemptRecord, ClaimToken, ClaimedNotification, DeliveryAttempt,
         LeaseEpoch, MarkOutcome, NewNotification, Notification, NotificationClaim,
         NotificationDetail, NotificationListFilter, NotificationStatus, OutboxCounts, OutboxRepo,
-        Page, PageRequest, StoreError,
+        Page, PageRequest, PausedKinds, StoreError,
     },
 };
 
@@ -86,20 +86,21 @@ impl OutboxRepo for MemoryStore {
         limit: u32,
         now: Timestamp,
         lease: Duration,
+        paused: PausedKinds,
     ) -> Result<Vec<ClaimedNotification>, StoreError> {
         let mut state = self.enter()?;
         state.fence(epoch)?;
         let state = &mut *state;
         let channels = &state.channels;
-        // Rows of a disabled channel wait until it is enabled again.
+        // Rows of a disabled or paused channel wait until it can deliver again.
         let mut due: Vec<&mut Notification> = state
             .notifications
             .values_mut()
             .filter(|row| claimable(row, now))
             .filter(|row| {
-                channels
-                    .get(&row.channel_id)
-                    .is_some_and(|channel| channel.enabled)
+                channels.get(&row.channel_id).is_some_and(|channel| {
+                    channel.enabled && !paused.contains(channel.config.kind())
+                })
             })
             .collect();
         due.sort_by_key(|row| (row.next_attempt_at, row.id));
@@ -280,7 +281,7 @@ impl OutboxRepo for MemoryStore {
         })
     }
 
-    async fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
+    async fn outbox_counts(&self, paused: PausedKinds) -> Result<OutboxCounts, StoreError> {
         let state = self.enter()?;
         let of = |status| {
             count(
@@ -306,10 +307,9 @@ impl OutboxRepo for MemoryStore {
                         )
                     })
                     .filter(|row| {
-                        state
-                            .channels
-                            .get(&row.channel_id)
-                            .is_some_and(|channel| !channel.enabled)
+                        state.channels.get(&row.channel_id).is_some_and(|channel| {
+                            !channel.enabled || paused.contains(channel.config.kind())
+                        })
                     })
                     .count(),
             ),

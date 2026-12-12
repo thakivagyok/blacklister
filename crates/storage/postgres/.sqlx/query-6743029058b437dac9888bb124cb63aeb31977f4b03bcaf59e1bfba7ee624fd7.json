@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT count(*) FILTER (WHERE n.status = 'pending') AS \"pending!\",\n                      count(*) FILTER (WHERE n.status = 'sending') AS \"sending!\",\n                      count(*) FILTER (WHERE n.status = 'dead') AS \"dead!\",\n                      count(*) FILTER (\n                          WHERE n.status IN ('pending', 'sending') AND NOT c.enabled\n                      ) AS \"paused!\"\n               FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id",
+  "query": "SELECT count(*) FILTER (WHERE n.status = 'pending') AS \"pending!\",\n                      count(*) FILTER (WHERE n.status = 'sending') AS \"sending!\",\n                      count(*) FILTER (WHERE n.status = 'dead') AS \"dead!\",\n                      count(*) FILTER (\n                          WHERE n.status IN ('pending', 'sending')\n                            AND (NOT c.enabled OR (c.kind = 'email' AND $1))\n                      ) AS \"paused!\"\n               FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id",
   "describe": {
     "columns": [
       {
@@ -29,7 +29,9 @@
       }
     ],
     "parameters": {
-      "Left": []
+      "Left": [
+        "Bool"
+      ]
     },
     "nullable": [
       null,
@@ -38,5 +40,5 @@
       null
     ]
   },
-  "hash": "6a1b231752938b584f459b65c35b68048ac1101bbfb1d8c1dbc8f5bceded4dd5"
+  "hash": "6743029058b437dac9888bb124cb63aeb31977f4b03bcaf59e1bfba7ee624fd7"
 }

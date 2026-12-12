@@ -137,7 +137,7 @@ pub(crate) async fn get_stats<D: Deps>(
     let store = state.store();
     let (listings, outbox, running, last_completed) = tokio::try_join!(
         store.listing_stats(),
-        store.outbox_counts(),
+        store.outbox_counts(state.config().paused_kinds),
         store.running_runs(),
         store.last_completed_run(),
     )?;

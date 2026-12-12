@@ -142,7 +142,7 @@ Values of `kind`:
 | `blacklister_notifications_total` | counter | `kind`, `status` | Recorded delivery attempts. |
 | `blacklister_outbox_pending` | gauge | none | Notifications waiting for delivery, paused ones included. |
 | `blacklister_outbox_dead` | gauge | none | Notifications that gave up (`dead`). They wait for a manual retry or discard until retention deletes them. |
-| `blacklister_outbox_paused` | gauge | none | Pending or sending notifications of disabled channels. They are delivered once the channel is enabled again. |
+| `blacklister_outbox_paused` | gauge | none | Pending or sending notifications of disabled channels, and of email channels while `notify.email.enabled` is `false`. They are delivered once the channel can send again. |
 | `blacklister_outbox_stale_results_total` | counter | `kind` | Delivery results discarded because another attempt had taken over the claim. |
 
 Values of `kind`: `email`, `slack`, `webhook`, and `unknown` when the channel kind could not be

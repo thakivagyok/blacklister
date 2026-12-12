@@ -27,7 +27,7 @@ use crate::{
         AttemptOutcome, AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelPatch,
         ChannelRepo, LEADER_LEASE, Lease, LeaseEpoch, LeaseRepo, MarkOutcome, NewAuditEntry,
         NewChannel, NewNotification, Notification, NotificationDetail, NotificationStatus,
-        OutboxRepo, PageRequest, StoreError,
+        OutboxRepo, PageRequest, PausedKinds, StoreError,
     },
     testkit::TestDeps,
 };
@@ -470,7 +470,12 @@ async fn deliveries_respect_the_concurrency_limit() {
         ids.push(outbox.enqueue(channel).await);
     }
     tokio::time::sleep(Duration::from_secs(1)).await;
-    let counts = outbox.deps.store.outbox_counts().await.unwrap();
+    let counts = outbox
+        .deps
+        .store
+        .outbox_counts(PausedKinds::NONE)
+        .await
+        .unwrap();
     assert_eq!((counts.sending, counts.pending), (2, 3));
     for id in ids {
         outbox
@@ -622,7 +627,12 @@ async fn disabled_channels_keep_their_notifications_until_re_enabled() {
         (NotificationStatus::Pending, 0, None)
     );
     assert_eq!(outbox.deps.notifier.sent_count(), 0);
-    let counts = outbox.deps.store.outbox_counts().await.unwrap();
+    let counts = outbox
+        .deps
+        .store
+        .outbox_counts(PausedKinds::NONE)
+        .await
+        .unwrap();
     assert_eq!((counts.pending, counts.paused, counts.dead), (1, 1, 0));
 
     let enable = ChannelPatch {
@@ -664,6 +674,7 @@ async fn a_channel_disabled_after_the_claim_gets_its_row_back() {
             10,
             outbox.deps.clock.now(),
             outbox.ctx.config.outbox.claim_lease,
+            PausedKinds::NONE,
         )
         .await
         .unwrap();
@@ -724,6 +735,7 @@ async fn a_late_result_does_not_overwrite_a_newer_claim() {
             10,
             outbox.deps.clock.now(),
             Duration::from_hours(1),
+            PausedKinds::NONE,
         )
         .await
         .unwrap();
@@ -775,7 +787,13 @@ async fn an_expired_claim_of_a_crashed_dispatcher_is_reclaimed() {
     let claimed = outbox
         .deps
         .store
-        .claim_notifications(outbox.session.epoch, 10, claimed_at, claim_lease)
+        .claim_notifications(
+            outbox.session.epoch,
+            10,
+            claimed_at,
+            claim_lease,
+            PausedKinds::NONE,
+        )
         .await
         .unwrap();
     assert_eq!(claimed.len(), 1);
@@ -932,7 +950,12 @@ async fn test_channel_sends_directly() {
         &sent[0].notification.payload.data,
         NotificationData::Test(message) if message.channel_id == channel
     ));
-    let counts = outbox.deps.store.outbox_counts().await.unwrap();
+    let counts = outbox
+        .deps
+        .store
+        .outbox_counts(PausedKinds::NONE)
+        .await
+        .unwrap();
     assert_eq!((counts.pending, counts.sending, counts.dead), (0, 0, 0));
 
     let unknown =
@@ -1007,7 +1030,16 @@ async fn janitor_drops_dead_notifications_after_their_retention() {
         outbox.deps.store.get_notification(id).await,
         Err(StoreError::NotFound { .. })
     ));
-    assert_eq!(outbox.deps.store.outbox_counts().await.unwrap().dead, 0);
+    assert_eq!(
+        outbox
+            .deps
+            .store
+            .outbox_counts(PausedKinds::NONE)
+            .await
+            .unwrap()
+            .dead,
+        0
+    );
 }
 
 #[tokio::test(start_paused = true)]

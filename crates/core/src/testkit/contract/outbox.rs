@@ -10,11 +10,11 @@ use super::{
 use crate::{
     domain::{ChannelId, ListingStatus, NotificationId, ScanCounters, ScanStatus, ScanTrigger},
     storage::{
-        AttemptOutcome, AuditFilter, ChannelPatch, ClaimToken, ClaimedNotification,
+        AttemptOutcome, AuditFilter, ChannelConfig, ChannelPatch, ClaimToken, ClaimedNotification,
         DeliveryAttempt, EventFilter, FinalizeRun, LEADER_LEASE, Lease, LeaseEpoch, MarkOutcome,
         NewAuditEntry, NewNotification, Notification, NotificationClaim, NotificationListFilter,
-        NotificationStatus, OutboxCounts, PageRequest, RetentionPolicy, RetentionReport,
-        ScanFilter, Store, StoreError, TargetFilter,
+        NotificationStatus, OutboxCounts, PageRequest, PausedKinds, RetentionPolicy,
+        RetentionReport, ScanFilter, Store, StoreError, TargetFilter,
     },
 };
 
@@ -79,7 +79,7 @@ async fn claim<S: Store>(
     now: i64,
 ) -> Vec<ClaimedNotification> {
     store
-        .claim_notifications(epoch, limit, at(now), LOCK)
+        .claim_notifications(epoch, limit, at(now), LOCK, PausedKinds::NONE)
         .await
         .unwrap()
 }
@@ -426,7 +426,10 @@ pub async fn outbox_discard_dead<S: Store>(store: &S) {
         store.discard_notification(id).await,
         Err(StoreError::NotFound { .. })
     );
-    assert_eq!(store.outbox_counts().await.unwrap().dead, 0);
+    assert_eq!(
+        store.outbox_counts(PausedKinds::NONE).await.unwrap().dead,
+        0
+    );
 
     // Pending and sending rows are not dead.
     assert_matches!(
@@ -663,7 +666,7 @@ pub async fn outbox_claim_skips_disabled_channels<S: Store>(store: &S) {
         (NotificationStatus::Sending, 1)
     );
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts {
             pending: 1,
             sending: 2,
@@ -687,7 +690,10 @@ pub async fn outbox_claim_skips_disabled_channels<S: Store>(store: &S) {
         ..ChannelPatch::default()
     };
     store.update_channel(paused, enable, at(300)).await.unwrap();
-    assert_eq!(store.outbox_counts().await.unwrap().paused, 0);
+    assert_eq!(
+        store.outbox_counts(PausedKinds::NONE).await.unwrap().paused,
+        0
+    );
     let resumed = claim(store, epoch, 10, 300).await;
     assert_eq!(claimed_ids(&resumed), vec![rows[0].id, rows[1].id]);
     assert_eq!(
@@ -697,6 +703,50 @@ pub async fn outbox_claim_skips_disabled_channels<S: Store>(store: &S) {
             .collect::<Vec<_>>(),
         vec![2, 1]
     );
+}
+
+/// Rows of a paused kind (email without an SMTP relay) are not claimed and count as paused,
+/// like rows of a disabled channel; other kinds are unaffected. Without the pause they are
+/// claimed with their attempts untouched.
+pub async fn outbox_claim_skips_paused_kinds<S: Store>(store: &S) {
+    let epoch = leader(store).await;
+    let mut email = new_channel("mail");
+    email.config = ChannelConfig::Email {
+        to: vec!["ops@example.org".to_owned()],
+        subject_prefix: None,
+    };
+    let email = store.create_channel(email, at(0)).await.unwrap().id;
+    let webhook = store
+        .create_channel(new_channel("hook"), at(0))
+        .await
+        .unwrap()
+        .id;
+    let mail = new_notification(email, "k0", at(1));
+    let hook = new_notification(webhook, "k0", at(2));
+    assert!(store.enqueue_notification(mail.clone()).await.unwrap());
+    assert!(store.enqueue_notification(hook.clone()).await.unwrap());
+
+    let paused = PausedKinds { email: true };
+    let claimed = store
+        .claim_notifications(epoch, 10, at(10), LOCK, paused)
+        .await
+        .unwrap();
+    assert_eq!(claimed_ids(&claimed), vec![hook.id]);
+    let counts = store.outbox_counts(paused).await.unwrap();
+    assert_eq!((counts.pending, counts.paused), (1, 1));
+    assert_eq!(
+        store.outbox_counts(PausedKinds::NONE).await.unwrap().paused,
+        0
+    );
+    let waiting = row(store, mail.id).await;
+    assert_eq!(
+        (waiting.status, waiting.attempts),
+        (NotificationStatus::Pending, 0)
+    );
+
+    let resumed = claim(store, epoch, 10, 20).await;
+    assert_eq!(claimed_ids(&resumed), vec![mail.id]);
+    assert_eq!(resumed[0].notification.attempts, 1);
 }
 
 /// Suppressed rows never move.
@@ -734,7 +784,7 @@ pub async fn outbox_suppressed_never_claimed<S: Store>(store: &S) {
     );
     assert_eq!(store.get_notification(new.id).await.unwrap(), before);
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts::default()
     );
 }
@@ -742,7 +792,7 @@ pub async fn outbox_suppressed_never_claimed<S: Store>(store: &S) {
 /// The gauges count pending, sending and dead rows.
 pub async fn outbox_counts<S: Store>(store: &S) {
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts::default()
     );
     let epoch = leader(store).await;
@@ -753,7 +803,7 @@ pub async fn outbox_counts<S: Store>(store: &S) {
     };
     store.enqueue_notification(suppressed).await.unwrap();
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts {
             pending: 4,
             sending: 0,
@@ -765,7 +815,7 @@ pub async fn outbox_counts<S: Store>(store: &S) {
     let claimed = claim(store, epoch, 3, 10).await;
     assert_eq!(claimed_ids(&claimed), ids_of(&rows[..3]));
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts {
             pending: 1,
             sending: 3,
@@ -785,7 +835,7 @@ pub async fn outbox_counts<S: Store>(store: &S) {
             .await,
     );
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts {
             pending: 1,
             sending: 1,
@@ -805,7 +855,7 @@ pub async fn outbox_counts<S: Store>(store: &S) {
             .await,
     );
     assert_eq!(
-        store.outbox_counts().await.unwrap(),
+        store.outbox_counts(PausedKinds::NONE).await.unwrap(),
         OutboxCounts {
             pending: 2,
             sending: 0,
@@ -1277,7 +1327,7 @@ pub async fn retention_notifications<S: Store>(store: &S) {
     };
     let claim_one = async |now| {
         let claimed = store
-            .claim_notifications(epoch, 10, now, LOCK)
+            .claim_notifications(epoch, 10, now, LOCK, PausedKinds::NONE)
             .await
             .unwrap();
         assert_eq!(claimed.len(), 1);

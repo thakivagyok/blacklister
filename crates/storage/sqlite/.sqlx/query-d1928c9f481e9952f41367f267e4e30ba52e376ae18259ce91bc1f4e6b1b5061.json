@@ -1,6 +1,6 @@
 {
   "db_name": "SQLite",
-  "query": "UPDATE notifications\n               SET status = 'sending', locked_until = ?2, attempts = attempts + 1,\n                   claim_seq = claim_seq + 1\n               WHERE id IN (\n                   SELECT id FROM notifications\n                   WHERE ((status = 'pending' AND next_attempt_at <= ?1)\n                          OR (status = 'sending'\n                              AND (locked_until IS NULL OR locked_until <= ?1)))\n                     AND channel_id IN (SELECT id FROM channels WHERE enabled = 1)\n                   ORDER BY next_attempt_at, id\n                   LIMIT ?3)\n               RETURNING id AS \"id!\", channel_id AS \"channel_id!\", dedupe_key AS \"dedupe_key!\",\n                         payload AS \"payload!\", status AS \"status!\", attempts AS \"attempts!\",\n                         next_attempt_at AS \"next_attempt_at!: Ts\",\n                         locked_until AS \"locked_until: Ts\", last_error, last_http_status,\n                         created_at AS \"created_at!: Ts\", delivered_at AS \"delivered_at: Ts\",\n                         claim_seq AS \"claim_seq!\"",
+  "query": "UPDATE notifications\n               SET status = 'sending', locked_until = ?2, attempts = attempts + 1,\n                   claim_seq = claim_seq + 1\n               WHERE id IN (\n                   SELECT id FROM notifications\n                   WHERE ((status = 'pending' AND next_attempt_at <= ?1)\n                          OR (status = 'sending'\n                              AND (locked_until IS NULL OR locked_until <= ?1)))\n                     AND channel_id IN (SELECT id FROM channels\n                                        WHERE enabled = 1 AND NOT (kind = 'email' AND ?4))\n                   ORDER BY next_attempt_at, id\n                   LIMIT ?3)\n               RETURNING id AS \"id!\", channel_id AS \"channel_id!\", dedupe_key AS \"dedupe_key!\",\n                         payload AS \"payload!\", status AS \"status!\", attempts AS \"attempts!\",\n                         next_attempt_at AS \"next_attempt_at!: Ts\",\n                         locked_until AS \"locked_until: Ts\", last_error, last_http_status,\n                         created_at AS \"created_at!: Ts\", delivered_at AS \"delivered_at: Ts\",\n                         claim_seq AS \"claim_seq!\"",
   "describe": {
     "columns": [
       {
@@ -148,7 +148,7 @@
       }
     ],
     "parameters": {
-      "Right": 3
+      "Right": 4
     },
     "nullable": [
       false,
@@ -166,5 +166,5 @@
       false
     ]
   },
-  "hash": "67f499665b7b3f0feda53c58124d2ce30add1290e6a9f00eede2ef08f949e1a2"
+  "hash": "d1928c9f481e9952f41367f267e4e30ba52e376ae18259ce91bc1f4e6b1b5061"
 }

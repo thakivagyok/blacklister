@@ -16,9 +16,9 @@ use blacklister_core::{
         ListingState, ListingStats, MaintenanceRepo, MarkOutcome, NewApiKey, NewAuditEntry,
         NewChannel, NewNotification, NewRbl, NewScanRun, NewTarget, Notification,
         NotificationClaim, NotificationDetail, NotificationListFilter, OutboxCounts, OutboxRepo,
-        Page, PageRequest, ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblRepo, RblUpdate,
-        RetentionPolicy, RetentionReport, ScanFilter, ScanRepo, ScanRun, StateRepo, StoreError,
-        Target, TargetFilter, TargetPatch, TargetRepo, WriteBatch,
+        Page, PageRequest, PausedKinds, ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblRepo,
+        RblUpdate, RetentionPolicy, RetentionReport, ScanFilter, ScanRepo, ScanRun, StateRepo,
+        StoreError, Target, TargetFilter, TargetPatch, TargetRepo, WriteBatch,
     },
 };
 use jiff::Timestamp;
@@ -328,6 +328,7 @@ delegate_to_backend! {
             limit: u32,
             now: Timestamp,
             lease: Duration,
+            paused: PausedKinds,
         ) -> Result<Vec<ClaimedNotification>, StoreError>;
         fn mark_delivered(
             &self,
@@ -354,7 +355,7 @@ delegate_to_backend! {
             -> Result<Page<Notification>, StoreError>;
         fn get_notification(&self, id: NotificationId)
             -> Result<NotificationDetail, StoreError>;
-        fn outbox_counts(&self) -> Result<OutboxCounts, StoreError>;
+        fn outbox_counts(&self, paused: PausedKinds) -> Result<OutboxCounts, StoreError>;
     }
 
     impl ChannelRepo {

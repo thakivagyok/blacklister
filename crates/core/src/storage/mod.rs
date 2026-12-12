@@ -24,8 +24,8 @@ pub use self::{
         ListingCount, ListingFilter, ListingSort, ListingState, ListingStats, MarkOutcome,
         NewApiKey, NewAuditEntry, NewChannel, NewNotification, NewRbl, NewScanRun, NewTarget,
         Notification, NotificationClaim, NotificationDetail, NotificationListFilter,
-        NotificationStatus, OutboxCounts, ProbeRecord, Rbl, RblFilter, RblHealthUpdate, RblSource,
-        RblUpdate, RetentionPolicy, RetentionReport, ScanFilter, ScanRun, ScanScope, Scope,
-        SecretEnvelope, Target, TargetFilter, TargetPatch, WriteBatch,
+        NotificationStatus, OutboxCounts, PausedKinds, ProbeRecord, Rbl, RblFilter,
+        RblHealthUpdate, RblSource, RblUpdate, RetentionPolicy, RetentionReport, ScanFilter,
+        ScanRun, ScanScope, Scope, SecretEnvelope, Target, TargetFilter, TargetPatch, WriteBatch,
     },
 };

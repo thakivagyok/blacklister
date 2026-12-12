@@ -15,7 +15,7 @@ use blacklister_core::{
     },
     engine::EngineHandle,
     ports::{Clock, Deps},
-    storage::KeyRepo,
+    storage::{KeyRepo, PausedKinds},
 };
 use ipnet::IpNet;
 use jiff::Timestamp;
@@ -97,6 +97,8 @@ pub(crate) struct ApiConfig {
     pub(crate) sse_progress_interval: Duration,
     /// How often idle rate limit buckets are pruned and key usage is flushed.
     pub(crate) maintenance_interval: Duration,
+    /// Channel kinds this deployment cannot deliver, counted as paused in `/stats`.
+    pub(crate) paused_kinds: PausedKinds,
 }
 
 impl Default for ApiConfig {
@@ -115,6 +117,7 @@ impl Default for ApiConfig {
             sse_keep_alive: Duration::from_secs(15),
             sse_progress_interval: Duration::from_millis(500),
             maintenance_interval: Duration::from_mins(1),
+            paused_kinds: PausedKinds::NONE,
         }
     }
 }

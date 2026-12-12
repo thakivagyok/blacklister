@@ -203,6 +203,7 @@ fn secrets_are_read_from_files() {
             config.database.url.expose(),
             "postgres://blacklister:pw@db/blacklister"
         );
+        assert!(!config.engine_config().outbox.paused.email);
         let email = config.notify.email.unwrap();
         let credentials = email.credentials.unwrap();
         assert_eq!(credentials.username, "blacklister");
@@ -427,6 +428,9 @@ fn engine_config_follows_the_settings() {
         assert_eq!(engine.outbox.backoff.max_attempts, 5);
         assert_eq!(engine.outbox.backoff.cap, Duration::from_hours(1));
         assert_eq!(engine.retention.events, Duration::from_hours(240));
+        // No `[notify.email]`: email notifications wait instead of failing.
+        assert!(engine.outbox.paused.email);
+        assert!(crate::wiring::api::api_config(&config).paused_kinds.email);
         Ok(())
     });
 }

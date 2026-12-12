@@ -8,7 +8,7 @@ use blacklister_core::{
         AttemptOutcome, AttemptRecord, ClaimToken, ClaimedNotification, DeliveryAttempt,
         LeaseEpoch, MarkOutcome, NewNotification, Notification, NotificationClaim,
         NotificationDetail, NotificationListFilter, NotificationStatus, OutboxCounts, OutboxRepo,
-        Page, PageRequest, StoreError,
+        Page, PageRequest, PausedKinds, StoreError,
     },
 };
 use jiff::Timestamp;
@@ -263,15 +263,17 @@ impl OutboxRepo for SqliteStore {
         limit: u32,
         now: Timestamp,
         lease: Duration,
+        paused: PausedKinds,
     ) -> Result<Vec<ClaimedNotification>, StoreError> {
         let locked_until = Ts(plus(now, lease));
+        let email_paused = paused.email;
         let now = Ts(now);
         let limit = i64::from(limit);
         let mut tx = self.write().await?;
         fence(&mut tx, epoch).await?;
         // A lease `UPDATE ... RETURNING`: due pending rows, and sending rows whose claim
         // expired (a crashed dispatcher), of enabled channels only: rows of a disabled
-        // channel wait for it. The write lock serializes concurrent claims.
+        // channel, or of a paused kind, wait. The write lock serializes concurrent claims.
         let rows = sqlx::query_as!(
             ClaimedRow,
             r#"UPDATE notifications
@@ -282,7 +284,8 @@ impl OutboxRepo for SqliteStore {
                    WHERE ((status = 'pending' AND next_attempt_at <= ?1)
                           OR (status = 'sending'
                               AND (locked_until IS NULL OR locked_until <= ?1)))
-                     AND channel_id IN (SELECT id FROM channels WHERE enabled = 1)
+                     AND channel_id IN (SELECT id FROM channels
+                                        WHERE enabled = 1 AND NOT (kind = 'email' AND ?4))
                    ORDER BY next_attempt_at, id
                    LIMIT ?3)
                RETURNING id AS "id!", channel_id AS "channel_id!", dedupe_key AS "dedupe_key!",
@@ -294,6 +297,7 @@ impl OutboxRepo for SqliteStore {
             now,
             locked_until,
             limit,
+            email_paused,
         )
         .fetch_all(&mut *tx)
         .await
@@ -531,13 +535,16 @@ impl OutboxRepo for SqliteStore {
         })
     }
 
-    async fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
+    async fn outbox_counts(&self, paused: PausedKinds) -> Result<OutboxCounts, StoreError> {
+        let email_paused = paused.email;
         let groups = sqlx::query!(
             r#"SELECT n.status AS "status!", COUNT(*) AS "count!: i64",
-                      COALESCE(SUM(c.enabled = 0), 0) AS "paused!: i64"
+                      COALESCE(SUM(c.enabled = 0 OR (c.kind = 'email' AND ?1)), 0)
+                          AS "paused!: i64"
                FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id
                WHERE n.status IN ('pending', 'sending', 'dead')
-               GROUP BY n.status"#
+               GROUP BY n.status"#,
+            email_paused
         )
         .fetch_all(&self.reader)
         .await

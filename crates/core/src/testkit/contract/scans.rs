@@ -21,7 +21,8 @@ use crate::{
         BatchOutcome, ClaimToken, EventFilter, FinalizeRun, LeaseEpoch, ListingCount,
         ListingFilter, ListingSort, ListingState, ListingStats, MarkOutcome, NewNotification,
         NewTarget, NotificationClaim, NotificationListFilter, NotificationStatus, PageRequest,
-        RblHealthUpdate, ScanFilter, ScanRun, Store, StoreError, TargetPatch, WriteBatch,
+        PausedKinds, RblHealthUpdate, ScanFilter, ScanRun, Store, StoreError, TargetPatch,
+        WriteBatch,
     },
 };
 
@@ -941,7 +942,7 @@ pub async fn fencing_without_lease<S: Store>(store: &S) {
     );
     fenced(
         store
-            .claim_notifications(epoch, 10, at(1), LEASE_TTL)
+            .claim_notifications(epoch, 10, at(1), LEASE_TTL, PausedKinds::NONE)
             .await
             .map(drop),
     );
@@ -1057,7 +1058,7 @@ pub async fn fencing_stale_epoch_outbox<S: Store>(store: &S) {
     store.enqueue_notification(first.clone()).await.unwrap();
     store.enqueue_notification(second.clone()).await.unwrap();
     let claimed = store
-        .claim_notifications(old, 10, at(2), LEASE_TTL)
+        .claim_notifications(old, 10, at(2), LEASE_TTL, PausedKinds::NONE)
         .await
         .unwrap();
     assert_eq!(claimed.len(), 1);
@@ -1076,7 +1077,7 @@ pub async fn fencing_stale_epoch_outbox<S: Store>(store: &S) {
     };
     fenced(
         store
-            .claim_notifications(old, 10, at(300), LEASE_TTL)
+            .claim_notifications(old, 10, at(300), LEASE_TTL, PausedKinds::NONE)
             .await
             .map(drop),
     );

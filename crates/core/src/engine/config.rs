@@ -9,7 +9,7 @@ use uuid::Uuid;
 use super::schedule::ScanSchedule;
 use crate::{
     domain::{BackoffPolicy, DEFAULT_RECHECK_DELAY, MassClearConfig},
-    storage::RetentionPolicy,
+    storage::{PausedKinds, RetentionPolicy},
 };
 
 /// Limits of scheduled-scan DNS lookups.
@@ -128,6 +128,8 @@ pub struct OutboxConfig {
     pub max_concurrency: usize,
     /// Retry policy (full jitter, 6 hour cap, 12 attempts).
     pub backoff: BackoffPolicy,
+    /// Channel kinds that cannot be delivered here; their notifications wait.
+    pub paused: PausedKinds,
 }
 
 impl Default for OutboxConfig {
@@ -138,6 +140,7 @@ impl Default for OutboxConfig {
             claim_lease: Duration::from_mins(2),
             max_concurrency: 4,
             backoff: BackoffPolicy::default(),
+            paused: PausedKinds::NONE,
         }
     }
 }

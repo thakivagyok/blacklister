@@ -51,7 +51,7 @@ questions are in [clarifications](clarifications.md); what the system must do is
 | 11 | Licensing note for Spamhaus | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Spamhaus licensing for commercial monitoring). |
 | 12 | Upgrade to axum 0.9 once released | P3 | `POST-RELEASE` | ⬜ | Decision [0001](decisions.md#0001-write-the-service-in-rust-on-plain-axum) keeps the `serve` wiring in one module for this. |
 | 13 | Give `blacklister check` an exit code that clap does not use | P2 | `NOW` | ✅ | `check` exits 3 when listed and 4 when nothing is listed but a lookup failed; 1 stays the generic error and 2 clap's usage error (§69). |
-| 14 | Pause email notifications while SMTP is not configured | P2 | `NOW` | ⬜ | With `notify.email.enabled = false`, enabled email channels still get notifications, which fail permanently and go `dead` instead of waiting like disabled channels. |
+| 14 | Pause email notifications while SMTP is not configured | P2 | `NOW` | ✅ | With `notify.email.enabled = false`, email notifications are not claimed and count as paused, like those of a disabled channel (§34). |
 | 15 | Test the global and per-RBL concurrency limits directly | P3 | `NOW` | ⬜ | Only `rate_limiter_spaces_slots_evenly` covers that requirement today. |
 | 16 | Count lease release, metrics listener and pool close in the shutdown budget | P3 | `NOW` | ⬜ | The configuration check covers HTTP drain, DNS, writer and outbox only. |
 | 17 | Keep the Spamhaus DQS key out of zone names | P1 | `NOW` | ✅ | The zone is `zen.dq.spamhaus.net`; the DNS adapter adds the key on the wire only, and a zone with a key in it is rejected (§76). A new key keeps the same zone. |

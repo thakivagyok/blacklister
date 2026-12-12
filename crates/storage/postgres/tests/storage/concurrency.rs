@@ -7,7 +7,7 @@ use blacklister_core::{
     domain::{NotificationId, ScanTrigger},
     storage::{
         ChannelRepo as _, LEADER_LEASE, LeaseEpoch, LeaseRepo as _, MaintenanceRepo as _,
-        OutboxRepo as _, ScanRepo as _, StoreError, WriteBatch,
+        OutboxRepo as _, PausedKinds, ScanRepo as _, StoreError, WriteBatch,
     },
     testkit::contract::{
         LEASE_TTL, acquire_leader, at, new_channel, new_notification, new_scan_run,
@@ -62,7 +62,7 @@ async fn concurrent_claims_never_return_the_same_row() {
             let mut claimed: Vec<NotificationId> = Vec::new();
             loop {
                 let batch = store
-                    .claim_notifications(epoch, 7, at(1), Duration::from_mins(5))
+                    .claim_notifications(epoch, 7, at(1), Duration::from_mins(5), PausedKinds::NONE)
                     .await
                     .unwrap();
                 if batch.is_empty() {
@@ -80,7 +80,14 @@ async fn concurrent_claims_never_return_the_same_row() {
         }
     }
     assert_eq!(seen.len(), ROWS);
-    assert_eq!(store.outbox_counts().await.unwrap().sending, ROWS as u64);
+    assert_eq!(
+        store
+            .outbox_counts(PausedKinds::NONE)
+            .await
+            .unwrap()
+            .sending,
+        ROWS as u64
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -136,7 +143,7 @@ async fn writes_of_a_deposed_leader_are_fenced() {
         fenced.clone()
     );
     assert_eq!(
-        old.claim_notifications(old_epoch, 10, at(32), LEASE_TTL)
+        old.claim_notifications(old_epoch, 10, at(32), LEASE_TTL, PausedKinds::NONE)
             .await
             .map(|_| ()),
         fenced.clone()

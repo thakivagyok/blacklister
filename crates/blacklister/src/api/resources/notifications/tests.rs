@@ -10,7 +10,7 @@ use blacklister_core::{
     },
     storage::{
         AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelRepo, LEADER_LEASE, LeaseRepo,
-        MarkOutcome, NewChannel, NewNotification, OutboxRepo, PageRequest,
+        MarkOutcome, NewChannel, NewNotification, OutboxRepo, PageRequest, PausedKinds,
     },
 };
 use serde_json::json;
@@ -76,7 +76,13 @@ async fn kill_due(app: &TestApp) {
         .unwrap();
     let claimed = app
         .store()
-        .claim_notifications(lease.epoch, 100, now, Duration::from_secs(30))
+        .claim_notifications(
+            lease.epoch,
+            100,
+            now,
+            Duration::from_secs(30),
+            PausedKinds::NONE,
+        )
         .await
         .unwrap();
     for notification in claimed {
@@ -302,7 +308,14 @@ async fn discard_deletes_dead_notifications_only() {
         .send()
         .await
         .assert_status(StatusCode::NOT_FOUND);
-    assert_eq!(app.store().outbox_counts().await.unwrap().dead, 0);
+    assert_eq!(
+        app.store()
+            .outbox_counts(PausedKinds::NONE)
+            .await
+            .unwrap()
+            .dead,
+        0
+    );
 
     let audit = app
         .store()

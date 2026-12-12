@@ -12,9 +12,9 @@ use crate::{
     storage::{
         ApiKeyPatch, AuditFilter, ChannelConfig, ChannelPatch, Cursor, EventFilter, ImportOutcome,
         ListingFilter, ListingSort, MarkOutcome, NewAuditEntry, NewChannel, NewRbl, NewTarget,
-        NotificationListFilter, NotificationStatus, PageRequest, RblFilter, RblHealthUpdate,
-        RblSource, RblUpdate, ScanFilter, Scope, SecretEnvelope, Store, StoreError, Target,
-        TargetFilter, TargetPatch,
+        NotificationListFilter, NotificationStatus, PageRequest, PausedKinds, RblFilter,
+        RblHealthUpdate, RblSource, RblUpdate, ScanFilter, Scope, SecretEnvelope, Store,
+        StoreError, Target, TargetFilter, TargetPatch,
     },
 };
 
@@ -955,7 +955,7 @@ pub async fn channels_delete_cascades<S: Store>(store: &S) {
         assert!(store.enqueue_notification(new.clone()).await.unwrap());
     }
     let claimed = store
-        .claim_notifications(epoch, 10, at(2), super::LEASE_TTL)
+        .claim_notifications(epoch, 10, at(2), super::LEASE_TTL, PausedKinds::NONE)
         .await
         .unwrap();
     assert_eq!(claimed.len(), 1);
@@ -988,7 +988,14 @@ pub async fn channels_delete_cascades<S: Store>(store: &S) {
     assert_eq!(left.items.len(), 1);
     assert_eq!(left.items[0].id, other.id);
     assert_eq!(left.items[0].status, NotificationStatus::Pending);
-    assert_eq!(store.outbox_counts().await.unwrap().pending, 1);
+    assert_eq!(
+        store
+            .outbox_counts(PausedKinds::NONE)
+            .await
+            .unwrap()
+            .pending,
+        1
+    );
 }
 
 // ---------------------------------------------------------------------------------------------

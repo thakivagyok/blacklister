@@ -45,6 +45,7 @@ pub(crate) fn api_config(config: &Config) -> ApiConfig {
             max_qps: rbl.max_qps,
             max_concurrency: rbl.max_concurrency,
         },
+        paused_kinds: config.notify.paused_kinds(),
         ..ApiConfig::default()
     }
 }

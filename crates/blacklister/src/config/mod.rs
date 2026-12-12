@@ -28,7 +28,7 @@ use std::{
 use blacklister_core::{
     domain::{BackoffPolicy, CidrLimits, MassClearConfig},
     engine::{CircuitBreakerConfig, DnsConfig, EngineConfig, OutboxConfig, ScanSchedule},
-    storage::RetentionPolicy,
+    storage::{PausedKinds, RetentionPolicy},
 };
 use ipnet::IpNet;
 
@@ -269,6 +269,16 @@ pub(crate) struct ObservabilitySettings {
     pub(crate) log_level: String,
 }
 
+impl NotifySettings {
+    /// Channel kinds this deployment cannot deliver: email without `notify.email`. Their
+    /// notifications wait instead of failing.
+    pub(crate) const fn paused_kinds(&self) -> PausedKinds {
+        PausedKinds {
+            email: self.email.is_none(),
+        }
+    }
+}
+
 impl Config {
     /// Loads and validates the configuration from `sources`.
     pub(crate) fn load(sources: &Sources) -> Result<Self, ConfigError> {
@@ -300,6 +310,7 @@ impl Config {
             },
             outbox: OutboxConfig {
                 backoff: self.notify.backoff,
+                paused: self.notify.paused_kinds(),
                 ..OutboxConfig::default()
             },
             retention: self.retention,
