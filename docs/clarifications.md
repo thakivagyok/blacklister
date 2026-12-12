@@ -1,7 +1,7 @@
 # Pending clarifications
 
 Questions waiting on a person: the owner's answer, or an artifact only someone outside this
-repository can produce. **1 is open.**
+repository can produce. **None is open.**
 
 | The blocker is | Lives in |
 |---|---|
@@ -36,26 +36,11 @@ repository can produce. **1 is open.**
 - 2026-12-12: *Spamhaus licensing for commercial monitoring* closed. Answer: keep ZEN enabled
   and document the terms. Decision
   [0016](decisions.md#0016-spamhaus-zen-stays-enabled-by-default-with-its-terms-documented).
+- 2026-12-12: *Release automation credentials* closed. Answer: a GitHub App, and squash merges
+  with the PR title only. Decision
+  [0017](decisions.md#0017-release-automation-authenticates-as-a-github-app); the setup is
+  go-live item 3.
 
 ## Open questions
 
-### [2026-12-12] Release automation credentials
-
-**Context:** `.github/workflows/release.yml` runs release-plz with a GitHub App token, which
-needs the repository variable `RELEASE_APP_ID` and the secret `RELEASE_APP_PRIVATE_KEY`.
-Decision [0010](decisions.md#0010-enforce-conventional-commits-and-forbid-co-authored-by-trailers)
-also relies on the repository squash-merging with the pull request title only. Neither can be
-set from inside the repository.
-
-**Options:**
-
-1. Create a GitHub App for this repository, install it, and set the variable and secret.
-2. Use a fine-grained personal access token instead, accepting that release pull requests are
-   then authored by a person and do not trigger other workflows the same way.
-
-**Question for the owner:** Which credentials should release automation use, and is the
-squash-merge setting in place?
-
-**What answering it unblocks:** The first release pull request and the first signed image.
-
-**Answer:**
+None.

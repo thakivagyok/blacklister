@@ -40,7 +40,7 @@ questions are in [clarifications](clarifications.md); what the system must do is
 |---|---|---|---|---|---|
 | 1 | Push `feat/rust-rewrite` and open the pull request to `main` | P0 | `DECIDE-FIRST` | ⬜ | Waits on the owner's go-ahead. |
 | 2 | First green run of `ci.yml` on GitHub Actions | P0 | `PRE-RELEASE` | ⬜ | Every gate passes locally with `just ci`; the hosted runners, caches and tool installs are untested. |
-| 3 | Release credentials and squash-merge setting | P0 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Release automation credentials). |
+| 3 | Release credentials and squash-merge setting | P0 | `PRE-RELEASE` | ⬜ | Decided: a GitHub App (decision [0017](decisions.md#0017-release-automation-authenticates-as-a-github-app)). Create it with Contents and Pull requests read and write, install it on this repository only, set `RELEASE_APP_ID` and `RELEASE_APP_PRIVATE_KEY`. Allow squash merges only, with the PR title as commit title and an empty body. |
 | 4 | First release pull request from release-plz, tag and signed multi-arch image | P0 | `PRE-RELEASE` | ⬜ | Depends on 2 and 3. Then run the cosign command from the README against the published image. |
 | 5 | Deliver email through a real SMTP server | P1 | `PRE-RELEASE` | ⬜ | Email delivery is covered by tests against a fake SMTP server only. Check STARTTLS and implicit TLS, authentication, and a permanent 5xx becoming `dead`. |
 | 6 | Run the compose stack on a Linux host | P1 | `PRE-RELEASE` | ⬜ | Smoke-tested on macOS (OrbStack) only, for SQLite and Postgres. Check secret file permissions and the unbound container on a real Linux Docker host. |

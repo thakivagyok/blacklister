@@ -39,6 +39,7 @@ are not proposed again as new ideas. What the system must do today is in
 | [0014](#0014-allowlisted-internal-webhook-receivers-may-use-plain-http) | Allowlisted internal webhook receivers may use plain http | Accepted, built |
 | [0015](#0015-the-compose-stack-publishes-metrics-on-the-host-loopback-interface) | The compose stack publishes metrics on the host loopback interface | Accepted, built |
 | [0016](#0016-spamhaus-zen-stays-enabled-by-default-with-its-terms-documented) | Spamhaus ZEN stays enabled by default, with its terms documented | Accepted, built |
+| [0017](#0017-release-automation-authenticates-as-a-github-app) | Release automation authenticates as a GitHub App | Accepted, not built |
 
 ---
 
@@ -757,3 +758,40 @@ for their own servers qualify for free use.
 ### When to revisit
 
 If Spamhaus changes its terms, or blacklister is offered as a hosted service.
+
+---
+
+## 0017. Release automation authenticates as a GitHub App
+
+**Status:** Accepted, not built · **Date:** 2026-12-12 · **Decided by:** thakivagyok
+
+### Context
+
+release-plz needs a token other than `GITHUB_TOKEN`: events created with `GITHUB_TOKEN` start no
+other workflows, so the release pull request would get no CI and the tag would build no image.
+The release workflow already expects a GitHub App (`RELEASE_APP_ID`,
+`RELEASE_APP_PRIVATE_KEY`). Raised as *clarification [2026-12-12] (Release automation
+credentials)*; the owner asked for a recommendation and took it.
+
+### Decision
+
+Release automation uses a GitHub App installed on this repository only, with Contents and Pull
+requests read and write. The repository allows squash merges only, with the pull request title
+as the commit title and an empty body, as decision
+[0010](#0010-enforce-conventional-commits-and-forbid-co-authored-by-trailers) requires.
+
+### Rejected: a fine-grained personal access token
+
+It is tied to the owner's account, lives for months instead of an hour, and release pull
+requests would be authored by a person.
+
+### Consequences
+
+- Creating the App, installing it and setting the variable and secret are manual steps in
+  GitHub (go-live item 3).
+- On 2026-12-12 the repository still allowed merge commits and rebase merges and built squash
+  commits from the commit messages, which can carry `Co-authored-by` trailers.
+
+### When to revisit
+
+If release-plz or GitHub offers a token that starts workflows without an App.
