@@ -1,3 +1,5 @@
+> **Legacy document.** This guide describes the original NestJS/TypeScript implementation, which is being replaced by the Rust rewrite (see [docs/rust-rewrite-plan.md](rust-rewrite-plan.md) and the [README](../README.md)). It stays here until the cutover and is removed with the TypeScript code.
+
 # Usage Guide - Blacklister IP Monitoring Application
 
 This guide provides detailed instructions on how to install, configure, and run the Blacklister application, both locally and using Docker.

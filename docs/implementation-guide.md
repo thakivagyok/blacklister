@@ -1,3 +1,5 @@
+> **Legacy document.** This guide describes the original NestJS/TypeScript implementation, which is being replaced by the Rust rewrite (see [docs/rust-rewrite-plan.md](rust-rewrite-plan.md) and the [README](../README.md)). It stays here until the cutover and is removed with the TypeScript code.
+
 # Implementation Guide - Blacklister IP Monitoring Application
 
 This guide provides a deeper dive into specific implementation details of the Blacklister application, focusing on RBL (Real-time Blackhole List) resolver strategies and RBL profiles. This is intended for developers looking to understand or extend these core functionalities.

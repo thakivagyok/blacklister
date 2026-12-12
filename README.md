@@ -1,138 +1,204 @@
-# Blacklister - IP Monitoring Application
+# blacklister
 
-Blacklister is an application designed to monitor IP addresses and ranges against Real-time Blackhole Lists (RBLs). It provides scheduled scans, a Just-In-Time (JIT) API for on-demand checks, and notifications for changes in IP listing status.
+[![CI](https://github.com/thakivagyok/blacklister/actions/workflows/ci.yml/badge.svg)](https://github.com/thakivagyok/blacklister/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/thakivagyok/blacklister?sort=semver)](https://github.com/thakivagyok/blacklister/releases)
+[![Image](https://img.shields.io/badge/ghcr.io-blacklister-blue?logo=docker)](https://github.com/thakivagyok/blacklister/pkgs/container/blacklister)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-## Key Features
+A DNSBL monitor for IP addresses and CIDR ranges. It scans your addresses against
+real-time blocklists on a schedule, tells you when one is listed or cleared, and is
+built to be trusted: a lookup error is never mistaken for "clean", and an alert that
+failed to send is retried instead of forgotten.
 
-* Scheduled monitoring of configured IP addresses and CIDR ranges.
-* Flexible RBL checking based on configurable "Interpretation Profiles".
-* JIT API endpoint for on-demand IP blacklist checks.
-* Notifications for newly listed or cleared IPs (configurable via Notifme, e.g., Email, Slack).
-* Persistence of blacklist status and history using Prisma with SQLite.
+Written in Rust (edition 2024, stable toolchain). One static binary, SQLite by default
+or Postgres for multiple replicas, container image signed and scanned.
 
-## Detailed Documentation
+> This is a ground-up rewrite of the earlier NestJS version. See
+> [Migrating from the NestJS version](#migrating-from-the-nestjs-version) and
+> [docs/rust-rewrite-plan.md](docs/rust-rewrite-plan.md) for why it is a redesign and
+> not a port.
 
-For more detailed information, please refer to:
+## What it does
 
-* **[Usage Guide (docs/usage-guide.md)](docs/usage-guide.md):** Comprehensive instructions on installation, configuration (local and Docker), and running the application.
-* **[Implementation Guide (docs/implementation-guide.md)](docs/implementation-guide.md):** In-depth details on RBL resolver strategies and RBL profiles for developers.
+- Monitors IPv4/IPv6 addresses and CIDR ranges against a curated, health-checked catalog
+  of RBL zones (Spamhaus ZEN, Barracuda, SpamCop, DroneBL, Mailspike, and more); zones
+  are editable at runtime.
+- Classifies every DNS answer strictly (listed, not listed, or an error with a reason)
+  and verifies each zone with RFC 5782 test points, so a resolver that answers NXDOMAIN
+  for everything is detected rather than reported as a clean bill of health.
+- Tracks state per (IP, RBL) with flap damping: errors never change state, and
+  clears need confirmation while new listings alert immediately.
+- Notifies through email, Slack and signed webhooks ([Standard Webhooks](https://www.standardwebhooks.com)),
+  using a transactional outbox with retries, backoff and dead-letter handling.
+- Exposes a REST API (OpenAPI 3.1 and a Scalar UI at `/docs`), a Server-Sent Events
+  stream for live scan progress, Prometheus metrics and health endpoints.
 
-## Prerequisites
+## Why a rewrite
 
-* Node.js (LTS version recommended, e.g., v18, v20)
-* pnpm (This project uses pnpm for package management)
+The previous implementation had design-level defects: any DNS answer that was not
+`127.0.0.x` counted as clean (so Spamhaus was silently "clean" behind 8.8.8.8), state
+was committed before the notification was sent, and one failing RBL could keep an IP
+listed forever. The full review is in [docs/rust-rewrite-plan.md](docs/rust-rewrite-plan.md);
+the decisions that came out of it are recorded in [docs/adr](docs/adr).
 
-## Installation
+## Quick start
 
-1. Clone the repository:
+Requires Docker with the compose plugin.
 
-    ```bash
-    git clone <repository-url>
-    cd blacklister
-    ```
+```sh
+git clone https://github.com/thakivagyok/blacklister && cd blacklister
 
-2. Install dependencies:
+cp deploy/config.example.toml deploy/config.toml
+mkdir -p deploy/secrets && (umask 077
+  openssl rand -base64 32 > deploy/secrets/pepper
+  openssl rand -base64 32 > deploy/secrets/encryption_key
+  : > deploy/secrets/postgres_password)
 
-    ```bash
-    pnpm install
-    ```
+docker compose -f deploy/compose.yaml up -d
+
+# Create the first admin API key (shown once)
+docker compose -f deploy/compose.yaml exec blacklister \
+  blacklister keys create --scope admin --name bootstrap
+```
+
+Then add a target and look at the result:
+
+```sh
+export BLK=blk_...   # the key printed above
+curl -H "Authorization: Bearer $BLK" -H 'Content-Type: application/json' \
+  -d '{"cidr":"203.0.113.0/28","labels":["mail"]}' http://127.0.0.1:3000/api/v1/targets
+curl -H "Authorization: Bearer $BLK" -X POST http://127.0.0.1:3000/api/v1/scans
+curl -H "Authorization: Bearer $BLK" 'http://127.0.0.1:3000/api/v1/listings?state=listed'
+```
+
+Interactive API docs are at <http://127.0.0.1:3000/docs>. One-off check without the
+server: `blacklister check 127.0.0.2`.
+
+The compose stack contains the service and a private recursive
+[unbound](https://nlnetlabs.nl/projects/unbound/) resolver. A private recursor is
+required in practice: Spamhaus and others refuse or blind public resolvers. From cloud
+egress ranges Spamhaus may still answer error codes; set a free DQS key in `[dns]` there
+(the health check marks the zone `down` if it is needed and missing).
 
 ## Configuration
 
-For detailed configuration instructions, including running with Docker, please see the [Usage Guide (docs/usage-guide.md)](docs/usage-guide.md).
+A TOML file plus `BLACKLISTER_*` environment overrides (`BLACKLISTER_DNS__TIMEOUT_MS=3000`),
+validated at start with all errors reported at once (`blacklister config check`). Secrets
+accept `*_FILE` variants for Docker and Kubernetes secrets. Every option is documented in
+[deploy/config.example.toml](deploy/config.example.toml).
 
-1. **Environment Variables:**
-    Copy the [`.env.example`](.env.example) file to a new file named `.env`:
+| Section | Controls |
+|---|---|
+| `[server]` | listen address, timeouts, body limits, shutdown budget |
+| `[database]` | `sqlite://` or `postgres://` URL, pool size, pre-migration backup |
+| `[dns]` | resolver addresses, timeouts, cache TTL caps, optional Spamhaus DQS key |
+| `[scan]` | cron and timezone, startup scan and catch-up, concurrency, circuit breaker, mass-clear guard |
+| `[notify]`, `[notify.email]` | retry policy, SMTP, outbound SSRF allow-list |
+| `[security]` | API-key pepper, encryption keyring, trusted proxies, rate limits |
+| `[observability]` | metrics address, log format and level |
+| `[retention]` | per-table retention in days |
 
-    ```bash
-    cp .env.example .env
-    ```
+Targets, RBL zones, notification channels and API keys are runtime data managed through
+the API and CLI, not configuration.
 
-    Then, edit the `.env` file to set your specific configurations. At a minimum, you **must** set the `API_KEY`. Other variables have defaults but should be reviewed.
+## API overview
 
-    Key environment variables include:
-    * `API_KEY`: Your secret API key for accessing the JIT API. **This is mandatory.**
-    * `PORT`: Port the application will run on.
-    * `DNS_SERVERS`: Comma-separated list of DNS servers to use for RBL lookups.
-    * `SCAN_CRON_PATTERN`: Cron pattern for scheduled IP scans.
-    * `MONITORED_IPS`: (Recommended) A comma-separated list of IP addresses or CIDR ranges (e.g., `1.2.3.4,192.168.0.0/24`). This variable is the **sole source** for IPs to be monitored by scheduled scans. If this variable is not set or is empty, no IPs will be monitored.
-    * `RBL_DOMAINS_TO_USE`: (Optional) A comma-separated list of RBL domain names (e.g., `zen.spamhaus.org,b.barracudacentral.org`). If set, only these specified RBLs (which must have predefined profiles in `src/config/rbl-profiles.config.ts`) will be active. If not set or empty, all RBL profiles predefined in `src/config/rbl-profiles.config.ts` will be used.
-    * `THROTTLER_WHITELISTED_IPS`: (Optional) A comma-separated list of IP addresses (e.g., `127.0.0.1,::1,192.168.1.100`) that should bypass the API rate limiter. If not set or empty, no IPs are whitelisted.
-    * `NOTIFME_EMAIL_SMTP_HOST`, `NOTIFME_EMAIL_SMTP_USER`, etc.: Credentials for email notifications if used.
+Base path `/api/v1`, JSON in snake_case, errors as `application/problem+json`, cursor
+pagination, bearer-token auth with `read`, `write` and `admin` scopes. The full contract
+is the generated OpenAPI document at `/api/v1/openapi.json`.
 
-2. **Monitored IPs (`src/config/monitored-ips.config.ts`):**
-    The IP addresses and CIDR ranges to be monitored by scheduled scans **must** be provided via the `MONITORED_IPS` environment variable. The `src/config/monitored-ips.config.ts` file defines the configuration structure but does not provide a default list of IPs. If `MONITORED_IPS` is not set or is empty, the application will run, but no IPs will be actively monitored by the scheduler.
+| Resource | Endpoints |
+|---|---|
+| Targets | `GET/POST /targets`, `GET/PATCH/DELETE /targets/{id}`, `POST /targets/import` |
+| Checks (on demand, no state change) | `GET /checks/{ip}`, `POST /checks` |
+| Listings and events | `GET /listings`, `GET /ips/{ip}`, `GET /ips/{ip}/events`, `GET /events` |
+| Scans | `GET/POST /scans`, `GET /scans/{id}`, `POST /scans/{id}/cancel`, `GET /scans/{id}/results`, `GET /scans/{id}/stream` (SSE) |
+| RBLs | `GET/POST /rbls`, `GET/PATCH/DELETE /rbls/{id}`, `GET /rbls/{id}/health`, `POST /rbls/{id}/test` |
+| Notifications | `/channels` (+ `/test`), `GET /notifications`, `POST /notifications/{id}/retry` |
+| API keys | `GET/POST /api-keys`, `GET/PATCH/DELETE /api-keys/{id}`, `GET /me` |
+| Stats and audit | `GET /stats`, `GET /audit-log` (admin) |
+| Operations (unauthenticated) | `/livez`, `/readyz`, `/metrics` (separate listener), `/docs` |
 
-3. **RBL Profiles (`src/config/rbl-profiles.config.ts`):**
-    This file contains a comprehensive list of predefined RBL profiles, each with specific query and interpretation rules for different RBL services. The `RBL_DOMAINS_TO_USE` environment variable allows you to activate a subset of these predefined profiles. Refer to this file to see all available RBLs and their configurations.
+## Architecture
 
-## Running the Application
-
-For detailed instructions on running the application locally and with Docker, refer to the [Usage Guide (docs/usage-guide.md)](docs/usage-guide.md).
-
-* **Development Mode (with auto-reloading):**
-
-    ```bash
-    pnpm start:dev
-    ```
-
-* **Production Mode:**
-    First, build the application:
-
-    ```bash
-    pnpm build
-    ```
-
-    Then, run the built application:
-
-    ```bash
-    pnpm start:prod
-    ```
-
-* **Debugging Mode:**
-
-    ```bash
-    pnpm start:debug
-    ```
-
-## Running Tests
-
-* **Run all tests (unit and integration):**
-
-    ```bash
-    pnpm test
-    ```
-
-* **Run tests with coverage report:**
-
-    ```bash
-    pnpm test:cov
-    ```
-
-* **Run end-to-end (e2e) tests:**
-
-    ```bash
-    pnpm test:e2e
-    ```
-
-## API Usage
-
-The JIT (Just-In-Time) API allows for on-demand blacklist checks.
-
-* **Endpoint:** `GET /api/v1/blacklist-check`
-* **Query Parameter:** `ip=<ip_address>` (e.g., `?ip=1.2.3.4`)
-* **Authentication:** Requires an API key sent in the `X-API-Key` HTTP header. The key must match the `API_KEY` environment variable.
-
-Example request using cURL:
-
-```bash
-curl -H "X-API-Key: your_secret_api_key_here" "http://localhost:3000/api/v1/blacklist-check?ip=8.8.8.8"
+```mermaid
+flowchart LR
+    client([API clients]) --> api
+    subgraph bin["blacklister (binary)"]
+        api[axum API<br/>auth, rate limits, SSE]
+        sched[Scheduler<br/>cron, startup, catch-up]
+        runner[Scan runner<br/>worker pool]
+        writer[State writer<br/>damping, batched tx]
+        outbox[Outbox dispatcher<br/>retries, backoff]
+        prober[Health prober<br/>RFC 5782]
+    end
+    api -- commands --> sched --> runner
+    prober --> runner
+    runner -- observations --> writer
+    writer -- listing_state, events, outbox --> db[(SQLite or Postgres)]
+    outbox --> db
+    runner -- DNS --> unbound[unbound<br/>full recursion] --> rbl[(RBL zones)]
+    outbox --> email[SMTP] & slack[Slack] & hook[Webhooks]
 ```
+
+The domain logic (classification, state machine, damping) is pure code in
+`blacklister-core` and tested without a database or network. Storage is a set of
+repository traits implemented by two separate backend crates, chosen once at startup.
+Details in [ARCHITECTURE.md](ARCHITECTURE.md).
+
+## Development
+
+Toolchain, hooks and the commit conventions are described in
+[CONTRIBUTING.md](CONTRIBUTING.md). The short version:
+
+```sh
+just hooks   # install git hooks (prek)
+just lint    # fmt, clippy -D warnings, typos, TOML format
+just test    # nextest on SQLite and Postgres (testcontainers or DATABASE_URL)
+just ci      # everything CI runs
+```
+
+Quality gates: clippy pedantic with `-D warnings`, `unsafe_code = "forbid"`, no
+`unwrap`/`expect` outside tests, cargo-deny, compile-time checked SQL for both backends
+with offline metadata, coverage reports, Conventional Commits enforced locally and in CI.
+
+## Migrating from the NestJS version
+
+The old state is deliberately not imported (its "clean" results were unreliable); history,
+targets and the API key are.
+
+```sh
+blacklister import-legacy --sqlite old.db \
+  --monitored-ips "$MONITORED_IPS" --rbls "$RBL_DOMAINS_TO_USE" --dry-run
+```
+
+1. Run the import without `--dry-run`: targets come from the old env var, previous
+   listed/not-listed history becomes `legacy` events, and the old `API_KEY` becomes a
+   `checks:run` key named `legacy`.
+2. A mandatory baseline scan establishes state without sending notifications.
+3. Run both versions side by side for a week and compare listings.
+4. `GET /api/v1/check?ip=` and `GET /` keep working for one release with `Deprecation`
+   and `Sunset` headers.
+
+The NestJS code and its [usage guide](docs/usage-guide.md) remain in the repository until
+the cutover. The image name `ghcr.io/thakivagyok/blacklister` is unchanged.
+
+## Releases and supply chain
+
+Releases are cut by release-plz from Conventional Commits and published as
+`ghcr.io/thakivagyok/blacklister:vX.Y.Z` (also `vX.Y`, `vX`, `latest`) for
+`linux/amd64` and `linux/arm64`. Images are built from a static musl binary on
+distroless, carry an SBOM and provenance attestation, are scanned with Grype and signed
+with cosign (keyless):
+
+```sh
+cosign verify ghcr.io/thakivagyok/blacklister:latest \
+  --certificate-identity-regexp '^https://github.com/thakivagyok/blacklister/\.github/workflows/image\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+See [SECURITY.md](SECURITY.md) for the threat model and how to report a vulnerability.
 
 ## License
 
-This project is licensed under the MIT License. See the [LICENSE](LICENSE) file for details.
-
-## Contributing
-
-Contributions are welcome! Please see the (forthcoming) `CONTRIBUTING.md` for guidelines. For now, please ensure any code contributions adhere to the existing linting and formatting standards (`pnpm lint` and `pnpm format`).
+[MIT](LICENSE)
