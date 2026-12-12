@@ -94,3 +94,74 @@ async fn authenticated_operations_document_security_and_shared_errors() {
         }
     }
 }
+
+/// The v1.0 endpoints of plan section 5, as `(method, path)`.
+const PLANNED: &[(&str, &str)] = &[
+    ("GET", "/api/v1/targets"),
+    ("POST", "/api/v1/targets"),
+    ("GET", "/api/v1/targets/{id}"),
+    ("PATCH", "/api/v1/targets/{id}"),
+    ("DELETE", "/api/v1/targets/{id}"),
+    ("POST", "/api/v1/targets/import"),
+    ("GET", "/api/v1/checks/{ip}"),
+    ("POST", "/api/v1/checks"),
+    ("GET", "/api/v1/listings"),
+    ("GET", "/api/v1/ips/{ip}"),
+    ("GET", "/api/v1/ips/{ip}/events"),
+    ("GET", "/api/v1/events"),
+    ("GET", "/api/v1/scans"),
+    ("POST", "/api/v1/scans"),
+    ("GET", "/api/v1/scans/{id}"),
+    ("POST", "/api/v1/scans/{id}/cancel"),
+    ("GET", "/api/v1/scans/{id}/results"),
+    ("GET", "/api/v1/scans/{id}/stream"),
+    ("GET", "/api/v1/rbls"),
+    ("POST", "/api/v1/rbls"),
+    ("GET", "/api/v1/rbls/{id}"),
+    ("PATCH", "/api/v1/rbls/{id}"),
+    ("DELETE", "/api/v1/rbls/{id}"),
+    ("GET", "/api/v1/rbls/{id}/health"),
+    ("POST", "/api/v1/rbls/{id}/test"),
+    ("GET", "/api/v1/channels"),
+    ("POST", "/api/v1/channels"),
+    ("GET", "/api/v1/channels/{id}"),
+    ("PATCH", "/api/v1/channels/{id}"),
+    ("DELETE", "/api/v1/channels/{id}"),
+    ("POST", "/api/v1/channels/{id}/test"),
+    ("GET", "/api/v1/notifications"),
+    ("GET", "/api/v1/notifications/{id}"),
+    ("POST", "/api/v1/notifications/{id}/retry"),
+    ("GET", "/api/v1/api-keys"),
+    ("POST", "/api/v1/api-keys"),
+    ("GET", "/api/v1/api-keys/{id}"),
+    ("PATCH", "/api/v1/api-keys/{id}"),
+    ("DELETE", "/api/v1/api-keys/{id}"),
+    ("GET", "/api/v1/me"),
+    ("GET", "/api/v1/stats"),
+    ("GET", "/api/v1/audit-log"),
+    ("GET", "/livez"),
+    ("GET", "/readyz"),
+    ("GET", "/api/v1/check"),
+    ("GET", "/"),
+];
+
+#[tokio::test]
+async fn every_planned_endpoint_is_documented() {
+    let app = TestApp::new().await;
+    let documented = operations(&document(&app).await);
+    let missing: Vec<_> = PLANNED
+        .iter()
+        .filter(|(method, path)| {
+            !documented
+                .iter()
+                .any(|(m, p)| m.as_str() == *method && p == path)
+        })
+        .collect();
+    assert!(missing.is_empty(), "not documented: {missing:?}");
+    for (method, path) in [("GET", "/api/v1/openapi.json"), ("GET", "/docs")] {
+        app.request(method.parse().unwrap(), path)
+            .send()
+            .await
+            .assert_status(StatusCode::OK);
+    }
+}
