@@ -8,4 +8,12 @@
 database-url-var = "POSTGRES_DATABASE_URL"
 
 [migrate]
-migrations-dir = "migrations"
+# `./` prefix: `sqlx::migrate!()` rejects bare relative names ("paths relative to the current
+# file's directory are not currently supported").
+migrations-dir = "./migrations"
+
+# `timestamptz` columns and parameters use jiff through the `jiff-sqlx` wrapper type; sqlx has
+# no built-in jiff mapping. Arrays are listed separately because the override is by type name.
+[macros.type-overrides]
+"TIMESTAMPTZ" = "jiff_sqlx::Timestamp"
+"TIMESTAMPTZ[]" = "Vec<jiff_sqlx::Timestamp>"
