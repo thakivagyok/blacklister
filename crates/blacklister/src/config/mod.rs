@@ -151,6 +151,15 @@ pub(crate) struct DnsSettings {
     pub(crate) spamhaus_dqs_key: Option<SecretString>,
 }
 
+impl DnsSettings {
+    /// The longest one lookup can take with retries: `timeout × attempts`. The engine
+    /// bounds each lookup by this, not by the per-attempt `timeout`, or a retried query
+    /// would be cut off before its second attempt could answer.
+    pub(crate) fn lookup_deadline(&self) -> Duration {
+        self.timeout.saturating_mul(u32::from(self.attempts.get()))
+    }
+}
+
 /// Defaults for RBLs created without explicit limits.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct RblDefaults {
@@ -281,7 +290,7 @@ impl Config {
             catch_up: self.scan.catch_up,
             dns: DnsConfig {
                 max_concurrency: self.scan.max_concurrency.get(),
-                timeout: self.dns.timeout,
+                timeout: self.dns.lookup_deadline(),
             },
             recheck_delay: self.scan.recheck_delay,
             health_interval: self.scan.health_probe_interval,

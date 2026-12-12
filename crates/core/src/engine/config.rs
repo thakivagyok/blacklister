@@ -18,7 +18,8 @@ pub struct DnsConfig {
     /// Upper bound of in-flight lookups across all RBLs (the global semaphore). Per-RBL
     /// concurrency and QPS come from each [`RblDefinition`](crate::domain::RblDefinition).
     pub max_concurrency: usize,
-    /// Timeout of one lookup; also bounds how long shutdown waits for in-flight DNS.
+    /// Overall deadline of one lookup, retries included (the resolver's per-attempt timeout
+    /// times its attempts); also bounds how long shutdown waits for in-flight DNS.
     pub timeout: Duration,
 }
 
