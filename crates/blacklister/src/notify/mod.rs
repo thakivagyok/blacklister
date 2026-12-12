@@ -51,7 +51,7 @@ pub(crate) enum NotifierBuildError {
     Smtp(#[from] SmtpConfigError),
     /// The HTTP client could not be built.
     #[error("cannot build the outbound HTTP client: {0}")]
-    Http(#[source] reqwest::Error),
+    Http(#[source] http::HttpBuildError),
     /// A built-in template does not compile (a bug).
     #[error(transparent)]
     Template(#[from] TemplateError),

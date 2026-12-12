@@ -94,10 +94,15 @@ impl TestApp {
     /// leads and its startup scan (of no targets) has finished, so no scan is running and
     /// the health prober stays idle for `health_interval`.
     pub(crate) async fn with_engine() -> Self {
+        Self::with_engine_config(EngineConfig::default()).await
+    }
+
+    /// [`Self::with_engine`] with a custom engine configuration.
+    pub(crate) async fn with_engine_config(engine_config: EngineConfig) -> Self {
         let deps = Arc::new(TestDeps::new());
         let engine = Engine::start(
             Arc::clone(&deps),
-            EngineConfig::default(),
+            engine_config,
             CancellationToken::new(),
             TaskTracker::new(),
         );

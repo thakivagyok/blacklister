@@ -380,6 +380,19 @@ impl Default for RawEmail {
     }
 }
 
+/// The forwarding header that trusted proxies put the client address in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub(crate) enum ClientIpHeader {
+    /// `X-Forwarded-For`, walked right to left.
+    #[default]
+    XForwardedFor,
+    /// `Forwarded` (RFC 7239), walked right to left.
+    Forwarded,
+    /// `X-Real-IP`, a single address set by the proxy.
+    XRealIp,
+}
+
 /// `[security]`.
 #[derive(Debug, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
@@ -399,6 +412,8 @@ pub(super) struct RawSecurity {
     #[garde(inner(custom(validate::cidr)))]
     pub(super) trusted_proxies: Vec<String>,
     #[garde(skip)]
+    pub(super) client_ip_header: ClientIpHeader,
+    #[garde(skip)]
     pub(super) allow_private_targets: bool,
     #[garde(range(min = 1))]
     pub(super) rate_limit_per_ip_per_minute: u32,
@@ -406,6 +421,12 @@ pub(super) struct RawSecurity {
     pub(super) rate_limit_per_key_per_minute: u32,
     #[garde(range(min = 1))]
     pub(super) auth_failure_limit_per_minute: u32,
+    #[garde(range(min = 1))]
+    pub(super) legacy_key_failure_limit_per_minute: u32,
+    #[garde(range(min = 32, max = 128))]
+    pub(super) rate_limit_ipv6_prefix_len: u8,
+    #[garde(range(min = 1000, max = 10_000_000))]
+    pub(super) rate_limit_max_tracked_clients: u32,
 }
 
 impl Default for RawSecurity {
@@ -418,10 +439,14 @@ impl Default for RawSecurity {
             encryption_keys: BTreeMap::new(),
             encryption_key_files: BTreeMap::new(),
             trusted_proxies: Vec::new(),
+            client_ip_header: ClientIpHeader::XForwardedFor,
             allow_private_targets: false,
             rate_limit_per_ip_per_minute: 600,
             rate_limit_per_key_per_minute: 1200,
             auth_failure_limit_per_minute: 10,
+            legacy_key_failure_limit_per_minute: 30,
+            rate_limit_ipv6_prefix_len: 64,
+            rate_limit_max_tracked_clients: 100_000,
         }
     }
 }

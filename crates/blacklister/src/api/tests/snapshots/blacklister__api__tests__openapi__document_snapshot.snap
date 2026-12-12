@@ -244,7 +244,7 @@ expression: document(&app).await
             "type": "string"
           },
           "url": {
-            "description": "Webhook: the `https` endpoint. Slack: `\"***\"` (the incoming webhook URL is a secret).",
+            "description": "Webhook: the `https` endpoint, redacted: user info and query (which may carry\ncredentials) are shown as `***`, as in `https://***@hooks.example.com/hook?***`.\nSlack: `\"***\"` (the incoming webhook URL is a secret).",
             "example": "https://hooks.example.com/blacklister",
             "type": [
               "string",
@@ -524,7 +524,7 @@ expression: document(&app).await
             "additionalProperties": {
               "$ref": "#/components/schemas/RefusalCodeDto"
             },
-            "description": "Codes meaning \"refused\" (default: `127.255.255.0/24` is an unspecified refusal).",
+            "description": "Codes meaning \"refused\", checked before `listed_codes`. The conventional refusal range\n`127.255.255.0/24` is always included (as an unspecified refusal unless given here\nwith another meaning) and cannot be removed: an answer in it is never a listing.",
             "propertyNames": {
               "type": "string"
             },
@@ -1633,14 +1633,20 @@ expression: document(&app).await
             "minimum": 0,
             "type": "integer"
           },
+          "paused": {
+            "description": "Pending or sending notifications of disabled channels: kept, and delivered once the\nchannel is enabled again.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
           "pending": {
-            "description": "Waiting for delivery.",
+            "description": "Waiting for delivery (paused ones included).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
           },
           "sending": {
-            "description": "Being delivered.",
+            "description": "Being delivered (paused ones included).",
             "format": "int64",
             "minimum": 0,
             "type": "integer"
@@ -1649,7 +1655,8 @@ expression: document(&app).await
         "required": [
           "pending",
           "sending",
-          "dead"
+          "dead",
+          "paused"
         ],
         "type": "object"
       },
@@ -1886,7 +1893,7 @@ expression: document(&app).await
                   "type": "string"
                 },
                 "url": {
-                  "description": "Webhook: the `https` endpoint. Slack: `\"***\"` (the incoming webhook URL is a secret).",
+                  "description": "Webhook: the `https` endpoint, redacted: user info and query (which may carry\ncredentials) are shown as `***`, as in `https://***@hooks.example.com/hook?***`.\nSlack: `\"***\"` (the incoming webhook URL is a secret).",
                   "example": "https://hooks.example.com/blacklister",
                   "type": [
                     "string",
@@ -2714,7 +2721,7 @@ expression: document(&app).await
             ]
           },
           "retry_after": {
-            "description": "Seconds to wait before retrying, for rate limiting and saturation problems (also sent\nas `Retry-After`).",
+            "description": "Seconds to wait before retrying, for rate limiting, saturation and `not-leader`\nproblems (also sent as `Retry-After`).",
             "format": "int64",
             "minimum": 0,
             "type": [
@@ -3737,7 +3744,7 @@ expression: document(&app).await
         "description": "A scan to start. Every field is optional, and so is the body itself.",
         "properties": {
           "baseline": {
-            "description": "Run a baseline scan: establish listing state without notifying (default `false`).",
+            "description": "Run a baseline scan: establish listing state without notifying (default `false`).\nRequires the `admin` scope, because a baseline silently absorbs listings that would\notherwise be reported.",
             "type": "boolean"
           },
           "rbl_ids": {
@@ -3865,7 +3872,7 @@ expression: document(&app).await
             ]
           },
           "url": {
-            "description": "Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint.",
+            "description": "Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint, complete (the\nredacted form returned by the API is rejected).",
             "type": [
               "string",
               "null"
@@ -3907,7 +3914,7 @@ expression: document(&app).await
             "additionalProperties": {
               "$ref": "#/components/schemas/RefusalCodeDto"
             },
-            "description": "New error codes (replaces the table).",
+            "description": "New error codes (replaces the table; `127.255.255.0/24` is always kept).",
             "propertyNames": {
               "type": "string"
             },
@@ -4948,7 +4955,7 @@ expression: document(&app).await
             ]
           }
         ],
-        "summary": "Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.",
+        "summary": "Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.\nEnabling a disabled channel delivers the notifications it kept while disabled.",
         "tags": [
           "channels"
         ]
@@ -6734,7 +6741,7 @@ expression: document(&app).await
         ]
       },
       "post": {
-        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`. Scans run on the leader replica only.",
+        "description": "Answers as soon as the run exists; follow it with `GET /scans/{id}` or the\n`/scans/{id}/stream` event stream. Scans never overlap or queue: while one is running the\nanswer is `409` naming it in `scan_id`.\n\nScans run on the leader replica only. With several replicas behind a load balancer, a\nfollower answers `503` with the `not-leader` problem and `Retry-After` (seconds); retry,\nideally through the balancer so that another replica can take the request.\n\n`write` starts ordinary scans; a baseline scan (`\"baseline\": true`), which records the\ncurrent state without notifying, needs `admin`. Both are written to the audit log\n(`scan.trigger`, `scan.baseline`).",
         "operationId": "trigger_scan",
         "requestBody": {
           "content": {
@@ -6821,7 +6828,17 @@ expression: document(&app).await
                 }
               }
             },
-            "description": "Not the leader, shutting down or engine unavailable"
+            "description": "Not the leader (`not-leader`, with `Retry-After`), shutting down or engine unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying (`not-leader`)",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -6976,7 +6993,17 @@ expression: document(&app).await
                 }
               }
             },
-            "description": "Not the leader or engine unavailable"
+            "description": "Not the leader (`not-leader`, with `Retry-After`) or engine unavailable",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying (`not-leader`)",
+                "schema": {
+                  "format": "int64",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              }
+            }
           }
         },
         "security": [

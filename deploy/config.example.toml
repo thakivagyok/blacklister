@@ -95,6 +95,7 @@ max_concurrency = 8
 max_attempts = 12
 max_backoff_secs = 21_600
 # Outbound requests (Slack, webhooks) must be https and may only reach public addresses.
+# Their host names are resolved through the [dns] resolvers (never /etc/hosts).
 # Hosts listed here bypass the SSRF guard (internal receivers).
 allowed_internal_hosts = []
 
@@ -126,16 +127,34 @@ active_pepper = "p1"
 # remove the old id.
 active_encryption_key = "k1"
 
-# Reverse proxies whose Forwarded / X-Forwarded-For headers are trusted. Empty means
-# the socket peer address is always the client address.
+# Reverse proxies whose forwarding header is trusted. Empty means the socket peer address
+# is always the client address.
 trusted_proxies = []
+# The one header a trusted proxy puts the client address in; every other forwarding header
+# is ignored. "x-forwarded-for" (default; nginx $proxy_add_x_forwarded_for, Traefik,
+# HAProxy option forwardfor) and "forwarded" (RFC 7239, only if the proxy appends to it)
+# are walked right to left skipping trusted hops; "x-real-ip" is a single address the proxy
+# overwrites. Pick the header your proxy writes: most proxies pass a client-supplied
+# Forwarded header through untouched.
+client_ip_header = "x-forwarded-for"
 # Private, loopback and reserved targets are rejected unless this is true (tests only).
 allow_private_targets = false
 # Per-replica request budgets.
 rate_limit_per_ip_per_minute = 600
 rate_limit_per_key_per_minute = 1200
-# Failed authentications are charged to a stricter per-IP bucket.
+# Failed authentications are charged to a stricter bucket: per client for legacy and
+# malformed credentials, per client and key id for well-formed blk_ tokens (so a valid key
+# still works from an address shared with someone who keeps failing).
 auth_failure_limit_per_minute = 10
+# Failed attempts with the legacy API_KEY, all clients together. Once exhausted, legacy
+# keys are refused everywhere until the budget refills (blk_ keys are unaffected).
+legacy_key_failure_limit_per_minute = 30
+# IPv6 clients are rate limited per prefix of this length (32-128); a host usually owns a
+# whole /64.
+rate_limit_ipv6_prefix_len = 64
+# Most clients tracked per bucket family between prunes (1000-10000000). Beyond that, new
+# clients share one overflow bucket, so memory stays bounded under address spraying.
+rate_limit_max_tracked_clients = 100000
 
 [security.pepper_files]
 p1 = "/run/secrets/pepper"

@@ -150,10 +150,55 @@ pub(crate) fn security_headers() -> Vec<(HeaderName, HeaderValue)> {
     ]
 }
 
-/// Content security policy of the Scalar documentation page, which loads its script from
-/// jsDelivr and uses inline configuration.
-pub(crate) const DOCS_CSP: &str = "default-src 'none'; \
-     script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; \
-     style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net https://fonts.googleapis.com; \
-     font-src 'self' data: https://cdn.jsdelivr.net https://fonts.gstatic.com; \
-     img-src 'self' data: https:; connect-src 'self'; frame-ancestors 'none'";
+/// The Scalar bundle URL: an exact version of `@scalar/api-reference`, never `latest`.
+macro_rules! scalar_script {
+    () => {
+        "https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.88.0/dist/browser/standalone.js"
+    };
+}
+
+/// Subresource integrity hash of [`scalar_script!`]. To upgrade Scalar, change the version
+/// and recompute it from the downloaded file:
+/// `curl -sS <url> | openssl dgst -sha384 -binary | openssl base64 -A`.
+macro_rules! scalar_integrity {
+    () => {
+        "sha384-EqxZbpc6fWzLoOtNJjm24j61zNQ6Rx5036TDFn84mI+ScgpUOYBghjuYMGddOviy"
+    };
+}
+
+/// The Scalar page (a `utoipa-scalar` template: `$title` and `$spec` are filled in).
+///
+/// The document is embedded as JSON (not executed), the configuration is a data attribute,
+/// and the only script is the pinned bundle, checked with SRI: no inline script, no
+/// `latest` tag, no requests to Scalar's hosted proxy (`proxyUrl` empty) or telemetry.
+pub(crate) const DOCS_HTML: &str = concat!(
+    r#"<!doctype html>
+<html>
+<head>
+    <title>$title</title>
+    <meta charset="utf-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1"/>
+</head>
+<body>
+<script id="api-reference" type="application/json" data-configuration='{"proxyUrl":"","telemetry":false,"showDeveloperTools":"never"}'>
+$spec
+</script>
+<script src=""#,
+    scalar_script!(),
+    r#"" integrity=""#,
+    scalar_integrity!(),
+    r#"" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+</body>
+</html>
+"#
+);
+
+/// Content security policy of the Scalar documentation page: scripts only from the pinned
+/// bundle URL, styles inline (Scalar injects them), system fonts, no remote images, and
+/// requests only to this origin.
+pub(crate) const DOCS_CSP: &str = concat!(
+    "default-src 'none'; script-src ",
+    scalar_script!(),
+    "; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data:; \
+     connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+);

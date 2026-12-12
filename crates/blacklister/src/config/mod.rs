@@ -34,7 +34,7 @@ use ipnet::IpNet;
 
 pub(crate) use self::{
     load::{ConfigError, Sources, listen_address},
-    raw::{LogFormat, SmtpTls},
+    raw::{ClientIpHeader, LogFormat, SmtpTls},
     secret::SecretString,
     validate::DatabaseKind,
 };
@@ -242,16 +242,24 @@ pub(crate) struct SecuritySettings {
     pub(crate) peppers: PepperRing,
     /// Channel-secret encryption keys; the active one seals new secrets.
     pub(crate) encryption_keys: EncryptionKeyring,
-    /// Reverse proxies whose forwarding headers are trusted.
+    /// Reverse proxies whose forwarding header is trusted.
     pub(crate) trusted_proxies: Vec<IpNet>,
+    /// The one forwarding header read from trusted proxies.
+    pub(crate) client_ip_header: ClientIpHeader,
     /// Accept private and reserved targets (tests only).
     pub(crate) allow_private_targets: bool,
     /// Requests per minute per client address.
     pub(crate) rate_limit_per_ip_per_minute: NonZeroU32,
     /// Requests per minute per API key.
     pub(crate) rate_limit_per_key_per_minute: NonZeroU32,
-    /// Failed authentications per minute per client address.
+    /// Failed authentications per minute per client (and key id for `blk_` tokens).
     pub(crate) auth_failure_limit_per_minute: NonZeroU32,
+    /// Failed legacy-key authentications per minute, all clients together.
+    pub(crate) legacy_key_failure_limit_per_minute: NonZeroU32,
+    /// IPv6 clients are counted per prefix of this length.
+    pub(crate) rate_limit_ipv6_prefix_len: u8,
+    /// Most clients each rate limit bucket family tracks.
+    pub(crate) rate_limit_max_tracked_clients: NonZeroUsize,
 }
 
 /// Logs and metrics.

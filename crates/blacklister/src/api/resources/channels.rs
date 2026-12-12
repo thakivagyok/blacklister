@@ -3,6 +3,11 @@
 //! Secret material (the Slack webhook URL and the `whsec_` signing secrets of a webhook) is
 //! sealed with the channel id as associated data before it reaches storage, and is never
 //! returned: responses show `"***"` in its place.
+//!
+//! A generic webhook URL is stored as configuration, but it may still carry credentials
+//! (`https://user:token@host/...`) or a token in its query, so responses and audit entries
+//! show it redacted: scheme, host, port and path, with any user info and the whole query
+//! replaced by `***` ([`redact_url`]). Delivery uses the stored URL.
 
 use std::net::IpAddr;
 
@@ -33,6 +38,48 @@ use crate::api::{
 
 /// Shown instead of a secret that is set.
 const MASK: &str = "***";
+
+/// A webhook URL for display: scheme, host, port and path; user info, query and fragment
+/// replaced by [`MASK`]. A URL that does not parse is masked entirely.
+///
+/// `https://user:token@hooks.example.com/hook?key=abc` becomes
+/// `https://***@hooks.example.com/hook?***`.
+pub(crate) fn redact_url(url: &str) -> String {
+    let Ok(parsed) = reqwest::Url::parse(url) else {
+        return MASK.to_owned();
+    };
+    let Some(host) = parsed.host_str() else {
+        return MASK.to_owned();
+    };
+    let mut out = format!("{}://", parsed.scheme());
+    if !parsed.username().is_empty() || parsed.password().is_some() {
+        out.push_str(MASK);
+        out.push('@');
+    }
+    out.push_str(host);
+    if let Some(port) = parsed.port() {
+        out.push(':');
+        out.push_str(&port.to_string());
+    }
+    out.push_str(parsed.path());
+    if parsed.query().is_some() {
+        out.push('?');
+        out.push_str(MASK);
+    }
+    if parsed.fragment().is_some() {
+        out.push('#');
+        out.push_str(MASK);
+    }
+    out
+}
+
+/// Whether `url` looks like the output of [`redact_url`] (masked user info or query), which
+/// a client must not send back as the new URL.
+fn is_redacted(url: &str) -> bool {
+    reqwest::Url::parse(url).is_ok_and(|parsed| {
+        parsed.username() == MASK || parsed.query() == Some(MASK) || parsed.fragment() == Some(MASK)
+    })
+}
 /// Longest display name.
 const MAX_NAME_LEN: usize = 100;
 /// Most email recipients.
@@ -140,7 +187,9 @@ pub(crate) struct ChannelDto {
     to: Option<Vec<String>>,
     /// Email: prefix of the subject line.
     subject_prefix: Option<String>,
-    /// Webhook: the `https` endpoint. Slack: `"***"` (the incoming webhook URL is a secret).
+    /// Webhook: the `https` endpoint, redacted: user info and query (which may carry
+    /// credentials) are shown as `***`, as in `https://***@hooks.example.com/hook?***`.
+    /// Slack: `"***"` (the incoming webhook URL is a secret).
     #[schema(example = "https://hooks.example.com/blacklister")]
     url: Option<String>,
     /// Webhook: whether the endpoint may resolve to a non-global address.
@@ -175,7 +224,13 @@ impl From<Channel> for ChannelDto {
             ChannelConfig::Webhook {
                 url,
                 allow_internal,
-            } => (None, None, Some(url), Some(allow_internal), masked()),
+            } => (
+                None,
+                None,
+                Some(redact_url(&url)),
+                Some(allow_internal),
+                masked(),
+            ),
         };
         Self {
             id: channel.id,
@@ -352,6 +407,13 @@ fn validate_url(url: &str, allow_internal: bool, pointer: &str, errors: &mut Vec
         ));
         return;
     };
+    if is_redacted(url) {
+        errors.push(FieldError::body(
+            pointer,
+            "this is a redacted URL as returned by the API; send the complete URL",
+        ));
+        return;
+    }
     if allow_internal {
         return;
     }
@@ -578,7 +640,8 @@ pub(crate) struct UpdateChannel {
     #[serde(default)]
     #[schema(value_type = Option<String>)]
     subject_prefix: Patch<String>,
-    /// Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint.
+    /// Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint, complete (the
+    /// redacted form returned by the API is rejected).
     url: Option<String>,
     /// Webhook: new internal-address flag.
     allow_internal: Option<bool>,
@@ -693,6 +756,7 @@ impl UpdateChannel {
 }
 
 /// Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.
+/// Enabling a disabled channel delivers the notifications it kept while disabled.
 #[utoipa::path(
     patch,
     path = "/api/v1/channels/{id}",
@@ -715,8 +779,17 @@ pub(crate) async fn update_channel<D: Deps>(
     let current = state.store().get_channel(id).await?;
     let patch = input.into_patch(&state, &current)?;
     let secret_changed = patch.secret.is_some();
+    let was_enabled = current.enabled;
     let before = ChannelDto::from(current);
     let after = ChannelDto::from(state.store().update_channel(id, patch, state.now()).await?);
+    // Notifications queued while the channel was disabled are delivered now, not at the
+    // dispatcher's next poll.
+    if !was_enabled
+        && after.enabled
+        && let Ok(engine) = state.engine()
+    {
+        engine.wake_outbox();
+    }
     audit(
         &state,
         auth.principal(),
