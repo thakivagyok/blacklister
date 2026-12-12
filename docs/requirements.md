@@ -935,22 +935,23 @@ in-memory store, SQLite and Postgres.
     Held by [`scripts/no-coauthor.sh`](../scripts/no-coauthor.sh), [`cog.toml`](../cog.toml),
     [`prek.toml`](../prek.toml) and the commits job of [CI](../.github/workflows/ci.yml).
 
-75. **Releases are cut automatically from Conventional Commits: a release PR keeps the version
-    and changelog, merging it tags the release, and the tag builds the image.** *Partly
-    built*: the workflow exists but cannot run until its credentials exist (see the
-    limitation below).
+75. **Releases use calendar versions `vYYYY.M.N` (UTC, `N` counting releases within the
+    month) and are cut by hand from the Release workflow on `main`, which tags the commit,
+    publishes the GitHub release with notes from the Conventional Commits since the previous
+    release, and builds the image for that version. The binary, the `User-Agent` of outbound
+    requests and the OpenAPI document report the version; local builds report the crate
+    version with `-dev`.** *Built*.
 
-    Held by [`.github/workflows/release.yml`](../.github/workflows/release.yml) and
-    [`release-plz.toml`](../release-plz.toml).
+    Held by [`.github/workflows/release.yml`](../.github/workflows/release.yml),
+    [`.github/workflows/image.yml`](../.github/workflows/image.yml), `VERSION` in
+    [`main.rs`](../crates/blacklister/src/main.rs) and
+    [`deploy/Dockerfile`](../deploy/Dockerfile). Test:
+    `api::tests::openapi::document_snapshot`. Decision
+    [0018](decisions.md#0018-releases-use-calendar-versions-and-are-cut-by-hand-with-the-built-in-token).
 
 ## Current known limitations
 
-- **Releases cannot be cut yet.** Falls short of §75. The release workflow needs a GitHub App
-  (`RELEASE_APP_CLIENT_ID`, `RELEASE_APP_PRIVATE_KEY`) that does not exist yet, so no
-  release PR, tag or published image is produced; until it exists, the release jobs are
-  skipped. Decided in
-  [0017](decisions.md#0017-release-automation-authenticates-as-a-github-app); the setup is
-  [go-live](go-live.md) item 3.
+None.
 
 ### Remediated (archive)
 

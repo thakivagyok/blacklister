@@ -107,7 +107,7 @@ impl Default for HttpConfig {
             connect_timeout: DEFAULT_CONNECT_TIMEOUT,
             request_timeout: DEFAULT_REQUEST_TIMEOUT,
             allowlist: Allowlist::default(),
-            user_agent: concat!("blacklister/", env!("CARGO_PKG_VERSION")).to_owned(),
+            user_agent: format!("blacklister/{}", crate::VERSION),
         }
     }
 }

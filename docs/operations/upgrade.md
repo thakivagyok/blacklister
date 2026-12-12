@@ -8,13 +8,15 @@ deployment from [deploy.md](deploy.md).
 ## Image tags
 
 Releases are published to `ghcr.io/thakivagyok/blacklister` for `linux/amd64` and
-`linux/arm64`. Each release tag `vX.Y.Z` gets these image tags:
+`linux/arm64`. Versions are calendar versions `vYYYY.M.N` in UTC: `v2026.12.0` is the first
+release of December 2026, `v2026.12.1` the next one that month. A version number says when a
+release was made, not how much it changed; read the release notes before you upgrade. Each
+release gets these image tags:
 
 | Tag | Points to |
 |---|---|
-| `vX.Y.Z` | Exactly that release. |
-| `vX.Y` | The latest patch release of that minor version. |
-| `vX` | The latest release of that major version. Not published for `v0.x` releases. |
+| `vYYYY.M.N` | Exactly that release. |
+| `vYYYY.M` | The latest release of that month. |
 | `latest` | The latest release. |
 | `sha-<short commit>` | The build of one commit. |
 
@@ -22,7 +24,7 @@ The compose file uses `ghcr.io/thakivagyok/blacklister:${BLACKLISTER_VERSION:-la
 exact release in production so that an unplanned pull cannot upgrade you:
 
 ```sh
-export BLACKLISTER_VERSION=vX.Y.Z
+export BLACKLISTER_VERSION=v2026.12.0
 ```
 
 Release notes are on the [releases page](https://github.com/thakivagyok/blacklister/releases).
@@ -55,7 +57,7 @@ tag.
    or removed key stops the new release at start:
 
    ```sh
-   BLACKLISTER_VERSION=vX.Y.Z docker compose -f deploy/compose.yaml run --rm --no-deps \
+   BLACKLISTER_VERSION=v2026.12.0 docker compose -f deploy/compose.yaml run --rm --no-deps \
      blacklister config check
    ```
 
@@ -69,7 +71,7 @@ tag.
 1. Set the release and pull it:
 
    ```sh
-   export BLACKLISTER_VERSION=vX.Y.Z
+   export BLACKLISTER_VERSION=v2026.12.0
    docker compose -f deploy/compose.yaml pull blacklister
    ```
 

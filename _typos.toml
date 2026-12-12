@@ -2,7 +2,6 @@
 extend-exclude = [
   "Cargo.lock",
   "**/.sqlx/*.json",
-  "CHANGELOG.md",
 ]
 
 [default]

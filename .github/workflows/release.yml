@@ -1,84 +1,86 @@
 name: Release
 
-# release-plz keeps a release PR open on main (version bump + CHANGELOG.md from Conventional
-# Commits). Merging it makes the `release` job create the vX.Y.Z tag and GitHub release; the
-# tag then triggers image.yml.
+# Cuts a release by hand: Actions → Release → Run workflow, on main.
 #
-# Required setup (once):
-#   - A GitHub App installed on this repository with Contents and Pull requests
-#     (read and write) permissions. Store its client ID in the repository variable
-#     RELEASE_APP_CLIENT_ID and its private key in the secret RELEASE_APP_PRIVATE_KEY.
-#     Until the variable is set, both jobs are skipped instead of failing.
-#   - Why an App token and not GITHUB_TOKEN: events created with GITHUB_TOKEN do not start
-#     other workflows, so the release PR would get no CI and the tag would never build the
-#     image. https://release-plz.dev/docs/github/token
-#   - Repository settings: squash merge with "PR title" as the commit message, and allow
-#     the release PR title is already a Conventional Commit, so it passes the PR checks.
+# Versions are calendar versions, YYYY.M.N in UTC: 2026.12.0 is the first release of December
+# 2026, 2026.12.1 the next one that month. The run
+#   1. picks the next free version from the existing v* tags,
+#   2. writes the release notes from the Conventional Commits since the previous release
+#      (cocogitto),
+#   3. creates the tag vYYYY.M.N on the commit it runs on, and the GitHub release,
+#   4. builds, scans, signs and tags the image for that version (image.yml).
+#
+# The built-in GITHUB_TOKEN is enough. Events it creates start no other workflows, so the
+# image is built by calling image.yml from here, not by the tag push.
 
 on:
-  push:
-    branches: [main]
+  workflow_dispatch:
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 permissions: {}
 
 jobs:
-  release-pr:
-    name: release PR
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    # Forks, and this repository until the App exists, have no App credentials.
-    if: ${{ !github.event.repository.fork && vars.RELEASE_APP_CLIENT_ID != '' }}
-    permissions:
-      contents: read
-    steps:
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-          persist-credentials: false
-          token: ${{ steps.app-token.outputs.token }}
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: release
-      - uses: release-plz/action@c9b2af555d8665af2c6ade3b71b996702975ee79 # v0.5.149
-        with:
-          command: release-pr
-        env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
-
-  release:
+  tag:
     name: tag and GitHub release
+    if: ${{ github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
-    if: ${{ !github.event.repository.fork && vars.RELEASE_APP_CLIENT_ID != '' }}
+    timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # create the tag and the release
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Generate GitHub App token
-        id: app-token
-        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
-        with:
-          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-          token: ${{ steps.app-token.outputs.token }}
-      - uses: ./.github/actions/setup-rust
+      - name: Install cocogitto
+        uses: cocogitto/cocogitto-action@52d0023b4396897f1815648e553db2ab8d782f3a # v4.2.0
         with:
-          cache-key: release
-      - uses: release-plz/action@c9b2af555d8665af2c6ade3b71b996702975ee79 # v0.5.149
-        with:
-          command: release
+          install-only: true
+      - name: Next version
+        id: version
+        run: |
+          month=$(date -u +%Y.%-m)
+          n=0
+          while git rev-parse --quiet --verify "refs/tags/v${month}.${n}" >/dev/null; do
+            n=$((n + 1))
+          done
+          echo "version=${month}.${n}" >> "$GITHUB_OUTPUT"
+      - name: Release notes
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v[0-9]*' 2>/dev/null || true)
+          if [ -n "$previous" ]; then
+            # Drop cocogitto's "## Unreleased (range)" heading; the release has its own title.
+            cog changelog "${previous}..HEAD" | sed '1{/^## /d;}' > "$RUNNER_TEMP/notes.md"
+          else
+            echo "First release." > "$RUNNER_TEMP/notes.md"
+          fi
+          cat "$RUNNER_TEMP/notes.md" >> "$GITHUB_STEP_SUMMARY"
+      - name: Tag and publish the GitHub release
         env:
-          GITHUB_TOKEN: ${{ steps.app-token.outputs.token }}
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: >-
+          gh release create "v${VERSION}"
+          --target "$GITHUB_SHA"
+          --title "v${VERSION}"
+          --notes-file "$RUNNER_TEMP/notes.md"
+
+  image:
+    name: image
+    needs: tag
+    # A called workflow gets at most the permissions granted here.
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+      attestations: write
+      artifact-metadata: write
+      security-events: write
+    uses: ./.github/workflows/image.yml
+    with:
+      version: ${{ needs.tag.outputs.version }}
