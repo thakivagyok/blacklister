@@ -815,15 +815,21 @@ pub struct NotificationListFilter {
     pub channel_id: Option<ChannelId>,
 }
 
-/// Outbox gauges (`blacklister_outbox_pending`, `blacklister_outbox_dead`).
+/// Outbox gauges (`blacklister_outbox_pending`, `blacklister_outbox_dead`,
+/// `blacklister_outbox_paused`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OutboxCounts {
-    /// Rows waiting for delivery.
+    /// Rows waiting for delivery, paused ones included.
     pub pending: u64,
-    /// Rows currently claimed.
+    /// Rows currently claimed, paused ones included.
     pub sending: u64,
     /// Dead rows.
     pub dead: u64,
+    /// Pending and sending rows whose channel is disabled. They are not claimed (an expired
+    /// claim is not taken over) until the channel is enabled again, so they wait rather than
+    /// being stuck.
+    #[serde(default)]
+    pub paused: u64,
 }
 
 // ---------------------------------------------------------------------------------------------

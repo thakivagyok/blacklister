@@ -90,10 +90,17 @@ impl OutboxRepo for MemoryStore {
         let mut state = self.enter()?;
         state.fence(epoch)?;
         let state = &mut *state;
+        let channels = &state.channels;
+        // Rows of a disabled channel wait until it is enabled again.
         let mut due: Vec<&mut Notification> = state
             .notifications
             .values_mut()
             .filter(|row| claimable(row, now))
+            .filter(|row| {
+                channels
+                    .get(&row.channel_id)
+                    .is_some_and(|channel| channel.enabled)
+            })
             .collect();
         due.sort_by_key(|row| (row.next_attempt_at, row.id));
         let locked_until = plus(now, lease);
@@ -268,6 +275,24 @@ impl OutboxRepo for MemoryStore {
             pending: of(NotificationStatus::Pending),
             sending: of(NotificationStatus::Sending),
             dead: of(NotificationStatus::Dead),
+            paused: count(
+                state
+                    .notifications
+                    .values()
+                    .filter(|row| {
+                        matches!(
+                            row.status,
+                            NotificationStatus::Pending | NotificationStatus::Sending
+                        )
+                    })
+                    .filter(|row| {
+                        state
+                            .channels
+                            .get(&row.channel_id)
+                            .is_some_and(|channel| !channel.enabled)
+                    })
+                    .count(),
+            ),
         })
     }
 }

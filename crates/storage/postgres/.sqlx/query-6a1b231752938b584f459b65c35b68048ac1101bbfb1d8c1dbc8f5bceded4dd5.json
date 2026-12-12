@@ -1,0 +1,42 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE n.status = 'pending') AS \"pending!\",\n                      count(*) FILTER (WHERE n.status = 'sending') AS \"sending!\",\n                      count(*) FILTER (WHERE n.status = 'dead') AS \"dead!\",\n                      count(*) FILTER (\n                          WHERE n.status IN ('pending', 'sending') AND NOT c.enabled\n                      ) AS \"paused!\"\n               FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "pending!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "sending!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "dead!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "paused!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "6a1b231752938b584f459b65c35b68048ac1101bbfb1d8c1dbc8f5bceded4dd5"
+}

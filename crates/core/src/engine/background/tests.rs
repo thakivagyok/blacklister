@@ -24,10 +24,10 @@ use crate::{
     },
     ports::{Clock, DeliveryOutcome},
     storage::{
-        AttemptOutcome, AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelRepo,
-        LEADER_LEASE, Lease, LeaseEpoch, LeaseRepo, MarkOutcome, NewAuditEntry, NewChannel,
-        NewNotification, Notification, NotificationDetail, NotificationStatus, OutboxRepo,
-        PageRequest,
+        AttemptOutcome, AttemptRecord, AuditFilter, AuditRepo, ChannelConfig, ChannelPatch,
+        ChannelRepo, LEADER_LEASE, Lease, LeaseEpoch, LeaseRepo, MarkOutcome, NewAuditEntry,
+        NewChannel, NewNotification, Notification, NotificationDetail, NotificationStatus,
+        OutboxRepo, PageRequest,
     },
     testkit::TestDeps,
 };
@@ -577,6 +577,92 @@ async fn permanent_failures_go_dead_at_once() {
     let row = outbox.row(rejected).await;
     assert_eq!((row.attempts, row.last_http_status), (1, Some(404)));
     assert_eq!(outbox.deps.notifier.sent_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn disabled_channels_keep_their_notifications_until_re_enabled() {
+    let outbox = Outbox::start(|_| {}).await;
+    let channel = outbox.channel(false).await;
+    let queued = outbox.enqueue(channel).await;
+
+    tokio::time::sleep(Duration::from_mins(10)).await;
+    let row = outbox.row(queued).await;
+    assert_eq!(
+        (row.status, row.attempts, row.last_error),
+        (NotificationStatus::Pending, 0, None)
+    );
+    assert_eq!(outbox.deps.notifier.sent_count(), 0);
+    let counts = outbox.deps.store.outbox_counts().await.unwrap();
+    assert_eq!((counts.pending, counts.paused, counts.dead), (1, 1, 0));
+
+    let enable = ChannelPatch {
+        enabled: Some(true),
+        ..ChannelPatch::default()
+    };
+    outbox
+        .deps
+        .store
+        .update_channel(channel, enable, outbox.deps.clock.now())
+        .await
+        .unwrap();
+    // Picked up by the next poll, without a wake-up.
+    outbox
+        .wait_status(
+            queued,
+            NotificationStatus::Delivered,
+            outbox.ctx.config.outbox.poll_interval * 2,
+        )
+        .await;
+    assert_eq!(outbox.row(queued).await.attempts, 1);
+    assert_eq!(outbox.deps.notifier.sent_count(), 1);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_channel_disabled_after_the_claim_gets_its_row_back() {
+    let outbox = Outbox::start(|_| {}).await;
+    outbox.session.cancel.cancel(); // keep the dispatcher out of the way while staging
+    tokio::task::yield_now().await;
+    let channel = outbox.channel(true).await;
+    let id = outbox.enqueue(channel).await;
+
+    // The row is claimed while the channel is enabled; it is disabled before the send.
+    let mut claimed = outbox
+        .deps
+        .store
+        .claim_notifications(
+            outbox.session.epoch,
+            10,
+            outbox.deps.clock.now(),
+            outbox.ctx.config.outbox.claim_lease,
+        )
+        .await
+        .unwrap();
+    assert_eq!(claimed.len(), 1);
+    let disable = ChannelPatch {
+        enabled: Some(false),
+        ..ChannelPatch::default()
+    };
+    outbox
+        .deps
+        .store
+        .update_channel(channel, disable, outbox.deps.clock.now())
+        .await
+        .unwrap();
+
+    outbox::deliver(
+        Arc::clone(&outbox.ctx),
+        outbox.session.epoch,
+        claimed.remove(0),
+    )
+    .await;
+    let detail = outbox.detail(id).await;
+    let row = detail.notification;
+    assert_eq!(
+        (row.status, row.attempts, row.locked_until, row.last_error),
+        (NotificationStatus::Pending, 0, None, None)
+    );
+    assert!(detail.attempts.is_empty(), "a release records no attempt");
+    assert_eq!(outbox.deps.notifier.sent_count(), 0);
 }
 
 #[tokio::test(start_paused = true)]

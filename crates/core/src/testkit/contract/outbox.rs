@@ -10,10 +10,11 @@ use super::{
 use crate::{
     domain::{ChannelId, ListingStatus, NotificationId, ScanCounters, ScanStatus, ScanTrigger},
     storage::{
-        AttemptOutcome, AuditFilter, ClaimToken, ClaimedNotification, DeliveryAttempt, EventFilter,
-        FinalizeRun, LEADER_LEASE, Lease, LeaseEpoch, MarkOutcome, NewAuditEntry, NewNotification,
-        Notification, NotificationClaim, NotificationListFilter, NotificationStatus, OutboxCounts,
-        PageRequest, RetentionPolicy, RetentionReport, ScanFilter, Store, StoreError, TargetFilter,
+        AttemptOutcome, AuditFilter, ChannelPatch, ClaimToken, ClaimedNotification,
+        DeliveryAttempt, EventFilter, FinalizeRun, LEADER_LEASE, Lease, LeaseEpoch, MarkOutcome,
+        NewAuditEntry, NewNotification, Notification, NotificationClaim, NotificationListFilter,
+        NotificationStatus, OutboxCounts, PageRequest, RetentionPolicy, RetentionReport,
+        ScanFilter, Store, StoreError, TargetFilter,
     },
 };
 
@@ -581,6 +582,82 @@ pub async fn outbox_release<S: Store>(store: &S) {
     assert_eq!(claimed[0].notification.attempts, 1);
 }
 
+/// Rows of a disabled channel are not claimed and keep their attempts; they are claimed
+/// again once the channel is re-enabled. An expired claim of a disabled channel waits too.
+/// The gauges count such rows as paused.
+pub async fn outbox_claim_skips_disabled_channels<S: Store>(store: &S) {
+    let epoch = leader(store).await;
+    let (paused, rows) = enqueue_all(store, &[1, 2]).await;
+    let live = store
+        .create_channel(new_channel("live"), at(0))
+        .await
+        .unwrap()
+        .id;
+    let other = new_notification(live, "k0", at(3));
+    assert!(store.enqueue_notification(other.clone()).await.unwrap());
+
+    // Claimed while enabled, then the channel is disabled and the claim expires.
+    assert_eq!(
+        claimed_ids(&claim(store, epoch, 1, 10).await),
+        vec![rows[0].id]
+    );
+    let disable = ChannelPatch {
+        enabled: Some(false),
+        ..ChannelPatch::default()
+    };
+    store.update_channel(paused, disable, at(11)).await.unwrap();
+
+    let live_claim = claim(store, epoch, 10, 100).await;
+    assert_eq!(claimed_ids(&live_claim), vec![other.id]);
+    // Within the lock of `other`, long after the expired claim of `rows[0]`.
+    assert_empty(claim(store, epoch, 10, 150).await);
+    let waiting = row(store, rows[1].id).await;
+    assert_eq!(
+        (waiting.status, waiting.attempts),
+        (NotificationStatus::Pending, 0)
+    );
+    let expired = row(store, rows[0].id).await;
+    assert_eq!(
+        (expired.status, expired.attempts),
+        (NotificationStatus::Sending, 1)
+    );
+    assert_eq!(
+        store.outbox_counts().await.unwrap(),
+        OutboxCounts {
+            pending: 1,
+            sending: 2,
+            dead: 0,
+            paused: 2,
+        }
+    );
+    recorded(
+        store
+            .mark_delivered(
+                epoch,
+                live_claim[0].claim(),
+                attempt(at(150), None),
+                at(151),
+            )
+            .await,
+    );
+
+    let enable = ChannelPatch {
+        enabled: Some(true),
+        ..ChannelPatch::default()
+    };
+    store.update_channel(paused, enable, at(300)).await.unwrap();
+    assert_eq!(store.outbox_counts().await.unwrap().paused, 0);
+    let resumed = claim(store, epoch, 10, 300).await;
+    assert_eq!(claimed_ids(&resumed), vec![rows[0].id, rows[1].id]);
+    assert_eq!(
+        resumed
+            .iter()
+            .map(|row| row.notification.attempts)
+            .collect::<Vec<_>>(),
+        vec![2, 1]
+    );
+}
+
 /// Suppressed rows never move.
 pub async fn outbox_suppressed_never_claimed<S: Store>(store: &S) {
     let epoch = leader(store).await;
@@ -639,7 +716,8 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         OutboxCounts {
             pending: 4,
             sending: 0,
-            dead: 0
+            dead: 0,
+            paused: 0,
         }
     );
 
@@ -650,7 +728,8 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         OutboxCounts {
             pending: 1,
             sending: 3,
-            dead: 0
+            dead: 0,
+            paused: 0,
         }
     );
 
@@ -669,7 +748,8 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         OutboxCounts {
             pending: 1,
             sending: 1,
-            dead: 1
+            dead: 1,
+            paused: 0,
         }
     );
 
@@ -688,7 +768,8 @@ pub async fn outbox_counts<S: Store>(store: &S) {
         OutboxCounts {
             pending: 2,
             sending: 0,
-            dead: 1
+            dead: 1,
+            paused: 0,
         }
     );
 }

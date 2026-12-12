@@ -270,7 +270,8 @@ impl OutboxRepo for SqliteStore {
         let mut tx = self.write().await?;
         fence(&mut tx, epoch).await?;
         // A lease `UPDATE ... RETURNING`: due pending rows, and sending rows whose claim
-        // expired (a crashed dispatcher). The write lock serializes concurrent claims.
+        // expired (a crashed dispatcher), of enabled channels only: rows of a disabled
+        // channel wait for it. The write lock serializes concurrent claims.
         let rows = sqlx::query_as!(
             ClaimedRow,
             r#"UPDATE notifications
@@ -278,8 +279,10 @@ impl OutboxRepo for SqliteStore {
                    claim_seq = claim_seq + 1
                WHERE id IN (
                    SELECT id FROM notifications
-                   WHERE (status = 'pending' AND next_attempt_at <= ?1)
-                      OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= ?1))
+                   WHERE ((status = 'pending' AND next_attempt_at <= ?1)
+                          OR (status = 'sending'
+                              AND (locked_until IS NULL OR locked_until <= ?1)))
+                     AND channel_id IN (SELECT id FROM channels WHERE enabled = 1)
                    ORDER BY next_attempt_at, id
                    LIMIT ?3)
                RETURNING id AS "id!", channel_id AS "channel_id!", dedupe_key AS "dedupe_key!",
@@ -510,9 +513,11 @@ impl OutboxRepo for SqliteStore {
 
     async fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
         let groups = sqlx::query!(
-            r#"SELECT status, COUNT(*) AS "count!: i64" FROM notifications
-               WHERE status IN ('pending', 'sending', 'dead')
-               GROUP BY status"#
+            r#"SELECT n.status AS "status!", COUNT(*) AS "count!: i64",
+                      COALESCE(SUM(c.enabled = 0), 0) AS "paused!: i64"
+               FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id
+               WHERE n.status IN ('pending', 'sending', 'dead')
+               GROUP BY n.status"#
         )
         .fetch_all(&self.reader)
         .await
@@ -520,9 +525,16 @@ impl OutboxRepo for SqliteStore {
         let mut counts = OutboxCounts::default();
         for group in groups {
             let count = uint(group.count)?;
+            let paused: u64 = uint(group.paused)?;
             match parse_enum::<NotificationStatus>(&group.status)? {
-                NotificationStatus::Pending => counts.pending = count,
-                NotificationStatus::Sending => counts.sending = count,
+                NotificationStatus::Pending => {
+                    counts.pending = count;
+                    counts.paused += paused;
+                }
+                NotificationStatus::Sending => {
+                    counts.sending = count;
+                    counts.paused += paused;
+                }
                 NotificationStatus::Dead => counts.dead = count,
                 NotificationStatus::Delivered | NotificationStatus::Suppressed => {}
             }

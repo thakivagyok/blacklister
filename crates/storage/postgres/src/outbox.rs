@@ -417,12 +417,15 @@ impl OutboxRepo for PgStore {
         fence(&mut tx, epoch).await?;
         // `SKIP LOCKED`: a row another transaction is claiming right now is left to it. Once
         // that claim commits the row is `sending` with a future `locked_until` and no longer
-        // matches, so concurrent claims never return the same row.
+        // matches, so concurrent claims never return the same row. Rows of a disabled
+        // channel are skipped: they wait for it.
         let rows = sqlx::query!(
             "WITH due AS (
                  SELECT id FROM notifications
-                 WHERE (status = 'pending' AND next_attempt_at <= $1)
-                    OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1))
+                 WHERE ((status = 'pending' AND next_attempt_at <= $1)
+                        OR (status = 'sending' AND (locked_until IS NULL OR locked_until <= $1)))
+                   AND EXISTS (SELECT FROM channels AS c
+                               WHERE c.id = notifications.channel_id AND c.enabled)
                  ORDER BY next_attempt_at, id
                  LIMIT $2
                  FOR UPDATE SKIP LOCKED
@@ -704,10 +707,13 @@ impl OutboxRepo for PgStore {
 
     async fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
         let row = sqlx::query!(
-            r#"SELECT count(*) FILTER (WHERE status = 'pending') AS "pending!",
-                      count(*) FILTER (WHERE status = 'sending') AS "sending!",
-                      count(*) FILTER (WHERE status = 'dead') AS "dead!"
-               FROM notifications"#,
+            r#"SELECT count(*) FILTER (WHERE n.status = 'pending') AS "pending!",
+                      count(*) FILTER (WHERE n.status = 'sending') AS "sending!",
+                      count(*) FILTER (WHERE n.status = 'dead') AS "dead!",
+                      count(*) FILTER (
+                          WHERE n.status IN ('pending', 'sending') AND NOT c.enabled
+                      ) AS "paused!"
+               FROM notifications AS n LEFT JOIN channels AS c ON c.id = n.channel_id"#,
         )
         .fetch_one(&self.pool)
         .await
@@ -716,6 +722,7 @@ impl OutboxRepo for PgStore {
             pending: to_u64(row.pending)?,
             sending: to_u64(row.sending)?,
             dead: to_u64(row.dead)?,
+            paused: to_u64(row.paused)?,
         })
     }
 }

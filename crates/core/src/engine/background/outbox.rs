@@ -12,8 +12,16 @@
 //! - retryable (5xx, 429, timeout, network): `mark_retry` at `now + delay`, where the delay
 //!   is full-jitter exponential backoff capped at [`BackoffPolicy::cap`] that honours
 //!   `Retry-After` ([`retry_decision`]);
-//! - permanent failure, exhausted attempts ([`BackoffPolicy::max_attempts`]), or a missing or
-//!   disabled channel: `mark_dead`.
+//! - permanent failure, exhausted attempts ([`BackoffPolicy::max_attempts`]), or a deleted
+//!   channel: `mark_dead` (deleting a channel normally deletes its rows with it; this covers
+//!   a delete that races the claim).
+//!
+//! Rows of a disabled channel are not claimed ([`OutboxRepo::claim_notifications`] skips
+//! them, an expired claim included); they keep their attempts and resume once the channel
+//! is enabled again, at the next wake-up or poll. A channel disabled between claim and send
+//! gets its row back through `release_notifications`, without consuming an attempt. Such
+//! rows are counted in `blacklister_outbox_paused` (they are also part of
+//! `blacklister_outbox_pending`).
 //!
 //! Every result is recorded under the [`NotificationClaim`] of the claim it belongs to. A send
 //! can outlive its claim ([`OutboxConfig::claim_lease`]), after which the row is reclaimed and
@@ -26,8 +34,10 @@
 //! [`ShutdownConfig::outbox`](crate::engine::ShutdownConfig::outbox). A fenced write means
 //! another replica leads now: the dispatcher stops at once and waits for the next session.
 //!
-//! Also backs `EngineHandle::test_channel` ([`test_channel`]), which sends a
-//! [`NotificationData::Test`] payload directly, without an outbox row.
+//! `EngineHandle::test_channel`
+//! ([`ondemand::test_channel`](crate::engine::scan::ondemand::test_channel)) sends a
+//! [`NotificationData::Test`](crate::domain::NotificationData::Test) payload directly, without
+//! an outbox row.
 
 use std::{collections::HashSet, sync::Arc, time::Duration};
 
@@ -100,8 +110,11 @@ pub(crate) fn disposition(
 enum Recorded {
     /// The row moved on as the disposition says.
     Applied(Disposition),
-    /// The claim was no longer current: nothing was written.
-    Stale(Disposition),
+    /// The channel is disabled: the claim was given back, the row waits for the channel.
+    Paused,
+    /// The claim was no longer current: nothing was written. The label names the result
+    /// that was discarded.
+    Stale(&'static str),
 }
 
 /// How a dispatching session ended.
@@ -115,7 +128,7 @@ enum End {
 
 /// The result of one delivery task.
 #[derive(Debug)]
-struct Finished {
+pub(super) struct Finished {
     /// The claim the task worked under.
     claim: NotificationClaim,
     /// Kind of its channel, if the channel exists.
@@ -277,13 +290,17 @@ impl<D: Deps> Dispatcher<D> {
                 .increment(1);
                 Ok(())
             }
-            Ok(Recorded::Stale(disposition)) => {
+            Ok(Recorded::Paused) => {
+                tracing::debug!(id = %claim.id, "channel disabled; notification waits for it");
+                Ok(())
+            }
+            Ok(Recorded::Stale(result)) => {
                 // Not an error: the row was reclaimed (its newer attempt owns the outcome)
                 // or has finished since. Nothing to retry.
                 tracing::warn!(
                     id = %claim.id,
                     token = %claim.token,
-                    result = disposition.label(),
+                    result,
                     "a delivery result arrived after its claim was taken over; discarded"
                 );
                 metrics::counter!("blacklister_outbox_stale_results_total", "kind" => kind)
@@ -332,13 +349,15 @@ impl<D: Deps> Dispatcher<D> {
         }
     }
 
-    /// Sets `blacklister_outbox_pending` and `blacklister_outbox_dead`.
+    /// Sets `blacklister_outbox_pending`, `blacklister_outbox_dead` and
+    /// `blacklister_outbox_paused`.
     async fn update_gauges(&self) {
         match self.ctx.deps.store().outbox_counts().await {
             Ok(counts) => {
                 metrics::gauge!("blacklister_outbox_pending")
                     .set(super::gauge_value(counts.pending));
                 metrics::gauge!("blacklister_outbox_dead").set(super::gauge_value(counts.dead));
+                metrics::gauge!("blacklister_outbox_paused").set(super::gauge_value(counts.paused));
             }
             Err(error) => tracing::debug!(%error, "reading outbox counts failed"),
         }
@@ -346,7 +365,7 @@ impl<D: Deps> Dispatcher<D> {
 }
 
 /// Performs and records one delivery attempt of a claimed row.
-async fn deliver<D: Deps>(
+pub(super) async fn deliver<D: Deps>(
     ctx: Arc<EngineContext<D>>,
     epoch: LeaseEpoch,
     claimed: ClaimedNotification,
@@ -377,11 +396,19 @@ async fn deliver<D: Deps>(
     };
     let kind = Some(channel.config.kind());
     if !channel.enabled {
-        let attempt = failed_attempt(started_at, start, "channel disabled");
+        // Disabled after the claim: give the row back without consuming an attempt. It is
+        // not claimed again until the channel is enabled.
+        let released = deps.store().release_notifications(epoch, &[claim]).await;
         return Finished {
             claim,
             kind,
-            result: record_dead(&ctx, epoch, claim, attempt).await,
+            result: released.map(|count| {
+                if count == 0 {
+                    Recorded::Stale("paused")
+                } else {
+                    Recorded::Paused
+                }
+            }),
         };
     }
 
@@ -419,7 +446,7 @@ async fn deliver<D: Deps>(
             }
             Recorded::Applied(disposition)
         }
-        MarkOutcome::Stale => Recorded::Stale(disposition),
+        MarkOutcome::Stale => Recorded::Stale(disposition.label()),
     });
     Finished {
         claim,
@@ -441,7 +468,7 @@ async fn record_dead<D: Deps>(
             tracing::warn!(id = %claim.id, ?error, "notification is dead");
             Ok(Recorded::Applied(Disposition::Dead))
         }
-        Ok(MarkOutcome::Stale) => Ok(Recorded::Stale(Disposition::Dead)),
+        Ok(MarkOutcome::Stale) => Ok(Recorded::Stale(Disposition::Dead.label())),
         // The channel was deleted together with its notifications.
         Err(error) if error.is_not_found() => Ok(Recorded::Applied(Disposition::Dead)),
         Err(error) => Err(error),

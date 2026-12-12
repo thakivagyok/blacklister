@@ -310,7 +310,7 @@ pub trait EventRepo: Send + Sync + 'static {
 ///
 /// Every claim of a row carries a [`ClaimToken`](super::ClaimToken). The methods that finish
 /// a claim (`mark_*`, `release_notifications`) take the
-/// [`NotificationClaim`](super::NotificationClaim) the dispatcher was given and only act on a
+/// [`NotificationClaim`] the dispatcher was given and only act on a
 /// row that is still `sending` under that claim; anything else is a stale claim (the send
 /// outlived its claim and the row was reclaimed, or the row has finished since) and is left
 /// alone.
