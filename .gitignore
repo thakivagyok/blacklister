@@ -62,3 +62,11 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 
 # Local task documentation, not for repository
 docs/tasks/
+
+# Rust
+/target
+lcov.info
+
+# Local deployment state (deploy/compose.yaml)
+/deploy/config.toml
+/deploy/secrets/

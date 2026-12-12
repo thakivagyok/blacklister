@@ -1,0 +1,136 @@
+# blacklister configuration. Copy to config.toml and edit.
+#
+# Precedence (highest first): BLACKLISTER_* environment variables, this file, defaults.
+# Nested keys use a double underscore: BLACKLISTER_DNS__TIMEOUT_MS=3000.
+# Every secret has a *_FILE variant that reads the value from a file (Docker/Kubernetes
+# secrets); give either the value or the file, never both.
+# Unknown keys are rejected and all validation errors are reported at once:
+#   blacklister config check --config config.toml
+#
+# Targets, RBL zones, notification channels and API keys are runtime data managed through
+# the API and CLI; they are deliberately not configured here.
+
+[server]
+# Address of the API, /docs, /livez and /readyz.
+listen = "0.0.0.0:3000"
+# Request timeout (SSE streams are exempt) and body limits in bytes.
+request_timeout_secs = 30
+body_limit_bytes = 1_048_576
+import_body_limit_bytes = 10_485_760
+# Total time allowed for graceful shutdown; keep it below the container stop grace period.
+shutdown_timeout_secs = 25
+
+[database]
+# sqlite:///data/blacklister.db (single instance) or postgres://user:pass@host/db (replicas).
+# Prefer url_file for Postgres so the password is not part of the environment.
+url = "sqlite:///data/blacklister.db"
+# url_file = "/run/secrets/database_url"
+max_connections = 10
+# SQLite only: copy the database with VACUUM INTO before applying migrations.
+backup_before_migrate = true
+# Run migrations on start. `blacklister serve --no-migrate` overrides this for one run.
+migrate_on_start = true
+
+[dns]
+# Recursive resolvers to use. The compose stack runs unbound at this address; public
+# resolvers (1.1.1.1, 8.8.8.8, ...) are rejected unless allow_public_resolvers is set,
+# because DNSBL operators refuse or blind them.
+resolvers = ["172.28.53.53"]
+allow_public_resolvers = false
+timeout_ms = 3000
+attempts = 2
+# Upper bounds for the in-process cache so rechecks are real queries.
+cache_max_ttl_secs = 60
+cache_max_negative_ttl_secs = 30
+# Optional Spamhaus DQS key. When set, the catalog uses <key>.zen.dq.spamhaus.net, which
+# works from cloud egress ranges where the public mirrors answer error codes.
+# spamhaus_dqs_key = ""
+# spamhaus_dqs_key_file = "/run/secrets/spamhaus_dqs_key"
+
+[scan]
+# Cron expression (5 or 6 fields) evaluated in `timezone` (IANA name).
+cron = "0 */4 * * *"
+timezone = "UTC"
+# Scan once at startup and catch up after downtime longer than one interval.
+startup_scan = true
+catch_up = true
+# Global in-flight DNS queries; per-RBL limits live on each RBL record.
+max_concurrency = 64
+# Re-check a pending (unconfirmed) transition after this many seconds.
+recheck_delay_secs = 60
+# Skip an RBL for the rest of a scan when more than this share of its last 50 queries failed.
+circuit_breaker_error_ratio = 0.5
+# Hold clears and re-probe the RBL when more than this share of its listed IPs would clear
+# in one scan (catches resolvers that answer NXDOMAIN for everything).
+mass_clear_guard_ratio = 0.2
+# Interval of RFC 5782 test-point health probes between scans.
+health_probe_interval_secs = 600
+# Largest target accepted: IPv4 /20 (4096 addresses), IPv6 /120 (256 addresses).
+max_ipv4_prefix_len = 20
+max_ipv6_prefix_len = 120
+
+[notify]
+# Digest and per-event outbox delivery.
+max_attempts = 12
+max_backoff_secs = 21_600
+# Outbound requests (Slack, webhooks) must be https and may only reach public addresses.
+# Hosts listed here bypass the SSRF guard (internal receivers).
+allowed_internal_hosts = []
+
+[notify.email]
+# Enable to let channels of kind "email" send. `from` has no default on purpose.
+enabled = false
+smtp_host = "smtp.example.org"
+smtp_port = 587
+# "starttls", "tls" (implicit) or "none" (testing only).
+tls = "starttls"
+username = "blacklister"
+# password = ""
+# password_file = "/run/secrets/smtp_password"
+from = "blacklister@example.org"
+
+[security]
+# Pepper for API-key HMACs (base64, 32 bytes). Rotating it needs pepper_id to change.
+# pepper = ""
+pepper_file = "/run/secrets/pepper"
+pepper_id = "p1"
+# Encryption keyring for channel secrets (AES-256-GCM, base64, 32 bytes each).
+# New secrets use active_encryption_key; old ones stay readable until
+# `blacklister secrets rotate` re-encrypts them.
+active_encryption_key = "k1"
+
+# Reverse proxies whose Forwarded / X-Forwarded-For headers are trusted. Empty means
+# the socket peer address is always the client address.
+trusted_proxies = []
+# Private, loopback and reserved targets are rejected unless this is true (tests only).
+allow_private_targets = false
+# Per-replica request budgets.
+rate_limit_per_ip_per_minute = 600
+rate_limit_per_key_per_minute = 1200
+# Failed authentications are charged to a stricter per-IP bucket.
+auth_failure_limit_per_minute = 10
+# Accept the API_KEY imported by `import-legacy` (scope checks:run only, removed with the legacy endpoints).
+legacy_key_enabled = false
+
+# Key id -> file with the base64 key. Add a new id here, switch active_encryption_key to it,
+# then run `blacklister secrets rotate`.
+[security.encryption_key_files]
+k1 = "/run/secrets/encryption_key"
+
+[observability]
+# Prometheus metrics; keep on loopback or an internal network, never public.
+metrics_listen = "127.0.0.1:9090"
+# "json" or "pretty".
+log_format = "json"
+# tracing EnvFilter syntax.
+log_level = "info,blacklister=info,sqlx=warn"
+
+[retention]
+# Days to keep rows before the janitor deletes them (runs hourly).
+events_days = 400
+audit_log_days = 400
+scan_runs_days = 90
+notifications_days = 90
+delivery_attempts_days = 30
+rbl_probes_days = 7
+orphaned_state_days = 30
