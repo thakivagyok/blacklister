@@ -12,11 +12,17 @@ repository.workspace = true
 default = ["postgres", "sqlite"]
 postgres = ["dep:storage-postgres"]
 sqlite = ["dep:storage-sqlite"]
+# The in-process fake DNS server (`dns::testing`) outside of `cfg(test)`, for end-to-end tests.
+test-dns = []
 
 [dependencies]
+blacklister-core.workspace = true
+hickory-resolver.workspace = true
 mimalloc.workspace = true
 storage-postgres = { workspace = true, optional = true }
 storage-sqlite = { workspace = true, optional = true }
+thiserror.workspace = true
+tokio = { workspace = true, features = ["io-util", "net"] }
 
 [lints]
 workspace = true
