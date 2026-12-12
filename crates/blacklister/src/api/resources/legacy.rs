@@ -1,4 +1,4 @@
-//! The endpoints of the NestJS service, kept for one release with their old response shapes:
+//! The endpoints of the `NestJS` service, kept for one release with their old response shapes:
 //! `GET /api/v1/check?ip=` (any API key, including the imported legacy key) and the
 //! unauthenticated status page `GET /`. Both carry `Deprecation` (RFC 9745), `Sunset`
 //! (RFC 8594) and a `Link` to the successor.

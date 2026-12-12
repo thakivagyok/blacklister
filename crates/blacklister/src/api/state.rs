@@ -223,11 +223,6 @@ impl<D: Deps> AppState<D> {
         }
     }
 
-    /// The dependency bundle.
-    pub(crate) fn deps(&self) -> &D {
-        &self.inner.deps
-    }
-
     /// The storage backend.
     pub(crate) fn store(&self) -> &D::Store {
         self.inner.deps.store()
@@ -244,11 +239,6 @@ impl<D: Deps> AppState<D> {
             .engine
             .as_ref()
             .ok_or_else(|| ApiError::Unavailable("the scan engine is not running".to_owned()))
-    }
-
-    /// Whether an engine is attached.
-    pub(crate) fn has_engine(&self) -> bool {
-        self.inner.engine.is_some()
     }
 
     /// The configuration.
