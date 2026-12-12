@@ -795,3 +795,7 @@ requests would be authored by a person.
 ### When to revisit
 
 If release-plz or GitHub offers a token that starts workflows without an App.
+
+**Note (2026-12-12):** `actions/create-github-app-token` v3 deprecates `app-id` in favour of
+`client-id`, so the variable is `RELEASE_APP_CLIENT_ID`, holding the App's client ID, not
+`RELEASE_APP_ID`. The release jobs are skipped while it is unset.
