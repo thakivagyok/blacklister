@@ -5,7 +5,7 @@ description: >-
 
 inputs:
   cache-key:
-    description: Extra cache key to keep jobs with different feature sets apart.
+    description: Extra cache key to keep jobs with different build modes apart.
     default: ""
   tools:
     description: Comma-separated tools for taiki-e/install-action (e.g. cargo-nextest).
@@ -23,8 +23,8 @@ runs:
       uses: Swatinem/rust-cache@2201cc584a476d1b508be977bbe4b7d1c7a52e9c # v2.9.3
       with:
         shared-key: ${{ inputs.cache-key }}
-        # Only main writes the cache; PRs read it (keeps the 10 GB budget useful).
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        # Exact primary-key hits from main skip saving automatically; PRs that change
+        # Cargo.toml or Cargo.lock save a PR-scoped cache so later pushes reuse it.
     - name: Install tools
       if: inputs.tools != ''
       uses: taiki-e/install-action@6b1983e84476c97f6b18dcdbcd440e2c7b9cb579 # v2.91.0

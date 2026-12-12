@@ -22,12 +22,14 @@ concurrency:
 permissions: {}
 
 jobs:
-  # Everything that needs only `cargo check`-level artifacts, so clippy, the feature-set
-  # checks, rustdoc and the sqlx metadata check share one dependency build.
-  check:
-    name: check (fmt, clippy, typos, tombi, docs, deny, sqlx)
+  # Single job, single target directory, single Postgres container: installs the toolchain
+  # and downloads crates once, runs zero-compile checks first to fail fast, then shares
+  # build scripts, proc-macros and rust-cache across clippy, rustdoc, sqlx metadata and
+  # nextest (Cargo still keeps `Check`-mode `.rmeta` and `Build`-mode `.rlib` separate).
+  ci:
+    name: ci (lint, docs, deny, sqlx, test)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: read
     services:
@@ -36,6 +38,7 @@ jobs:
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: blacklister_test
         ports:
           - 5432:5432
         options: >-
@@ -43,26 +46,20 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
+    env:
+      # The storage contract suite uses this server instead of starting testcontainers.
+      # sqlx.toml renames the compile-time URL variables, so this does not affect sqlx macros.
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/blacklister_test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-rust
         with:
-          cache-key: check
-          tools: typos,tombi
+          cache-key: ci
+          tools: typos,tombi,cargo-nextest
       - name: rustfmt
         run: cargo fmt --all -- --check
-      - name: clippy
-        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
-      - name: clippy (SQLite backend only)
-        run: >-
-          cargo clippy -p blacklister --all-targets --no-default-features --features sqlite
-          -- -D warnings
-      - name: clippy (Postgres backend only)
-        run: >-
-          cargo clippy -p blacklister --all-targets --no-default-features --features postgres
-          -- -D warnings
       - name: typos
         run: typos
       - name: tombi (TOML formatting)
@@ -84,6 +81,16 @@ jobs:
         uses: EmbarkStudios/cargo-deny-action@bf6969bd3a28ab1842040f7b8c52369e73543eba # v2.1.5
         with:
           command: check
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+      - name: clippy (SQLite backend only)
+        run: >-
+          cargo clippy -p blacklister --all-targets --no-default-features --features sqlite
+          -- -D warnings
+      - name: clippy (Postgres backend only)
+        run: >-
+          cargo clippy -p blacklister --all-targets --no-default-features --features postgres
+          -- -D warnings
       - name: rustdoc (broken intra-doc links are denied)
         run: cargo doc --workspace --no-deps --all-features
       - name: Install sqlx-cli
@@ -100,40 +107,6 @@ jobs:
         env:
           POSTGRES_DATABASE_URL: postgres://postgres:postgres@localhost:5432/sqlx_check
         run: scripts/sqlx-prepare.sh --check
-
-  # One job, one target directory: the full suite on both backends, then the `blacklister`
-  # crate alone with each backend (its `not(feature = ...)` tests), reusing the build.
-  test:
-    name: test (both backends)
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    services:
-      postgres:
-        image: postgres:19-alpine
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: blacklister_test
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      # The storage contract suite uses this server instead of starting testcontainers.
-      DATABASE_URL: postgres://postgres:postgres@localhost:5432/blacklister_test
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache-key: test
-          tools: cargo-nextest
       - name: nextest (workspace, both backends)
         run: cargo nextest run --workspace --all-features
       - name: doc tests

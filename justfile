@@ -15,14 +15,14 @@ fmt:
     cargo fmt --all
     tombi format
 
-# Format check, clippy (-D warnings), typos and TOML format check.
+# Format check, typos, TOML format check and clippy (-D warnings).
 lint:
     cargo fmt --all -- --check
+    typos
+    tombi format --check
     cargo clippy --workspace --all-targets --all-features -- -D warnings
     cargo clippy -p blacklister --all-targets --no-default-features --features sqlite -- -D warnings
     cargo clippy -p blacklister --all-targets --no-default-features --features postgres -- -D warnings
-    typos
-    tombi format --check
 
 # Build the API docs; broken intra-doc links are errors.
 doc:
