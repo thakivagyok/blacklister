@@ -49,11 +49,13 @@ Requires Docker with the compose plugin.
 git clone https://github.com/thakivagyok/blacklister && cd blacklister
 
 cp deploy/config.example.toml deploy/config.toml
-mkdir -p deploy/secrets && (umask 077
+mkdir -p deploy/secrets && chmod 0700 deploy/secrets && (umask 077
   openssl rand -base64 32 > deploy/secrets/pepper
   openssl rand -base64 32 > deploy/secrets/encryption_key
-  : > deploy/secrets/postgres_password)
+  : > deploy/secrets/postgres_password
+  chmod 0444 deploy/secrets/*)
 
+# Builds the image from deploy/Dockerfile unless it can pull a published one.
 docker compose -f deploy/compose.yaml up -d
 
 # Create the first admin API key (shown once)
@@ -61,12 +63,22 @@ docker compose -f deploy/compose.yaml exec blacklister \
   blacklister keys create --scope admin --name bootstrap
 ```
 
+Why the secret files are world-readable: Compose bind-mounts file secrets unchanged
+(`uid`, `gid` and `mode` under `secrets:` apply only in Swarm mode), and the service runs
+as uid 65532, which cannot read a `0600` file owned by you on a Linux host. The `0700`
+directory keeps other host users out; inside the container only the files are mounted.
+Docker Desktop and OrbStack remap ownership on bind mounts, so the mode does not matter
+there. Alternatively keep the files `0400` and `sudo chown 65532 deploy/secrets/*` (and
+uid 70, the Alpine `postgres` user, for `postgres_password`).
+
 Then add a target and look at the result:
 
 ```sh
 export BLK=blk_...   # the key printed above
+export CIDR=192.0.2.0/28   # replace with your own public addresses: private, loopback
+                           # and documentation ranges like this one are rejected
 curl -H "Authorization: Bearer $BLK" -H 'Content-Type: application/json' \
-  -d '{"cidr":"203.0.113.0/28","labels":["mail"]}' http://127.0.0.1:3000/api/v1/targets
+  -d "{\"cidr\":\"$CIDR\",\"labels\":[\"mail\"]}" http://127.0.0.1:3000/api/v1/targets
 curl -H "Authorization: Bearer $BLK" -X POST http://127.0.0.1:3000/api/v1/scans
 curl -H "Authorization: Bearer $BLK" 'http://127.0.0.1:3000/api/v1/listings?state=listed'
 ```

@@ -14,5 +14,5 @@ mod memory;
 
 pub use self::{
     fakes::{FakeNotifier, FakeResolver, ManualClock, SentNotification, TestDeps, test_epoch},
-    memory::MemoryStore,
+    memory::{Fault, MemoryStore},
 };

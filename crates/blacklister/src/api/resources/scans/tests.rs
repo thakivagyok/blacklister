@@ -19,8 +19,9 @@ use futures::StreamExt as _;
 use jiff::SignedDuration;
 use serde_json::{Value, json};
 use tokio::{sync::broadcast, time::Instant};
+use tokio_util::sync::CancellationToken;
 
-use super::throttle_progress;
+use super::{live_events, throttle_progress};
 use crate::api::tests::{TestApp, redact};
 
 async fn epoch(app: &TestApp) -> LeaseEpoch {
@@ -614,6 +615,23 @@ async fn lagging_is_skipped_and_a_closed_channel_ends_the_stream() {
     // The pending progress is flushed before the end.
     assert_eq!(stream.next().await, Some(progress(id, 8)));
     assert_eq!(stream.next().await, None);
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_live_stream_ends_when_shutdown_begins() {
+    let id = ScanRunId::generate();
+    let (sender, receiver) = broadcast::channel(16);
+    let draining = CancellationToken::new();
+    let mut stream = pin!(live_events(receiver, INTERVAL, draining.clone()));
+    sender.send(skipped(id)).unwrap();
+    assert!(matches!(
+        stream.next().await,
+        Some(ScanStreamEvent::RblSkipped { .. })
+    ));
+    // The scan is still running (the sender is alive), but the process is shutting down.
+    draining.cancel();
+    assert_eq!(stream.next().await, None);
+    drop(sender);
 }
 
 #[test]

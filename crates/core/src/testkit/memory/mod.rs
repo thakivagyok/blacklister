@@ -56,6 +56,8 @@ pub struct MemoryStore {
 struct State {
     /// How many upcoming trait method calls fail with an injected error.
     fail_next: usize,
+    /// Faults injected into named methods, with how many upcoming calls they affect.
+    faults: BTreeMap<&'static str, (Fault, usize)>,
     /// Number of trait method calls so far.
     calls: u64,
     /// Insertion counter; orders probe records with equal timestamps.
@@ -90,6 +92,19 @@ impl MemoryStore {
         self.lock().fail_next = count;
     }
 
+    /// Makes the next `count` calls of the [`ScanRepo`](crate::storage::ScanRepo) method
+    /// named `method` (such as `"finalize_run"`) fail with `fault`; calls of other methods
+    /// are unaffected. `count = 0` removes the fault. Unlike [`fail_next`](Self::fail_next)
+    /// this targets one step of a longer flow, such as finalizing a scan.
+    pub fn inject(&self, method: &'static str, fault: Fault, count: usize) {
+        let mut state = self.lock();
+        if count == 0 {
+            state.faults.remove(method);
+        } else {
+            state.faults.insert(method, (fault, count));
+        }
+    }
+
     /// Number of trait method calls made so far, failed ones included.
     pub fn call_count(&self) -> u64 {
         self.lock().calls
@@ -111,6 +126,42 @@ impl MemoryStore {
         }
         Ok(state)
     }
+
+    /// Like [`enter`](Self::enter), but also applies faults injected into `method` with
+    /// [`inject`](Self::inject).
+    fn enter_as(&self, method: &'static str) -> Result<MutexGuard<'_, State>, StoreError> {
+        let mut state = self.enter()?;
+        let Some((fault, remaining)) = state.faults.get_mut(method) else {
+            return Ok(state);
+        };
+        let fault = *fault;
+        *remaining = remaining.saturating_sub(1);
+        if *remaining == 0 {
+            state.faults.remove(method);
+        }
+        drop(state);
+        match fault {
+            Fault::Error => Err(StoreError::Backend(format!("injected failure of {method}"))),
+            Fault::Panic => panic_injected(method),
+        }
+    }
+}
+
+/// A fault injected with [`MemoryStore::inject`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fault {
+    /// The call fails with [`StoreError::Backend`] without touching any state.
+    Error,
+    /// The call panics without touching any state, like a bug in the caller's task would.
+    Panic,
+}
+
+#[expect(
+    clippy::panic,
+    reason = "simulates a panicking task; only reachable through an injected test fault"
+)]
+fn panic_injected(method: &str) -> ! {
+    panic!("injected panic in {method}")
 }
 
 impl State {

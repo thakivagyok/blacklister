@@ -26,6 +26,37 @@ const SCANS: &str = "blacklister_scans_total";
 const RBL_CIRCUIT_OPEN: &str = "blacklister_rbl_circuit_open";
 /// `blacklister_leader{replica}`.
 const LEADER: &str = "blacklister_leader";
+/// `blacklister_scan_faults_total{kind}`.
+const SCAN_FAULTS: &str = "blacklister_scan_faults_total";
+
+/// A recoverable fault of the scan lifecycle, counted in `blacklister_scan_faults_total`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ScanFault {
+    /// A finalization attempt failed and will be retried.
+    FinalizeRetried,
+    /// Finalization gave up; the run stays `running` until it is recovered.
+    FinalizeGaveUp,
+    /// The scan task panicked or was aborted; the run is finalized as failed.
+    TaskFailed,
+    /// A leader finalized a run left `running` (by a previous leader, or by a finalization
+    /// that gave up) as `interrupted`.
+    OrphanRecovered,
+    /// Starting an automatic (scheduled, startup or catch-up) scan failed; it is retried.
+    StartFailed,
+}
+
+impl ScanFault {
+    /// The `kind` label.
+    const fn as_str(self) -> &'static str {
+        match self {
+            Self::FinalizeRetried => "finalize_retried",
+            Self::FinalizeGaveUp => "finalize_gave_up",
+            Self::TaskFailed => "task_failed",
+            Self::OrphanRecovered => "orphan_recovered",
+            Self::StartFailed => "start_failed",
+        }
+    }
+}
 
 /// Converts a count for a gauge. Gauges are `f64`; counts beyond 2^53 lose precision, which
 /// is irrelevant at this scale.
@@ -81,4 +112,9 @@ pub(crate) fn scan_finished(
 /// Whether this replica is the leader.
 pub(crate) fn leader(replica: &str, is_leader: bool) {
     metrics::gauge!(LEADER, "replica" => replica.to_owned()).set(flag(is_leader));
+}
+
+/// A recoverable fault of the scan lifecycle happened.
+pub(crate) fn scan_fault(fault: ScanFault) {
+    metrics::counter!(SCAN_FAULTS, "kind" => fault.as_str()).increment(1);
 }

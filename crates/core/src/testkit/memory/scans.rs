@@ -213,7 +213,7 @@ impl ScanRepo for MemoryStore {
         new: NewScanRun,
         now: Timestamp,
     ) -> Result<ScanRun, StoreError> {
-        let mut state = self.enter()?;
+        let mut state = self.enter_as("start_run")?;
         state.fence(epoch)?;
         if let Some(running) = state.running_run() {
             return Err(StoreError::AlreadyRunning { run_id: running.id });
@@ -241,7 +241,7 @@ impl ScanRepo for MemoryStore {
         id: ScanRunId,
         counters: ScanCounters,
     ) -> Result<(), StoreError> {
-        let mut state = self.enter()?;
+        let mut state = self.enter_as("update_progress")?;
         state.fence(epoch)?;
         let run = state
             .runs
@@ -259,7 +259,7 @@ impl ScanRepo for MemoryStore {
         epoch: LeaseEpoch,
         batch: WriteBatch,
     ) -> Result<BatchOutcome, StoreError> {
-        let mut state = self.enter()?;
+        let mut state = self.enter_as("apply_batch")?;
         state.fence(epoch)?;
         let mut outcome = BatchOutcome::default();
         for row in batch.states {
@@ -286,7 +286,7 @@ impl ScanRepo for MemoryStore {
     }
 
     async fn events_for_scan(&self, id: ScanRunId) -> Result<Vec<Event>, StoreError> {
-        let state = self.enter()?;
+        let state = self.enter_as("events_for_scan")?;
         let mut events: Vec<Event> = state
             .events
             .values()
@@ -303,7 +303,7 @@ impl ScanRepo for MemoryStore {
         id: ScanRunId,
         finalize: FinalizeRun,
     ) -> Result<ScanRun, StoreError> {
-        let mut state = self.enter()?;
+        let mut state = self.enter_as("finalize_run")?;
         state.fence(epoch)?;
         let run = state
             .runs
@@ -337,7 +337,7 @@ impl ScanRepo for MemoryStore {
         filter: &ScanFilter,
         page: &PageRequest,
     ) -> Result<Page<ScanRun>, StoreError> {
-        let state = self.enter()?;
+        let state = self.enter_as("list_runs")?;
         let rows = state
             .runs
             .values()
@@ -349,7 +349,7 @@ impl ScanRepo for MemoryStore {
     }
 
     async fn get_run(&self, id: ScanRunId) -> Result<ScanRun, StoreError> {
-        let state = self.enter()?;
+        let state = self.enter_as("get_run")?;
         state
             .runs
             .get(&id)
@@ -358,7 +358,7 @@ impl ScanRepo for MemoryStore {
     }
 
     async fn running_runs(&self) -> Result<Vec<ScanRun>, StoreError> {
-        let state = self.enter()?;
+        let state = self.enter_as("running_runs")?;
         Ok(state
             .runs
             .values()
@@ -368,7 +368,7 @@ impl ScanRepo for MemoryStore {
     }
 
     async fn last_completed_run(&self) -> Result<Option<ScanRun>, StoreError> {
-        let state = self.enter()?;
+        let state = self.enter_as("last_completed_run")?;
         Ok(state
             .runs
             .values()

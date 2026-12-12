@@ -18,9 +18,16 @@
 //! - otherwise run a catch-up scan when the last scheduled time is later than the start of the
 //!   last completed run (`catchup`), if enabled;
 //! - serve [`Command::TriggerScan`] (`manual`, `baseline`) and [`Command::CancelScan`];
-//! - never overlap: while a scan runs, schedule ticks are skipped and triggers get
-//!   [`EngineError::AlreadyRunning`] (storage enforces the same with
-//!   [`StoreError::AlreadyRunning`]);
+//! - never overlap: triggers get [`EngineError::AlreadyRunning`] while a scan runs (storage
+//!   enforces the same with [`StoreError::AlreadyRunning`]); a schedule tick that arrives
+//!   while a scan runs is remembered (several coalesce into one) and its scan starts as soon
+//!   as the running scan ends;
+//! - an automatic scan (schedule, startup, catch-up) that fails to start is retried with
+//!   backoff ([`START_FIRST_BACKOFF`] up to [`START_MAX_BACKOFF`]) instead of waiting for the
+//!   next scheduled time;
+//! - when storage reports a running run although no scan of this term runs (its
+//!   finalization gave up), that orphan is recovered as `interrupted` and the start is
+//!   retried once, so a failed finalization cannot block scanning;
 //! - publish leadership, `next_scheduled_at`, the running scan and the last success in
 //!   [`EngineStatus`](crate::engine::EngineStatus).
 
@@ -41,8 +48,9 @@ use tokio_util::sync::CancellationToken;
 
 use super::{
     finalize::recover_orphaned_runs,
-    metrics, prober,
-    runner::{ScanControl, ScanOutcome, run_scan},
+    metrics::{self, ScanFault},
+    prober,
+    runner::{ScanControl, ScanOutcome, supervise_scan},
     writer::sleep_until_opt,
 };
 use crate::{
@@ -56,6 +64,12 @@ use crate::{
         LeaseEpoch, NewScanRun, RblFilter, RblRepo, ScanRepo, ScanScope, StoreError, TargetRepo,
     },
 };
+
+/// Wait before retrying an automatic scan that failed to start; doubled after every further
+/// failure.
+const START_FIRST_BACKOFF: Duration = Duration::from_secs(10);
+/// Upper bound of the wait between two start attempts of an automatic scan.
+const START_MAX_BACKOFF: Duration = Duration::from_mins(5);
 
 /// Runs the scheduler until the root token is cancelled.
 pub(crate) async fn run<D: Deps>(
@@ -118,7 +132,10 @@ async fn finished(running: &mut Option<Running>) -> Option<ScanOutcome> {
         Some(running) => match (&mut running.handle).await {
             Ok(outcome) => Some(outcome),
             Err(error) => {
-                tracing::error!(%error, "scan task failed");
+                // The supervisor finalizes a failed scan task itself, so this is not expected;
+                // should the run be left `running`, the next start recovers it.
+                metrics::scan_fault(ScanFault::TaskFailed);
+                tracing::error!(scan = %running.id, %error, "scan supervisor task failed");
                 Some(ScanOutcome {
                     status: ScanStatus::Failed,
                     finalized: None,
@@ -136,6 +153,13 @@ struct Term<D: Deps> {
     token: CancellationToken,
     running: Option<Running>,
     next_fire: Option<Instant>,
+    /// An automatic scan that is due but has not started: its tick arrived while a scan
+    /// ran, or starting it failed.
+    pending: Option<ScanTrigger>,
+    /// When to start `pending`; `None` while a scan runs (it starts when that scan ends).
+    retry_at: Option<Instant>,
+    /// Wait after the next failed start of an automatic scan.
+    start_backoff: Duration,
 }
 
 impl<D: Deps> Term<D> {
@@ -147,6 +171,9 @@ impl<D: Deps> Term<D> {
             token,
             running: None,
             next_fire: None,
+            pending: None,
+            retry_at: None,
+            start_backoff: START_FIRST_BACKOFF,
         }
     }
 
@@ -198,10 +225,8 @@ impl<D: Deps> Term<D> {
             self.token.clone(),
             prober_delay,
         ));
-        if let Some(trigger) = initial
-            && let Err(error) = self.start_scan(trigger, None).await
-        {
-            tracing::error!(trigger = trigger.as_str(), %error, "starting the scan failed");
+        if let Some(trigger) = initial {
+            self.start_automatic(trigger).await;
         }
         self.schedule_next();
 
@@ -228,6 +253,12 @@ impl<D: Deps> Term<D> {
                 Some(command) = commands.recv() => self.handle(command).await,
                 () = sleep_until_opt(self.next_fire), if self.next_fire.is_some() => {
                     self.scheduled_tick().await;
+                }
+                () = sleep_until_opt(self.retry_at), if self.retry_at.is_some() => {
+                    self.retry_at = None;
+                    if let Some(trigger) = self.pending.take() {
+                        self.start_automatic(trigger).await;
+                    }
                 }
             }
         }
@@ -296,12 +327,56 @@ impl<D: Deps> Term<D> {
     }
 
     async fn scheduled_tick(&mut self) {
-        if let Some(running) = &self.running {
-            tracing::warn!(scan = %running.id, "scheduled scan skipped: a scan is still running");
-        } else if let Err(error) = self.start_scan(ScanTrigger::Schedule, None).await {
-            tracing::error!(%error, "starting the scheduled scan failed");
-        }
+        self.start_automatic(ScanTrigger::Schedule).await;
         self.schedule_next();
+    }
+
+    /// Starts an automatic scan, or remembers it as pending: until the running scan ends,
+    /// or for a retry after a failed start.
+    async fn start_automatic(&mut self, trigger: ScanTrigger) {
+        if let Some(running) = &self.running {
+            tracing::warn!(
+                scan = %running.id,
+                trigger = trigger.as_str(),
+                "a scan is still running; the due scan starts when it ends"
+            );
+            self.pending = Some(trigger);
+            self.retry_at = None;
+            return;
+        }
+        match self.start_scan(trigger, None).await {
+            Ok(_) => {
+                self.pending = None;
+                self.retry_at = None;
+                self.start_backoff = START_FIRST_BACKOFF;
+            }
+            // The lease is gone; the term is about to end.
+            Err(EngineError::NotLeader) => {
+                tracing::warn!(
+                    trigger = trigger.as_str(),
+                    "scan not started: no longer the leader"
+                );
+                self.pending = None;
+                self.retry_at = None;
+            }
+            Err(error) => {
+                metrics::scan_fault(ScanFault::StartFailed);
+                let backoff = self.start_backoff;
+                tracing::error!(
+                    trigger = trigger.as_str(),
+                    %error,
+                    retry_in = ?backoff,
+                    "starting the scan failed; retrying"
+                );
+                self.pending = Some(trigger);
+                self.retry_at = Some(
+                    Instant::now()
+                        .checked_add(backoff)
+                        .unwrap_or_else(Instant::now),
+                );
+                self.start_backoff = backoff.saturating_mul(2).min(START_MAX_BACKOFF);
+            }
+        }
     }
 
     async fn handle(&mut self, command: Command) {
@@ -341,6 +416,10 @@ impl<D: Deps> Term<D> {
                 status.last_success_at = finished_at;
             }
         });
+        if self.pending.is_some() {
+            // A due scan waited for this one: start it now.
+            self.retry_at = Some(Instant::now());
+        }
     }
 
     /// Checks that a requested scope selects something.
@@ -403,17 +482,25 @@ impl<D: Deps> Term<D> {
                 scope: ScanScope::default(),
             },
         };
-        let run = self
-            .ctx
-            .deps
-            .store()
-            .start_run(self.epoch(), new, self.ctx.now())
+        let store = self.ctx.deps.store();
+        let run = match store
+            .start_run(self.epoch(), new.clone(), self.ctx.now())
             .await
-            .map_err(|error| match error {
-                StoreError::AlreadyRunning { run_id } => EngineError::AlreadyRunning { run_id },
-                StoreError::Fenced { .. } => EngineError::NotLeader,
-                error => EngineError::Store(error),
-            })?;
+        {
+            // No scan of this term runs, so the running run is an orphan: its finalization
+            // gave up (or a scan task was lost). Recover it and try once more.
+            Err(StoreError::AlreadyRunning { run_id }) => {
+                tracing::warn!(scan = %run_id, "a scan run is left running; recovering it as interrupted");
+                recover_orphaned_runs(&self.ctx, self.epoch())
+                    .await
+                    .map_err(start_error)?;
+                store
+                    .start_run(self.epoch(), new, self.ctx.now())
+                    .await
+                    .map_err(start_error)?
+            }
+            result => result.map_err(start_error)?,
+        };
 
         let (stream, _) = broadcast::channel(STREAM_CAPACITY);
         self.ctx.register_stream(run.id, stream.clone());
@@ -431,7 +518,7 @@ impl<D: Deps> Term<D> {
             });
         });
         let id = run.id;
-        let handle = self.ctx.tracker.spawn(run_scan(
+        let handle = self.ctx.tracker.spawn(supervise_scan(
             Arc::clone(&self.ctx),
             self.epoch(),
             run,
@@ -445,5 +532,14 @@ impl<D: Deps> Term<D> {
             handle,
         });
         Ok(id)
+    }
+}
+
+/// Maps a storage error of starting a run.
+fn start_error(error: StoreError) -> EngineError {
+    match error {
+        StoreError::AlreadyRunning { run_id } => EngineError::AlreadyRunning { run_id },
+        StoreError::Fenced { .. } => EngineError::NotLeader,
+        error => EngineError::Store(error),
     }
 }
