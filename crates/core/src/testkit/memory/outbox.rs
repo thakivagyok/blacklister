@@ -1,0 +1,252 @@
+//! The notification outbox.
+
+use std::{cmp::Reverse, time::Duration};
+
+use jiff::Timestamp;
+
+use super::{MemoryStore, State, count, paginate, plus};
+use crate::{
+    domain::NotificationId,
+    storage::{
+        AttemptOutcome, AttemptRecord, DeliveryAttempt, LeaseEpoch, NewNotification, Notification,
+        NotificationDetail, NotificationListFilter, NotificationStatus, OutboxCounts, OutboxRepo,
+        Page, PageRequest, StoreError,
+    },
+};
+
+impl State {
+    /// Fences, checks that the row is `sending`, records the attempt and returns the row for
+    /// the caller to move to its next status.
+    fn finish_attempt(
+        &mut self,
+        epoch: LeaseEpoch,
+        id: NotificationId,
+        attempt: AttemptRecord,
+        outcome: AttemptOutcome,
+    ) -> Result<&mut Notification, StoreError> {
+        self.fence(epoch)?;
+        let row = self
+            .notifications
+            .get_mut(&id)
+            .ok_or_else(|| StoreError::not_found("notification", id))?;
+        if row.status != NotificationStatus::Sending {
+            return Err(StoreError::Conflict(format!(
+                "notification {id} is not being sent"
+            )));
+        }
+        row.locked_until = None;
+        row.last_http_status = attempt.http_status;
+        row.last_error.clone_from(&attempt.error);
+        self.attempts.push(DeliveryAttempt {
+            notification_id: id,
+            attempt: row.attempts,
+            started_at: attempt.started_at,
+            duration_ms: u64::try_from(attempt.duration.as_millis()).unwrap_or(u64::MAX),
+            outcome,
+            http_status: attempt.http_status,
+            error: attempt.error,
+        });
+        Ok(row)
+    }
+}
+
+fn claimable(row: &Notification, now: Timestamp) -> bool {
+    match row.status {
+        NotificationStatus::Pending => row.next_attempt_at <= now,
+        NotificationStatus::Sending => row.locked_until.is_none_or(|locked| locked <= now),
+        NotificationStatus::Delivered
+        | NotificationStatus::Dead
+        | NotificationStatus::Suppressed => false,
+    }
+}
+
+impl OutboxRepo for MemoryStore {
+    async fn enqueue_notification(&self, new: NewNotification) -> Result<bool, StoreError> {
+        let mut state = self.enter()?;
+        if !state.channels.contains_key(&new.channel_id) {
+            return Err(StoreError::not_found("channel", new.channel_id));
+        }
+        if state.has_dedupe_key(new.channel_id, &new.dedupe_key) {
+            return Ok(false);
+        }
+        if state.notifications.contains_key(&new.id) {
+            return Err(StoreError::Conflict(format!(
+                "notification {} already exists",
+                new.id
+            )));
+        }
+        Ok(state.insert_notification(new))
+    }
+
+    async fn claim_notifications(
+        &self,
+        epoch: LeaseEpoch,
+        limit: u32,
+        now: Timestamp,
+        lease: Duration,
+    ) -> Result<Vec<Notification>, StoreError> {
+        let mut state = self.enter()?;
+        state.fence(epoch)?;
+        let mut due: Vec<&mut Notification> = state
+            .notifications
+            .values_mut()
+            .filter(|row| claimable(row, now))
+            .collect();
+        due.sort_by_key(|row| (row.next_attempt_at, row.id));
+        let locked_until = plus(now, lease);
+        let claimed = due
+            .into_iter()
+            .take(usize::try_from(limit).unwrap_or(usize::MAX))
+            .map(|row| {
+                row.status = NotificationStatus::Sending;
+                row.locked_until = Some(locked_until);
+                row.attempts = row.attempts.saturating_add(1);
+                row.clone()
+            });
+        Ok(claimed.collect())
+    }
+
+    async fn mark_delivered(
+        &self,
+        epoch: LeaseEpoch,
+        id: NotificationId,
+        attempt: AttemptRecord,
+        now: Timestamp,
+    ) -> Result<(), StoreError> {
+        let mut state = self.enter()?;
+        let row = state.finish_attempt(epoch, id, attempt, AttemptOutcome::Delivered)?;
+        row.status = NotificationStatus::Delivered;
+        row.delivered_at = Some(now);
+        Ok(())
+    }
+
+    async fn mark_retry(
+        &self,
+        epoch: LeaseEpoch,
+        id: NotificationId,
+        next_attempt_at: Timestamp,
+        attempt: AttemptRecord,
+    ) -> Result<(), StoreError> {
+        let mut state = self.enter()?;
+        let row = state.finish_attempt(epoch, id, attempt, AttemptOutcome::Retryable)?;
+        row.status = NotificationStatus::Pending;
+        row.next_attempt_at = next_attempt_at;
+        Ok(())
+    }
+
+    async fn mark_dead(
+        &self,
+        epoch: LeaseEpoch,
+        id: NotificationId,
+        attempt: AttemptRecord,
+    ) -> Result<(), StoreError> {
+        let mut state = self.enter()?;
+        let row = state.finish_attempt(epoch, id, attempt, AttemptOutcome::Permanent)?;
+        row.status = NotificationStatus::Dead;
+        Ok(())
+    }
+
+    async fn release_notifications(
+        &self,
+        epoch: LeaseEpoch,
+        ids: &[NotificationId],
+    ) -> Result<u64, StoreError> {
+        let mut state = self.enter()?;
+        state.fence(epoch)?;
+        let mut released = 0;
+        for id in ids {
+            if let Some(row) = state.notifications.get_mut(id)
+                && row.status == NotificationStatus::Sending
+            {
+                row.status = NotificationStatus::Pending;
+                row.locked_until = None;
+                row.attempts = row.attempts.saturating_sub(1);
+                released += 1;
+            }
+        }
+        Ok(released)
+    }
+
+    async fn revive_notification(
+        &self,
+        id: NotificationId,
+        now: Timestamp,
+    ) -> Result<Notification, StoreError> {
+        let mut state = self.enter()?;
+        let row = state
+            .notifications
+            .get_mut(&id)
+            .ok_or_else(|| StoreError::not_found("notification", id))?;
+        if row.status != NotificationStatus::Dead {
+            return Err(StoreError::Conflict(format!(
+                "notification {id} is not dead"
+            )));
+        }
+        row.status = NotificationStatus::Pending;
+        row.attempts = 0;
+        row.next_attempt_at = now;
+        row.locked_until = None;
+        row.last_error = None;
+        row.last_http_status = None;
+        Ok(row.clone())
+    }
+
+    async fn list_notifications(
+        &self,
+        filter: &NotificationListFilter,
+        page: &PageRequest,
+    ) -> Result<Page<Notification>, StoreError> {
+        let state = self.enter()?;
+        let rows = state
+            .notifications
+            .values()
+            .filter(|row| filter.status.is_none_or(|status| row.status == status))
+            .filter(|row| {
+                filter
+                    .channel_id
+                    .is_none_or(|channel_id| row.channel_id == channel_id)
+            })
+            .map(|row| (Reverse((row.created_at, row.id)), row.clone()))
+            .collect();
+        paginate(rows, page)
+    }
+
+    async fn get_notification(&self, id: NotificationId) -> Result<NotificationDetail, StoreError> {
+        let state = self.enter()?;
+        let notification = state
+            .notifications
+            .get(&id)
+            .cloned()
+            .ok_or_else(|| StoreError::not_found("notification", id))?;
+        let mut attempts: Vec<DeliveryAttempt> = state
+            .attempts
+            .iter()
+            .filter(|attempt| attempt.notification_id == id)
+            .cloned()
+            .collect();
+        // Stable: attempts that started at the same instant stay in insertion order.
+        attempts.sort_by_key(|attempt| attempt.started_at);
+        Ok(NotificationDetail {
+            notification,
+            attempts,
+        })
+    }
+
+    async fn outbox_counts(&self) -> Result<OutboxCounts, StoreError> {
+        let state = self.enter()?;
+        let of = |status| {
+            count(
+                state
+                    .notifications
+                    .values()
+                    .filter(|row| row.status == status)
+                    .count(),
+            )
+        };
+        Ok(OutboxCounts {
+            pending: of(NotificationStatus::Pending),
+            sending: of(NotificationStatus::Sending),
+            dead: of(NotificationStatus::Dead),
+        })
+    }
+}
