@@ -1,0 +1,51 @@
+---
+source: crates/blacklister/src/api/resources/rbls/tests.rs
+expression: "redact(rbl.clone(), &[\"id\", \"created_at\", \"updated_at\"])"
+---
+{
+  "confirm_cleared": 3,
+  "confirm_listed": 1,
+  "created_at": "[created_at]",
+  "enabled": true,
+  "error_codes": {
+    "127.255.255.0/24": {
+      "meaning": "RBL error code",
+      "reason": "other"
+    }
+  },
+  "families": [
+    "ipv4",
+    "ipv6"
+  ],
+  "fetch_txt": true,
+  "health": "unknown",
+  "health_checked_at": null,
+  "health_overrides": {
+    "extra_positive_codes": [],
+    "skip_ipv6": false,
+    "skip_negative": false,
+    "skip_positive": false,
+    "skip_wildcard": true
+  },
+  "health_reason": null,
+  "id": "[id]",
+  "ignored_codes": [
+    "127.0.1.1"
+  ],
+  "listed_codes": {
+    "127.0.0.0/24": {
+      "meaning": "other",
+      "severity": "low"
+    },
+    "127.0.0.2": {
+      "meaning": "spam source",
+      "severity": "high"
+    }
+  },
+  "max_concurrency": 8,
+  "max_qps": 20,
+  "name": "Example",
+  "source": "custom",
+  "updated_at": "[updated_at]",
+  "zone": "bl.example.org"
+}

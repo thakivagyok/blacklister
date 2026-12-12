@@ -7,14 +7,15 @@
 use blacklister_core::{
     domain::{
         EventSource as DomainEventSource, EventType as DomainEventType, IpFamily as DomainIpFamily,
-        ListingStatus as DomainListingStatus, RblHealthStatus as DomainRblHealthStatus,
-        ScanStatus as DomainScanStatus, ScanTrigger as DomainScanTrigger,
-        Severity as DomainSeverity,
+        ListingStatus as DomainListingStatus, NotificationType as DomainNotificationType,
+        ProbeKind as DomainProbeKind, RblHealthStatus as DomainRblHealthStatus,
+        RefusalReason as DomainRefusalReason, ScanStatus as DomainScanStatus,
+        ScanTrigger as DomainScanTrigger, Severity as DomainSeverity,
     },
     storage::{
-        ChannelKind as DomainChannelKind, ListingSort as DomainListingSort,
-        NotificationStatus as DomainNotificationStatus, RblSource as DomainRblSource,
-        Scope as DomainScope,
+        AttemptOutcome as DomainAttemptOutcome, ChannelKind as DomainChannelKind,
+        ListingSort as DomainListingSort, NotificationStatus as DomainNotificationStatus,
+        RblSource as DomainRblSource, Scope as DomainScope,
     },
 };
 
@@ -230,6 +231,68 @@ mirror_enum! {
     }
 }
 
+mirror_enum! {
+    /// Why an RBL refused a query (meaning of one of its error codes).
+    RefusalReason mirrors DomainRefusalReason {
+        /// The query name is malformed for this zone.
+        InvalidQuery = "invalid_query",
+        /// The query came through a public or open resolver.
+        PublicResolver = "public_resolver",
+        /// Too many queries from this resolver.
+        RateLimited = "rate_limited",
+        /// The account or key may not query the zone.
+        AccessDenied = "access_denied",
+        /// An error code without a more specific mapping.
+        Other = "other",
+    }
+}
+
+mirror_enum! {
+    /// Role of an RBL health probe.
+    ProbeKind mirrors DomainProbeKind {
+        /// `127.0.0.2` must be listed.
+        PositiveV4 = "positive_v4",
+        /// `127.0.0.1` must not be listed.
+        NegativeV4 = "negative_v4",
+        /// `::ffff:7f00:2` must be listed.
+        PositiveV6 = "positive_v6",
+        /// `::ffff:7f00:1` must not be listed.
+        NegativeV6 = "negative_v6",
+        /// A random documentation address must not be listed (wildcard detection).
+        Wildcard = "wildcard",
+    }
+}
+
+mirror_enum! {
+    /// Kind of a notification.
+    NotificationType mirrors DomainNotificationType {
+        /// Summary of all changes of one scan.
+        ScanDigest = "scan.digest",
+        /// An address became listed.
+        ListingListed = "listing.listed",
+        /// A listing was cleared.
+        ListingCleared = "listing.cleared",
+        /// An RBL went up or down.
+        RblHealthChanged = "rbl.health_changed",
+        /// A scan failed.
+        ScanFailed = "scan.failed",
+        /// A channel test message.
+        Test = "test",
+    }
+}
+
+mirror_enum! {
+    /// How a delivery attempt ended.
+    AttemptOutcome mirrors DomainAttemptOutcome {
+        /// Accepted by the receiver.
+        Delivered = "delivered",
+        /// Failed; retried later.
+        Retryable = "retryable",
+        /// Failed permanently or exhausted the attempt budget.
+        Permanent = "permanent",
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde::Serialize;
@@ -268,5 +331,9 @@ mod tests {
         assert_same_wire::<NotificationStatus, DomainNotificationStatus>(NotificationStatus::ALL);
         assert_same_wire::<RblSource, DomainRblSource>(RblSource::ALL);
         assert_same_wire::<ListingSort, DomainListingSort>(ListingSort::ALL);
+        assert_same_wire::<RefusalReason, DomainRefusalReason>(RefusalReason::ALL);
+        assert_same_wire::<ProbeKind, DomainProbeKind>(ProbeKind::ALL);
+        assert_same_wire::<NotificationType, DomainNotificationType>(NotificationType::ALL);
+        assert_same_wire::<AttemptOutcome, DomainAttemptOutcome>(AttemptOutcome::ALL);
     }
 }
