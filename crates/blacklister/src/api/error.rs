@@ -113,6 +113,8 @@ pub(crate) enum ProblemType {
     ScanAlreadyRunning,
     /// The scan is not running (on this replica).
     ScanNotRunning,
+    /// Built-in catalog RBLs cannot be deleted, only disabled.
+    BuiltinRbl,
     /// The request body is too large.
     PayloadTooLarge,
     /// The request body has the wrong media type.
@@ -133,7 +135,7 @@ pub(crate) enum ProblemType {
 
 impl ProblemType {
     /// Every problem type, for documentation and tests.
-    pub(crate) const ALL: [Self; 18] = [
+    pub(crate) const ALL: [Self; 19] = [
         Self::BadRequest,
         Self::ValidationFailed,
         Self::Unauthorized,
@@ -144,6 +146,7 @@ impl ProblemType {
         Self::Conflict,
         Self::ScanAlreadyRunning,
         Self::ScanNotRunning,
+        Self::BuiltinRbl,
         Self::PayloadTooLarge,
         Self::UnsupportedMediaType,
         Self::RateLimited,
@@ -167,6 +170,7 @@ impl ProblemType {
             Self::Conflict => "conflict",
             Self::ScanAlreadyRunning => "scan-already-running",
             Self::ScanNotRunning => "scan-not-running",
+            Self::BuiltinRbl => "builtin-rbl",
             Self::PayloadTooLarge => "payload-too-large",
             Self::UnsupportedMediaType => "unsupported-media-type",
             Self::RateLimited => "rate-limited",
@@ -191,6 +195,7 @@ impl ProblemType {
             Self::Conflict => "Conflict",
             Self::ScanAlreadyRunning => "A scan is already running",
             Self::ScanNotRunning => "Scan is not running",
+            Self::BuiltinRbl => "Built-in RBL",
             Self::PayloadTooLarge => "Request body too large",
             Self::UnsupportedMediaType => "Unsupported media type",
             Self::RateLimited => "Too many requests",
@@ -211,7 +216,7 @@ impl ProblemType {
             Self::Forbidden => StatusCode::FORBIDDEN,
             Self::NotFound | Self::RouteNotFound => StatusCode::NOT_FOUND,
             Self::MethodNotAllowed => StatusCode::METHOD_NOT_ALLOWED,
-            Self::Conflict | Self::ScanAlreadyRunning | Self::ScanNotRunning => {
+            Self::Conflict | Self::ScanAlreadyRunning | Self::ScanNotRunning | Self::BuiltinRbl => {
                 StatusCode::CONFLICT
             }
             Self::PayloadTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
@@ -295,6 +300,9 @@ pub(crate) enum ApiError {
     /// The scan is not running here.
     #[error("{0}")]
     ScanNotRunning(String),
+    /// A built-in catalog RBL cannot be deleted.
+    #[error("built-in RBLs cannot be deleted; disable it instead")]
+    BuiltinRbl,
     /// The body exceeds the limit.
     #[error("the request body exceeds the limit")]
     PayloadTooLarge,
@@ -372,6 +380,7 @@ impl ApiError {
             Self::Conflict(_) => ProblemType::Conflict,
             Self::ScanAlreadyRunning(_) => ProblemType::ScanAlreadyRunning,
             Self::ScanNotRunning(_) => ProblemType::ScanNotRunning,
+            Self::BuiltinRbl => ProblemType::BuiltinRbl,
             Self::PayloadTooLarge => ProblemType::PayloadTooLarge,
             Self::UnsupportedMediaType(_) => ProblemType::UnsupportedMediaType,
             Self::RateLimited { .. } => ProblemType::RateLimited,

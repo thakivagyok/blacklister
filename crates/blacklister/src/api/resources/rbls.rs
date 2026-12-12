@@ -716,8 +716,9 @@ pub(crate) async fn update_rbl<D: Deps>(
     Ok(Json(after))
 }
 
-/// Deletes an RBL with its listing rows and probe history. Events keep their snapshot of
-/// the zone. To stop using a built-in RBL, prefer disabling it.
+/// Deletes a custom RBL with its listing rows and probe history. Events keep their snapshot
+/// of the zone. Built-in catalog RBLs cannot be deleted (they would be seeded again); disable
+/// them instead.
 #[utoipa::path(
     delete,
     path = "/api/v1/rbls/{id}",
@@ -727,6 +728,7 @@ pub(crate) async fn update_rbl<D: Deps>(
     responses(
         (status = 204, description = "Deleted"),
         (status = 404, description = "No such RBL", body = Problem, content_type = "application/problem+json"),
+        (status = 409, description = "Built-in RBL (`builtin-rbl`); disable it instead", body = Problem, content_type = "application/problem+json"),
     ),
 )]
 pub(crate) async fn delete_rbl<D: Deps>(
@@ -734,7 +736,11 @@ pub(crate) async fn delete_rbl<D: Deps>(
     auth: Auth<RequireAdmin>,
     ApiPath(id): ApiPath<RblId>,
 ) -> Result<StatusCode, ApiError> {
-    let before = RblDto::from(state.store().get_rbl(id).await?);
+    let rbl = state.store().get_rbl(id).await?;
+    if rbl.source == DomainRblSource::Builtin {
+        return Err(ApiError::BuiltinRbl);
+    }
+    let before = RblDto::from(rbl);
     state.store().delete_rbl(id).await?;
     audit(
         &state,

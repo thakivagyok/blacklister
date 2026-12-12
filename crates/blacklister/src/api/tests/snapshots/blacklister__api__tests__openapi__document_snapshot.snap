@@ -110,6 +110,15 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "AttemptOutcome": {
+        "description": "How a delivery attempt ended.",
+        "enum": [
+          "Delivered",
+          "Retryable",
+          "Permanent"
+        ],
+        "type": "string"
+      },
       "AuditEntryDto": {
         "description": "One audit log entry.",
         "properties": {
@@ -162,6 +171,142 @@ expression: document(&app).await
           "at"
         ],
         "type": "object"
+      },
+      "ChannelDto": {
+        "description": "A notification channel. Kind-specific fields are `null` for other kinds; secrets are\nnever returned (`\"***\"` when set).",
+        "properties": {
+          "allow_internal": {
+            "description": "Webhook: whether the endpoint may resolve to a non-global address.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "created_at": {
+            "description": "Creation time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "digest": {
+            "description": "`true`: one digest per scan. `false`: one notification per event.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Disabled channels get no new notifications.",
+            "type": "boolean"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ChannelFilterDto",
+            "description": "Which events the channel wants."
+          },
+          "id": {
+            "description": "Id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChannelKind",
+            "description": "Kind; cannot change after creation."
+          },
+          "name": {
+            "description": "Display name.",
+            "example": "Ops on-call",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Webhook: `\"***\"` when signing secrets are set.",
+            "example": "***",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_prefix": {
+            "description": "Email: prefix of the subject line.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Email: recipient addresses.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "description": "Last modification time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "url": {
+            "description": "Webhook: the `https` endpoint. Slack: `\"***\"` (the incoming webhook URL is a secret).",
+            "example": "https://hooks.example.com/blacklister",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "filter",
+          "digest",
+          "enabled",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "ChannelFilterDto": {
+        "additionalProperties": false,
+        "description": "Which events a channel wants. Empty lists mean \"no restriction\"; severity and labels\nonly apply to listing events.",
+        "properties": {
+          "event_types": {
+            "default": [],
+            "description": "Only these event types.",
+            "items": {
+              "$ref": "#/components/schemas/EventType"
+            },
+            "type": "array"
+          },
+          "labels": {
+            "default": [],
+            "description": "Only listing events of addresses carrying at least one of these target labels.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "min_severity": {
+            "default": null,
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Severity",
+                "description": "Minimum severity of listing events."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "ChannelKind": {
+        "description": "Kind of a notification channel.",
+        "enum": [
+          "Email",
+          "Slack",
+          "Webhook"
+        ],
+        "type": "string"
       },
       "CheckBatchDto": {
         "description": "The results of a batch.",
@@ -275,6 +420,205 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "CreateChannel": {
+        "additionalProperties": false,
+        "description": "A channel to create. Which fields apply depends on `kind`:\n\n- `email`: `to` (required), `subject_prefix`;\n- `slack`: `url` (required, the incoming webhook URL; stored encrypted);\n- `webhook`: `url` (required), `secret` (required: one or more space-separated\n  `whsec_<base64>` signing secrets; stored encrypted), `allow_internal`.",
+        "properties": {
+          "allow_internal": {
+            "description": "Webhook: allow the endpoint to be a non-global address (default `false`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "digest": {
+            "description": "One digest per scan (`true`, default) or one notification per event.",
+            "type": "boolean"
+          },
+          "enabled": {
+            "description": "Whether the channel gets notifications (default `true`).",
+            "type": "boolean"
+          },
+          "filter": {
+            "$ref": "#/components/schemas/ChannelFilterDto",
+            "description": "Which events the channel wants (default: everything)."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ChannelKind",
+            "description": "Kind."
+          },
+          "name": {
+            "description": "Display name (at most 100 characters).",
+            "example": "Ops on-call",
+            "type": "string"
+          },
+          "secret": {
+            "description": "Webhook: signing secret(s), `whsec_` followed by 24 to 64 base64 bytes.",
+            "example": "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_prefix": {
+            "description": "Email: prefix of the subject line (at most 100 characters).",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Email: recipients (1 to 50 addresses).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Slack or webhook: the `https` URL.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "name",
+          "kind"
+        ],
+        "type": "object"
+      },
+      "CreateRbl": {
+        "additionalProperties": false,
+        "description": "An RBL to create. Omitted settings take the defaults shown.",
+        "properties": {
+          "confirm_cleared": {
+            "description": "Consecutive `not_listed` observations before clearing, 1 to 10 (default 2).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "confirm_listed": {
+            "description": "Consecutive `listed` observations before listing, 1 to 10 (default 1).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "Whether the RBL is scanned (default `true`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "error_codes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefusalCodeDto"
+            },
+            "description": "Codes meaning \"refused\" (default: `127.255.255.0/24` is an unspecified refusal).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "families": {
+            "description": "Address families the zone lists (default `[\"ipv4\"]`).",
+            "items": {
+              "$ref": "#/components/schemas/IpFamily"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fetch_txt": {
+            "description": "Fetch the TXT record after a positive answer (default `true`).",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "health_overrides": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HealthOverridesDto",
+                "description": "Health check deviations (default none)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ignored_codes": {
+            "description": "Codes that are valid non-listing answers (default none).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "listed_codes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ListedCodeDto"
+            },
+            "description": "Codes meaning \"listed\", keyed by code or `127.0.0.0/8` block (default: any\n`127.0.0.0/8` answer is a `medium` listing).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "max_concurrency": {
+            "description": "In-flight queries, 1 to 256 (default 8).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_qps": {
+            "description": "Queries per second for scheduled scans, 1 to 1000 (default 20).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Display name (at most 100 characters).",
+            "example": "Example blocklist",
+            "type": "string"
+          },
+          "zone": {
+            "description": "DNS zone; normalized to lowercase without a trailing dot.",
+            "example": "bl.example.org",
+            "type": "string"
+          }
+        },
+        "required": [
+          "zone",
+          "name"
+        ],
+        "type": "object"
+      },
       "CreateTarget": {
         "additionalProperties": false,
         "description": "A target to create.",
@@ -329,6 +673,98 @@ expression: document(&app).await
           }
         ],
         "description": "A newly created key with its token."
+      },
+      "DeliveryAttemptDto": {
+        "description": "One delivery attempt.",
+        "properties": {
+          "attempt": {
+            "description": "Attempt number, starting at 1.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "duration_ms": {
+            "description": "How long it took, in milliseconds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "error": {
+            "description": "Error description.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "http_status": {
+            "description": "HTTP status, for HTTP channels.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AttemptOutcome",
+            "description": "How it ended."
+          },
+          "started_at": {
+            "description": "When the attempt started.",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "attempt",
+          "started_at",
+          "duration_ms",
+          "outcome"
+        ],
+        "type": "object"
+      },
+      "DeliveryOutcomeDto": {
+        "description": "What the receiver said to a test message.",
+        "properties": {
+          "delivered": {
+            "description": "Whether the message was delivered.",
+            "type": "boolean"
+          },
+          "error": {
+            "description": "What went wrong, if it failed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "http_status": {
+            "description": "HTTP status, for HTTP channels.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "outcome": {
+            "$ref": "#/components/schemas/AttemptOutcome",
+            "description": "How the attempt ended."
+          },
+          "retry_after_secs": {
+            "description": "`Retry-After` hint of the receiver, in seconds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "outcome",
+          "delivered"
+        ],
+        "type": "object"
       },
       "EventDto": {
         "description": "A recorded event (a listing transition, an RBL health change or a scan failure).",
@@ -445,6 +881,41 @@ expression: document(&app).await
         "required": [
           "detail"
         ],
+        "type": "object"
+      },
+      "HealthOverridesDto": {
+        "additionalProperties": false,
+        "description": "Per-zone deviations from the RFC 5782 test-point rules of the health check.",
+        "properties": {
+          "extra_positive_codes": {
+            "default": [],
+            "description": "Additional answers accepted for the positive test point (codes or blocks in\n`127.0.0.0/8`).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "skip_ipv6": {
+            "default": false,
+            "description": "Skip the IPv6 test points.",
+            "type": "boolean"
+          },
+          "skip_negative": {
+            "default": false,
+            "description": "The zone answers for `127.0.0.1`; skip the negative probe.",
+            "type": "boolean"
+          },
+          "skip_positive": {
+            "default": false,
+            "description": "The zone has no positive test point.",
+            "type": "boolean"
+          },
+          "skip_wildcard": {
+            "default": false,
+            "description": "Skip the random wildcard probe.",
+            "type": "boolean"
+          }
+        },
         "type": "object"
       },
       "ImportResult": {
@@ -742,6 +1213,26 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "ListedCodeDto": {
+        "additionalProperties": false,
+        "description": "What a listed return code means.",
+        "properties": {
+          "meaning": {
+            "description": "Human-readable meaning, such as `SBL` (at most 200 characters).",
+            "example": "SBL (Spamhaus Block List)",
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity",
+            "description": "How serious a listing with this code is."
+          }
+        },
+        "required": [
+          "meaning",
+          "severity"
+        ],
+        "type": "object"
+      },
       "ListingCountDto": {
         "description": "Listed pairs of one RBL at one severity.",
         "properties": {
@@ -994,6 +1485,145 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "NotificationDetailDto": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/NotificationDto",
+            "description": "The outbox row."
+          },
+          {
+            "properties": {
+              "attempts": {
+                "description": "Delivery attempts, oldest first.",
+                "items": {
+                  "$ref": "#/components/schemas/DeliveryAttemptDto"
+                },
+                "type": "array"
+              },
+              "payload": {
+                "description": "The message: the Standard Webhooks envelope `{type, timestamp, data}` sent to\nwebhooks.",
+                "type": "object"
+              }
+            },
+            "required": [
+              "payload",
+              "attempts"
+            ],
+            "type": "object"
+          }
+        ],
+        "description": "A notification with its message and delivery attempts."
+      },
+      "NotificationDto": {
+        "description": "One outbox row: one message for one channel.",
+        "properties": {
+          "attempts": {
+            "description": "Attempts started so far.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "channel_id": {
+            "description": "Destination channel.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "created_at": {
+            "description": "Creation time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "dedupe_key": {
+            "description": "Idempotency key, unique per channel (`scan:{id}` or `event:{id}`).",
+            "example": "scan:0190a5b4-0000-7000-8000-000000000000",
+            "type": "string"
+          },
+          "delivered_at": {
+            "description": "Delivery time.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id; also the `webhook-id` of every delivery attempt.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "last_error": {
+            "description": "Error of the last failed attempt.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_http_status": {
+            "description": "HTTP status of the last attempt, for HTTP channels.",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "locked_until": {
+            "description": "Until when the current claim of a dispatcher is valid.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "next_attempt_at": {
+            "description": "Earliest time of the next attempt.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/NotificationStatus",
+            "description": "Delivery state."
+          },
+          "type": {
+            "$ref": "#/components/schemas/NotificationType",
+            "description": "Kind of message."
+          }
+        },
+        "required": [
+          "id",
+          "channel_id",
+          "type",
+          "dedupe_key",
+          "status",
+          "attempts",
+          "next_attempt_at",
+          "created_at"
+        ],
+        "type": "object"
+      },
+      "NotificationStatus": {
+        "description": "Delivery state of a notification.",
+        "enum": [
+          "Pending",
+          "Sending",
+          "Delivered",
+          "Dead",
+          "Suppressed"
+        ],
+        "type": "string"
+      },
+      "NotificationType": {
+        "description": "Kind of a notification.",
+        "enum": [
+          "ScanDigest",
+          "ListingListed",
+          "ListingCleared",
+          "RblHealthChanged",
+          "ScanFailed",
+          "Test"
+        ],
+        "type": "string"
+      },
       "OutboxStatsDto": {
         "description": "Notification outbox numbers.",
         "properties": {
@@ -1161,6 +1791,118 @@ expression: document(&app).await
                 "action",
                 "resource",
                 "at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page; `null` on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageBody_ChannelDto": {
+        "description": "One page of a listing.",
+        "properties": {
+          "items": {
+            "description": "The items, in the listing's order.",
+            "items": {
+              "description": "A notification channel. Kind-specific fields are `null` for other kinds; secrets are\nnever returned (`\"***\"` when set).",
+              "properties": {
+                "allow_internal": {
+                  "description": "Webhook: whether the endpoint may resolve to a non-global address.",
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "description": "Creation time.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "digest": {
+                  "description": "`true`: one digest per scan. `false`: one notification per event.",
+                  "type": "boolean"
+                },
+                "enabled": {
+                  "description": "Disabled channels get no new notifications.",
+                  "type": "boolean"
+                },
+                "filter": {
+                  "$ref": "#/components/schemas/ChannelFilterDto",
+                  "description": "Which events the channel wants."
+                },
+                "id": {
+                  "description": "Id.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/ChannelKind",
+                  "description": "Kind; cannot change after creation."
+                },
+                "name": {
+                  "description": "Display name.",
+                  "example": "Ops on-call",
+                  "type": "string"
+                },
+                "secret": {
+                  "description": "Webhook: `\"***\"` when signing secrets are set.",
+                  "example": "***",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "subject_prefix": {
+                  "description": "Email: prefix of the subject line.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "to": {
+                  "description": "Email: recipient addresses.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "array",
+                    "null"
+                  ]
+                },
+                "updated_at": {
+                  "description": "Last modification time.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "url": {
+                  "description": "Webhook: the `https` endpoint. Slack: `\"***\"` (the incoming webhook URL is a secret).",
+                  "example": "https://hooks.example.com/blacklister",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind",
+                "filter",
+                "digest",
+                "enabled",
+                "created_at",
+                "updated_at"
               ],
               "type": "object"
             },
@@ -1402,6 +2144,277 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "PageBody_NotificationDto": {
+        "description": "One page of a listing.",
+        "properties": {
+          "items": {
+            "description": "The items, in the listing's order.",
+            "items": {
+              "description": "One outbox row: one message for one channel.",
+              "properties": {
+                "attempts": {
+                  "description": "Attempts started so far.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "channel_id": {
+                  "description": "Destination channel.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "created_at": {
+                  "description": "Creation time.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "dedupe_key": {
+                  "description": "Idempotency key, unique per channel (`scan:{id}` or `event:{id}`).",
+                  "example": "scan:0190a5b4-0000-7000-8000-000000000000",
+                  "type": "string"
+                },
+                "delivered_at": {
+                  "description": "Delivery time.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "Id; also the `webhook-id` of every delivery attempt.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "last_error": {
+                  "description": "Error of the last failed attempt.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "last_http_status": {
+                  "description": "HTTP status of the last attempt, for HTTP channels.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "locked_until": {
+                  "description": "Until when the current claim of a dispatcher is valid.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "next_attempt_at": {
+                  "description": "Earliest time of the next attempt.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/NotificationStatus",
+                  "description": "Delivery state."
+                },
+                "type": {
+                  "$ref": "#/components/schemas/NotificationType",
+                  "description": "Kind of message."
+                }
+              },
+              "required": [
+                "id",
+                "channel_id",
+                "type",
+                "dedupe_key",
+                "status",
+                "attempts",
+                "next_attempt_at",
+                "created_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page; `null` on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
+      "PageBody_RblDto": {
+        "description": "One page of a listing.",
+        "properties": {
+          "items": {
+            "description": "The items, in the listing's order.",
+            "items": {
+              "description": "An RBL catalog entry.",
+              "properties": {
+                "confirm_cleared": {
+                  "description": "Consecutive `not_listed` observations required before a listing is cleared.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "confirm_listed": {
+                  "description": "Consecutive `listed` observations required before a pair becomes listed.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "created_at": {
+                  "description": "Creation time.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "enabled": {
+                  "description": "Disabled RBLs are neither scanned nor probed.",
+                  "type": "boolean"
+                },
+                "error_codes": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/RefusalCodeDto"
+                  },
+                  "description": "Return codes that mean \"the RBL refused the query\"; checked before `listed_codes`.",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "families": {
+                  "description": "Address families the zone lists.",
+                  "items": {
+                    "$ref": "#/components/schemas/IpFamily"
+                  },
+                  "type": "array"
+                },
+                "fetch_txt": {
+                  "description": "Whether the TXT record is fetched after a positive answer.",
+                  "type": "boolean"
+                },
+                "health": {
+                  "$ref": "#/components/schemas/RblHealth",
+                  "description": "Current health."
+                },
+                "health_checked_at": {
+                  "description": "When health was last evaluated.",
+                  "format": "date-time",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "health_overrides": {
+                  "$ref": "#/components/schemas/HealthOverridesDto",
+                  "description": "Deviations from the standard health test points."
+                },
+                "health_reason": {
+                  "description": "Why the zone is down, if it is.",
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "description": "Id.",
+                  "format": "uuid",
+                  "type": "string"
+                },
+                "ignored_codes": {
+                  "description": "Return codes that are valid answers but not listings.",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "listed_codes": {
+                  "additionalProperties": {
+                    "$ref": "#/components/schemas/ListedCodeDto"
+                  },
+                  "description": "Return codes (or `127.0.0.0/8` blocks) that mean \"listed\".",
+                  "propertyNames": {
+                    "type": "string"
+                  },
+                  "type": "object"
+                },
+                "max_concurrency": {
+                  "description": "In-flight queries to the zone.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "max_qps": {
+                  "description": "Queries per second sent to the zone by scheduled scans.",
+                  "format": "int32",
+                  "minimum": 0,
+                  "type": "integer"
+                },
+                "name": {
+                  "description": "Display name.",
+                  "example": "Spamhaus ZEN",
+                  "type": "string"
+                },
+                "source": {
+                  "$ref": "#/components/schemas/RblSource",
+                  "description": "Built-in catalog entry or created through the API."
+                },
+                "updated_at": {
+                  "description": "Last modification time of the definition or the enabled flag.",
+                  "format": "date-time",
+                  "type": "string"
+                },
+                "zone": {
+                  "description": "DNS zone (unique, lowercase, no trailing dot).",
+                  "example": "zen.spamhaus.org",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "id",
+                "zone",
+                "name",
+                "families",
+                "listed_codes",
+                "error_codes",
+                "ignored_codes",
+                "fetch_txt",
+                "confirm_listed",
+                "confirm_cleared",
+                "max_qps",
+                "max_concurrency",
+                "health_overrides",
+                "enabled",
+                "source",
+                "health",
+                "created_at",
+                "updated_at"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "next_cursor": {
+            "description": "Pass as `cursor` to get the next page; `null` on the last page.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "type": "object"
+      },
       "PageBody_ScanRunDto": {
         "description": "One page of a listing.",
         "properties": {
@@ -1592,6 +2605,90 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "ProbeKind": {
+        "description": "Role of an RBL health probe.",
+        "enum": [
+          "PositiveV4",
+          "NegativeV4",
+          "PositiveV6",
+          "NegativeV6",
+          "Wildcard"
+        ],
+        "type": "string"
+      },
+      "ProbeRecordDto": {
+        "description": "One stored health probe.",
+        "properties": {
+          "at": {
+            "description": "When the probe ran.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "detail": {
+            "description": "Failure description, if it did not.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "duration_ms": {
+            "description": "Lookup time in milliseconds.",
+            "format": "int64",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "ip": {
+            "description": "The address looked up in the zone.",
+            "example": "127.0.0.2",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProbeKind",
+            "description": "What the probe checks."
+          },
+          "outcome": {
+            "description": "What the resolver returned (`result` is `answers`, `nx_domain`, `no_data`,\n`serv_fail`, `refused`, `timeout` or `transport`).",
+            "type": "object"
+          },
+          "passed": {
+            "description": "Whether the probe passed.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "kind",
+          "ip",
+          "outcome",
+          "passed",
+          "duration_ms",
+          "at"
+        ],
+        "type": "object"
+      },
+      "ProbeResultDto": {
+        "description": "A probe sent during a test and its raw result.",
+        "properties": {
+          "ip": {
+            "description": "The address looked up in the zone.",
+            "example": "127.0.0.2",
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/ProbeKind",
+            "description": "What the probe checks."
+          },
+          "outcome": {
+            "description": "What the resolver returned.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "kind",
+          "ip",
+          "outcome"
+        ],
+        "type": "object"
+      },
       "Problem": {
         "description": "An RFC 9457 problem document.",
         "properties": {
@@ -1744,6 +2841,200 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "RblDto": {
+        "description": "An RBL catalog entry.",
+        "properties": {
+          "confirm_cleared": {
+            "description": "Consecutive `not_listed` observations required before a listing is cleared.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "confirm_listed": {
+            "description": "Consecutive `listed` observations required before a pair becomes listed.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "created_at": {
+            "description": "Creation time.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "enabled": {
+            "description": "Disabled RBLs are neither scanned nor probed.",
+            "type": "boolean"
+          },
+          "error_codes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefusalCodeDto"
+            },
+            "description": "Return codes that mean \"the RBL refused the query\"; checked before `listed_codes`.",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "families": {
+            "description": "Address families the zone lists.",
+            "items": {
+              "$ref": "#/components/schemas/IpFamily"
+            },
+            "type": "array"
+          },
+          "fetch_txt": {
+            "description": "Whether the TXT record is fetched after a positive answer.",
+            "type": "boolean"
+          },
+          "health": {
+            "$ref": "#/components/schemas/RblHealth",
+            "description": "Current health."
+          },
+          "health_checked_at": {
+            "description": "When health was last evaluated.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "health_overrides": {
+            "$ref": "#/components/schemas/HealthOverridesDto",
+            "description": "Deviations from the standard health test points."
+          },
+          "health_reason": {
+            "description": "Why the zone is down, if it is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "Id.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "ignored_codes": {
+            "description": "Return codes that are valid answers but not listings.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "listed_codes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ListedCodeDto"
+            },
+            "description": "Return codes (or `127.0.0.0/8` blocks) that mean \"listed\".",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "max_concurrency": {
+            "description": "In-flight queries to the zone.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "max_qps": {
+            "description": "Queries per second sent to the zone by scheduled scans.",
+            "format": "int32",
+            "minimum": 0,
+            "type": "integer"
+          },
+          "name": {
+            "description": "Display name.",
+            "example": "Spamhaus ZEN",
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/RblSource",
+            "description": "Built-in catalog entry or created through the API."
+          },
+          "updated_at": {
+            "description": "Last modification time of the definition or the enabled flag.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "zone": {
+            "description": "DNS zone (unique, lowercase, no trailing dot).",
+            "example": "zen.spamhaus.org",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "zone",
+          "name",
+          "families",
+          "listed_codes",
+          "error_codes",
+          "ignored_codes",
+          "fetch_txt",
+          "confirm_listed",
+          "confirm_cleared",
+          "max_qps",
+          "max_concurrency",
+          "health_overrides",
+          "enabled",
+          "source",
+          "health",
+          "created_at",
+          "updated_at"
+        ],
+        "type": "object"
+      },
+      "RblHealth": {
+        "description": "Health of an RBL zone.",
+        "enum": [
+          "Unknown",
+          "Up",
+          "Down"
+        ],
+        "type": "string"
+      },
+      "RblHealthDto": {
+        "description": "Health of an RBL zone with its recent probes.",
+        "properties": {
+          "checked_at": {
+            "description": "When health was last evaluated.",
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rbl": {
+            "$ref": "#/components/schemas/RblRefDto",
+            "description": "The RBL."
+          },
+          "reason": {
+            "description": "Why the zone is down, if it is.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recent_probes": {
+            "description": "The 50 most recent probes, newest first (kept for seven days).",
+            "items": {
+              "$ref": "#/components/schemas/ProbeRecordDto"
+            },
+            "type": "array"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RblHealth",
+            "description": "Current health."
+          }
+        },
+        "required": [
+          "rbl",
+          "status",
+          "recent_probes"
+        ],
+        "type": "object"
+      },
       "RblRefDto": {
         "description": "A short reference to an RBL.",
         "properties": {
@@ -1793,6 +3084,66 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "RblSource": {
+        "description": "Where an RBL catalog entry came from.",
+        "enum": [
+          "Builtin",
+          "Custom"
+        ],
+        "type": "string"
+      },
+      "RblTestReportDto": {
+        "description": "The result of a live RBL test. The stored health is not changed.",
+        "properties": {
+          "check": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RblCheckDto",
+                "description": "The lookup of the requested address, if one was given."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "failures": {
+            "description": "The failed probes and why they failed.",
+            "items": {
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "probes": {
+            "description": "Every probe and its raw result.",
+            "items": {
+              "$ref": "#/components/schemas/ProbeResultDto"
+            },
+            "type": "array"
+          },
+          "rbl": {
+            "$ref": "#/components/schemas/RblRefDto",
+            "description": "The tested RBL."
+          },
+          "reason": {
+            "description": "Why the zone would be down, if it would.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RblHealth",
+            "description": "Health derived from the probes."
+          }
+        },
+        "required": [
+          "rbl",
+          "status",
+          "failures",
+          "probes"
+        ],
+        "type": "object"
+      },
       "Readiness": {
         "description": "Readiness report.",
         "properties": {
@@ -1824,6 +3175,37 @@ expression: document(&app).await
           "leader_lease"
         ],
         "type": "object"
+      },
+      "RefusalCodeDto": {
+        "additionalProperties": false,
+        "description": "What an error return code (a refused query) means.",
+        "properties": {
+          "meaning": {
+            "description": "Human-readable explanation (at most 200 characters).",
+            "example": "query via public resolver",
+            "type": "string"
+          },
+          "reason": {
+            "$ref": "#/components/schemas/RefusalReason",
+            "description": "Machine-readable reason."
+          }
+        },
+        "required": [
+          "reason",
+          "meaning"
+        ],
+        "type": "object"
+      },
+      "RefusalReason": {
+        "description": "Why an RBL refused a query (meaning of one of its error codes).",
+        "enum": [
+          "InvalidQuery",
+          "PublicResolver",
+          "RateLimited",
+          "AccessDenied",
+          "Other"
+        ],
+        "type": "string"
       },
       "ScanCompletedDto": {
         "description": "Data of the `completed` event, always the last of a stream.",
@@ -2330,6 +3712,21 @@ expression: document(&app).await
         ],
         "type": "object"
       },
+      "TestRbl": {
+        "additionalProperties": false,
+        "description": "Input of an RBL test.",
+        "properties": {
+          "ip": {
+            "description": "Also look this address up in the zone.",
+            "example": "198.51.100.7",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
       "TriggerScan": {
         "additionalProperties": false,
         "description": "A scan to start. Every field is optional, and so is the body itself.",
@@ -2389,6 +3786,211 @@ expression: document(&app).await
             },
             "type": [
               "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateChannel": {
+        "additionalProperties": false,
+        "description": "A partial update; absent fields are unchanged. The kind cannot change, and fields of\nother kinds are rejected.",
+        "properties": {
+          "allow_internal": {
+            "description": "Webhook: new internal-address flag.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "digest": {
+            "description": "New delivery mode.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "New enabled flag.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "filter": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ChannelFilterDto",
+                "description": "New event filter (replaces it)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "description": "New display name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "secret": {
+            "description": "Webhook: new signing secret(s) (re-encrypted). It cannot be removed.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject_prefix": {
+            "description": "Email: new subject prefix; `null` removes it.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "to": {
+            "description": "Email: new recipients.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "url": {
+            "description": "Slack: new incoming webhook URL (re-encrypted). Webhook: new endpoint.",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "UpdateRbl": {
+        "additionalProperties": false,
+        "description": "A partial update; absent fields are unchanged. Changing any definition field (everything\nbut `enabled`) resets the health to `unknown` until the next probe.",
+        "properties": {
+          "confirm_cleared": {
+            "description": "New clearing confirmation count (1 to 10).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "confirm_listed": {
+            "description": "New listing confirmation count (1 to 10).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "enabled": {
+            "description": "New enabled flag.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "error_codes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/RefusalCodeDto"
+            },
+            "description": "New error codes (replaces the table).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "families": {
+            "description": "New address families.",
+            "items": {
+              "$ref": "#/components/schemas/IpFamily"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "fetch_txt": {
+            "description": "New TXT fetching flag.",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "health_overrides": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HealthOverridesDto",
+                "description": "New health check deviations (replaces them)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "ignored_codes": {
+            "description": "New ignored codes (replaces the list).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "listed_codes": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/ListedCodeDto"
+            },
+            "description": "New listed codes (replaces the table).",
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": [
+              "object",
+              "null"
+            ]
+          },
+          "max_concurrency": {
+            "description": "New concurrency (1 to 256).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "max_qps": {
+            "description": "New query rate (1 to 1000).",
+            "format": "int32",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "New display name.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "zone": {
+            "description": "New zone.",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -2987,6 +4589,440 @@ expression: document(&app).await
         "summary": "Lists audit log entries, newest first.",
         "tags": [
           "audit"
+        ]
+      }
+    },
+    "/api/v1/channels": {
+      "get": {
+        "description": "There are few channels, so the listing is not paginated: `next_cursor` is always `null`.",
+        "operationId": "list_channels",
+        "parameters": [
+          {
+            "description": "Only enabled (`true`) or disabled (`false`) channels.",
+            "in": "query",
+            "name": "enabled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only channels of this kind.",
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/ChannelKind"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_ChannelDto"
+                }
+              }
+            },
+            "description": "Every matching channel, oldest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists channels.",
+        "tags": [
+          "channels"
+        ]
+      },
+      "post": {
+        "operationId": "create_channel",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDto"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "description": "URL of the new channel",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid fields"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Creates a channel. Secrets are encrypted before they are stored and never returned.",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/api/v1/channels/{id}": {
+      "delete": {
+        "operationId": "delete_channel",
+        "parameters": [
+          {
+            "description": "Channel id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such channel"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Deletes a channel together with its notifications and their delivery attempts.",
+        "tags": [
+          "channels"
+        ]
+      },
+      "get": {
+        "operationId": "get_channel",
+        "parameters": [
+          {
+            "description": "Channel id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDto"
+                }
+              }
+            },
+            "description": "The channel"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such channel"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Returns one channel (secrets masked).",
+        "tags": [
+          "channels"
+        ]
+      },
+      "patch": {
+        "operationId": "update_channel",
+        "parameters": [
+          {
+            "description": "Channel id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateChannel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChannelDto"
+                }
+              }
+            },
+            "description": "The updated channel"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such channel"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid fields"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Updates a channel. A new secret is re-encrypted; omitting it keeps the stored one.",
+        "tags": [
+          "channels"
+        ]
+      }
+    },
+    "/api/v1/channels/{id}/test": {
+      "post": {
+        "operationId": "test_channel",
+        "parameters": [
+          {
+            "description": "Channel id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryOutcomeDto"
+                }
+              }
+            },
+            "description": "Outcome of the attempt (also when it failed)"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such channel"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Engine not running"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Sends a test message to a channel (enabled or not) right away, bypassing the outbox,\nand reports what the receiver said.",
+        "tags": [
+          "channels"
         ]
       }
     },
@@ -3802,6 +5838,798 @@ expression: document(&app).await
         "summary": "Describes the calling key. Works with every scope, including the legacy key.",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/api/v1/notifications": {
+      "get": {
+        "operationId": "list_notifications",
+        "parameters": [
+          {
+            "description": "Only notifications in this delivery state.",
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/NotificationStatus"
+            }
+          },
+          {
+            "description": "Only notifications of this channel.",
+            "in": "query",
+            "name": "channel_id",
+            "required": false,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "description": "Maximum number of items (1 to 500, default 50).",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "format": "int32",
+              "maximum": 500,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "description": "The `next_cursor` of the previous page.",
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_NotificationDto"
+                }
+              }
+            },
+            "description": "One page of notifications, newest first"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists notifications.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/{id}": {
+      "get": {
+        "operationId": "get_notification",
+        "parameters": [
+          {
+            "description": "Notification id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDetailDto"
+                }
+              }
+            },
+            "description": "The notification"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such notification"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Returns one notification with its message and delivery attempts.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/notifications/{id}/retry": {
+      "post": {
+        "operationId": "retry_notification",
+        "parameters": [
+          {
+            "description": "Notification id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationDto"
+                }
+              }
+            },
+            "description": "The revived notification"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such notification"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "The notification is not dead"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "write"
+            ]
+          },
+          {
+            "api_key": [
+              "write"
+            ]
+          }
+        ],
+        "summary": "Retries a dead notification: it becomes `pending` with zero attempts, due now, and the\nlast error is cleared. Only `dead` notifications can be retried.",
+        "tags": [
+          "notifications"
+        ]
+      }
+    },
+    "/api/v1/rbls": {
+      "get": {
+        "description": "The catalog is small, so the listing is not paginated: `next_cursor` is always `null`.",
+        "operationId": "list_rbls",
+        "parameters": [
+          {
+            "description": "Only enabled (`true`) or disabled (`false`) RBLs.",
+            "in": "query",
+            "name": "enabled",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "description": "Only built-in or only custom RBLs.",
+            "in": "query",
+            "name": "source",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RblSource"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PageBody_RblDto"
+                }
+              }
+            },
+            "description": "Every matching RBL, ordered by zone"
+          },
+          "400": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Malformed query"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Lists the RBL catalog.",
+        "tags": [
+          "rbls"
+        ]
+      },
+      "post": {
+        "operationId": "create_rbl",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateRbl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RblDto"
+                }
+              }
+            },
+            "description": "Created",
+            "headers": {
+              "Location": {
+                "description": "URL of the new RBL",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "An RBL with this zone exists"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid fields"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Creates a custom RBL. It starts with health `unknown` until the prober checks it.",
+        "tags": [
+          "rbls"
+        ]
+      }
+    },
+    "/api/v1/rbls/{id}": {
+      "delete": {
+        "operationId": "delete_rbl",
+        "parameters": [
+          {
+            "description": "RBL id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such RBL"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Built-in RBL (`builtin-rbl`); disable it instead"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Deletes a custom RBL with its listing rows and probe history. Events keep their snapshot\nof the zone. Built-in catalog RBLs cannot be deleted (they would be seeded again); disable\nthem instead.",
+        "tags": [
+          "rbls"
+        ]
+      },
+      "get": {
+        "operationId": "get_rbl",
+        "parameters": [
+          {
+            "description": "RBL id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RblDto"
+                }
+              }
+            },
+            "description": "The RBL"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such RBL"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Returns one RBL.",
+        "tags": [
+          "rbls"
+        ]
+      },
+      "patch": {
+        "operationId": "update_rbl",
+        "parameters": [
+          {
+            "description": "RBL id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateRbl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RblDto"
+                }
+              }
+            },
+            "description": "The updated RBL"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such RBL"
+          },
+          "409": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Another RBL has this zone"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid fields"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Updates an RBL (built-in entries too).",
+        "tags": [
+          "rbls"
+        ]
+      }
+    },
+    "/api/v1/rbls/{id}/health": {
+      "get": {
+        "operationId": "get_rbl_health",
+        "parameters": [
+          {
+            "description": "RBL id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RblHealthDto"
+                }
+              }
+            },
+            "description": "Health and recent probes"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such RBL"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "read"
+            ]
+          },
+          {
+            "api_key": [
+              "read"
+            ]
+          }
+        ],
+        "summary": "Returns the stored health of an RBL and its most recent probes.",
+        "tags": [
+          "rbls"
+        ]
+      }
+    },
+    "/api/v1/rbls/{id}/test": {
+      "post": {
+        "operationId": "test_rbl",
+        "parameters": [
+          {
+            "description": "RBL id",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TestRbl"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RblTestReportDto"
+                }
+              }
+            },
+            "description": "Test report"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "No such RBL"
+          },
+          "422": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "Invalid address"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            },
+            "description": "On-demand budget exhausted or engine not running"
+          }
+        },
+        "security": [
+          {
+            "bearer": [
+              "admin"
+            ]
+          },
+          {
+            "api_key": [
+              "admin"
+            ]
+          }
+        ],
+        "summary": "Probes the test points of an RBL now (enabled or not) and optionally looks an address\nup. Uses the on-demand query budget and changes no stored state.",
+        "tags": [
+          "rbls"
         ]
       }
     },

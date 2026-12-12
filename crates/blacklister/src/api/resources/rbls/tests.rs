@@ -392,6 +392,57 @@ async fn delete_removes_the_rbl() {
 }
 
 #[tokio::test]
+async fn builtin_rbls_cannot_be_deleted() {
+    let app = TestApp::new().await;
+    let rbl = app
+        .store()
+        .create_rbl(
+            NewRbl {
+                definition: RblDefinition::simple(
+                    "zen.example.org".parse().unwrap(),
+                    "Zen",
+                    Severity::High,
+                ),
+                enabled: true,
+                source: RblSource::Builtin,
+            },
+            app.state.now(),
+        )
+        .await
+        .unwrap();
+    let uri = format!("/api/v1/rbls/{}", rbl.id);
+    let problem = app
+        .delete(&uri)
+        .token(&app.admin)
+        .send()
+        .await
+        .problem("builtin-rbl");
+    assert_eq!(problem["status"], 409);
+    assert!(
+        problem["detail"]
+            .as_str()
+            .unwrap()
+            .contains("disable it instead")
+    );
+    app.get(&uri)
+        .token(&app.read)
+        .send()
+        .await
+        .assert_status(StatusCode::OK);
+    assert!(audit_actions(&app).await.is_empty());
+
+    // Disabling is the way out.
+    let disabled = app
+        .patch(&uri)
+        .token(&app.admin)
+        .json(&json!({ "enabled": false }))
+        .send()
+        .await;
+    disabled.assert_status(StatusCode::OK);
+    assert_eq!(disabled.json()["enabled"], false);
+}
+
+#[tokio::test]
 async fn health_shows_stored_state_and_recent_probes() {
     let app = TestApp::new().await;
     let rbl = app.seed_rbl("bl.example.org").await;
