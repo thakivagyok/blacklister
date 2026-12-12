@@ -17,7 +17,10 @@ use jiff::Timestamp;
 use zeroize::Zeroizing;
 
 use super::envelope::{self, EnvelopeError};
-use crate::notify::secret::{PlainSecret, SecretError, SecretProvider};
+use crate::{
+    api::secrets::{SealError, SecretBytes, SecretSealer},
+    notify::secret::{PlainSecret, SecretError, SecretProvider},
+};
 
 /// Longest accepted key id.
 const MAX_KEY_ID_LEN: usize = 32;
@@ -300,6 +303,25 @@ impl SecretProvider for EncryptionKeyring {
     }
 }
 
+/// The API's view of the keyring: seals new channel secrets under the active key and opens
+/// stored ones, both bound to the channel id.
+impl SecretSealer for EncryptionKeyring {
+    fn seal(&self, channel_id: ChannelId, plaintext: &[u8]) -> Result<SecretEnvelope, SealError> {
+        self.encrypt(channel_id, plaintext)
+            .map_err(|error| SealError(error.to_string()))
+    }
+
+    fn unseal(
+        &self,
+        channel_id: ChannelId,
+        envelope: &SecretEnvelope,
+    ) -> Result<SecretBytes, SealError> {
+        self.decrypt(channel_id, envelope)
+            .map(|plaintext| SecretBytes(plaintext.to_vec()))
+            .map_err(|error| SealError(error.to_string()))
+    }
+}
+
 /// Outcome of [`rotate_channel_secrets`].
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RotationReport {
@@ -461,6 +483,16 @@ mod tests {
             ..channel
         };
         assert!(ring.secret(&other).is_err());
+    }
+
+    #[test]
+    fn keyring_seals_api_secrets_bound_to_the_channel() {
+        let ring = ring("k1", &[("k1", 4)]);
+        let (a, b) = (ChannelId::generate(), ChannelId::generate());
+        let sealed = ring.seal(a, b"whsec_x").unwrap();
+        assert!(sealed.as_bytes().starts_with(b"v1:k1:"));
+        assert_eq!(ring.unseal(a, &sealed).unwrap().0, b"whsec_x");
+        assert!(ring.unseal(b, &sealed).is_err());
     }
 
     #[test]
