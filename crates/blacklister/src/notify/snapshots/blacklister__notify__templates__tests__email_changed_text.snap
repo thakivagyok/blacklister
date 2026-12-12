@@ -1,0 +1,18 @@
+---
+source: crates/blacklister/src/notify/templates.rs
+expression: email.text
+---
+Listing changed (info -> critical)
+
+198.41.0.4 on Spamhaus ZEN (zen.spamhaus.org)
+    codes: 127.0.0.2, 127.0.0.4, 127.0.0.10
+    meaning: SBL (Spamhaus Block List); XBL (Exploits Block List); PBL (Policy Block List, ISP maintained)
+    previously: 127.0.0.10 (info)
+    TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4
+    labels: mail
+
+The address is still listed; its return codes or severity changed.
+Detected at 2027-01-15T08:00:10Z.
+
+--
+blacklister notification 01900000-0000-7000-8000-00000000002a, created 2027-01-15T08:00:40Z

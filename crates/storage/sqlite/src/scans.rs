@@ -629,7 +629,9 @@ async fn insert_event(conn: &mut SqliteConnection, event: &Event) -> Result<bool
     let rbl_id = event.rbl_id().map(|id| id.to_string());
     let scan_id = event.scan_id.map(|id| id.to_string());
     let (from_state, to_state) = match &event.body {
-        EventBody::ListingListed(change) | EventBody::ListingCleared(change) => {
+        EventBody::ListingListed(change)
+        | EventBody::ListingCleared(change)
+        | EventBody::ListingChanged(change) => {
             (Some(change.from.as_str()), Some(change.to.as_str()))
         }
         EventBody::RblHealthChanged(change) => {

@@ -72,6 +72,7 @@ expression: payloads
           ]
         }
       ],
+      "changed": [],
       "health_changes": [
         {
           "event_id": "01900000-0000-7000-8000-0000000000c8",
@@ -136,6 +137,40 @@ expression: payloads
       "codes": [],
       "meanings": [],
       "txt": [],
+      "labels": [
+        "mail"
+      ]
+    }
+  },
+  {
+    "timestamp": "2027-01-15T08:00:11Z",
+    "type": "listing.changed",
+    "data": {
+      "event_id": "01900000-0000-7000-8000-000000000067",
+      "occurred_at": "2027-01-15T08:00:10Z",
+      "ip": "198.41.0.4",
+      "rbl": {
+        "id": "01900000-0000-7000-8000-000000000001",
+        "zone": "zen.spamhaus.org",
+        "name": "Spamhaus ZEN"
+      },
+      "from": "listed",
+      "to": "listed",
+      "severity": "critical",
+      "codes": [
+        "127.0.0.2",
+        "127.0.0.10"
+      ],
+      "previous_codes": [
+        "127.0.0.10"
+      ],
+      "previous_severity": "info",
+      "meanings": [
+        "SBL (Spamhaus Block List)"
+      ],
+      "txt": [
+        "https://check.spamhaus.org/listed/?searchterm=198.41.0.4"
+      ],
       "labels": [
         "mail"
       ]

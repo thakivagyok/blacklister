@@ -107,7 +107,10 @@ async fn migrations_are_idempotent() {
         .fetch_all(reopened.reader_pool())
         .await
         .unwrap();
-    assert_eq!(applied.len(), 1);
+    let migrations = std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/migrations"))
+        .unwrap()
+        .count();
+    assert_eq!(applied.len(), migrations);
     reopened.close().await;
 }
 

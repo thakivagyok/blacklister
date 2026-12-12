@@ -4,7 +4,8 @@
 //! ([`StateRepo::listing_states_for_ips`]), applies [`step`] with the RBL's
 //! [`DampingConfig`](crate::domain::DampingConfig), and commits batches with
 //! [`ScanRepo::apply_batch`] under the session epoch: listing rows, events for transitions
-//! ([`Transition::event_type`]) and outbox rows for per-event channels whose
+//! ([`Transition::event_type`]) and for listings that stay listed but change
+//! ([`listing_changed`]: `listing.changed`), and outbox rows for per-event channels whose
 //! [`NotificationFilter`](crate::domain::NotificationFilter) matches, all in one transaction.
 //! Runs with `notify = false` write events with [`EventSource::Baseline`] and no outbox rows.
 //!
@@ -16,7 +17,7 @@
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
-    net::IpAddr,
+    net::{IpAddr, Ipv4Addr},
     sync::Arc,
     time::Duration,
 };
@@ -35,9 +36,9 @@ use super::{
 use crate::domain::{Event, NotificationId};
 use crate::{
     domain::{
-        EventBody, EventId, EventSource, ListingChange, ListingStatus, NotificationPayload,
-        Observation, ObservationError, RblId, ScanCounters, Severity, Transition, event_dedupe_key,
-        step,
+        EventBody, EventId, EventSource, EventType, ListingChange, ListingDetail, ListingStatus,
+        NotificationPayload, Observation, ObservationError, RblId, ScanCounters, Severity, Step,
+        Transition, event_dedupe_key, listing_changed, step,
     },
     engine::{context::EngineContext, types::ScanStreamEvent},
     ports::Deps,
@@ -113,7 +114,9 @@ pub(crate) fn event_notifications(
     now: Timestamp,
 ) -> Vec<NewNotification> {
     let event_id = match body {
-        EventBody::ListingListed(change) | EventBody::ListingCleared(change) => change.event_id,
+        EventBody::ListingListed(change)
+        | EventBody::ListingCleared(change)
+        | EventBody::ListingChanged(change) => change.event_id,
         EventBody::RblHealthChanged(change) => change.event_id,
         EventBody::ScanFailed(failure) => failure.event_id,
     };
@@ -134,13 +137,58 @@ pub(crate) fn event_notifications(
         .collect()
 }
 
-/// A confirmed transition waiting to be written as an event.
+/// A confirmed transition, or a change of a listing that stays listed, waiting to be written
+/// as an event.
 struct NewTransition {
     ip: IpAddr,
     rbl: Arc<ScanRbl>,
     transition: Transition,
     observation: Observation,
     severity: Option<Severity>,
+    /// Set for `listing.changed`: the listing before the change.
+    previous: Option<PreviousListing>,
+}
+
+/// Codes and severity of a listing before it changed.
+struct PreviousListing {
+    codes: Option<Vec<Ipv4Addr>>,
+    severity: Option<Severity>,
+}
+
+impl PreviousListing {
+    /// The confirmed listing of `row`, if the pair is listed.
+    fn of(row: &ListingState) -> Option<Self> {
+        (row.state.status == ListingStatus::Listed).then(|| Self {
+            codes: listed_codes(row.last_answer.as_ref()),
+            severity: row.severity,
+        })
+    }
+
+    /// `Some(self)` if `observation` (with `severity`) keeps the pair listed through `next`
+    /// but changes the listing ([`listing_changed`]).
+    fn changed_by(
+        self,
+        next: &Step,
+        observation: &Observation,
+        severity: Option<Severity>,
+    ) -> Option<Self> {
+        let Observation::Listed { codes, .. } = observation else {
+            return None;
+        };
+        let changed = next.transition.is_none()
+            && next.state.status == ListingStatus::Listed
+            && listing_changed(
+                &ListingDetail {
+                    codes: self.codes.as_deref(),
+                    severity: self.severity,
+                },
+                &ListingDetail {
+                    codes: Some(codes),
+                    severity,
+                },
+            );
+        changed.then_some(self)
+    }
 }
 
 /// The state writer of one scan.
@@ -314,6 +362,7 @@ impl<D: Deps> Writer<D> {
                 continue;
             }
             let severity = listing_severity(&rbl, &checked.observation);
+            let previous = PreviousListing::of(row);
             row.record(
                 &checked.observation,
                 &next,
@@ -322,13 +371,21 @@ impl<D: Deps> Writer<D> {
                 now,
             );
             *dirty = true;
-            if let Some(transition) = next.transition {
+            let changed = previous
+                .and_then(|previous| previous.changed_by(&next, &checked.observation, severity));
+            if next.transition.is_some() || changed.is_some() {
                 transitions.push(NewTransition {
                     ip: checked.ip,
                     rbl: Arc::clone(&rbl),
-                    transition,
+                    // A change keeps the pair listed.
+                    transition: next.transition.unwrap_or(Transition {
+                        from: ListingStatus::Listed,
+                        to: ListingStatus::Listed,
+                        at: now,
+                    }),
                     observation: checked.observation.clone(),
                     severity: row.severity,
+                    previous: changed,
                 });
             }
             if let Some(recheck) = next.recheck {
@@ -383,6 +440,7 @@ impl<D: Deps> Writer<D> {
                     .notifications
                     .extend(event_notifications(&self.channels, &event.body, now));
             }
+            // A `listing.changed` is no status transition: neither counted nor streamed as one.
             if let EventBody::ListingListed(change) | EventBody::ListingCleared(change) =
                 &event.body
             {
@@ -408,10 +466,15 @@ impl<D: Deps> Writer<D> {
         Ok(())
     }
 
-    /// The event recording a transition, if the transition is one.
+    /// The event recording a transition or listing change, if it is one.
     async fn event(&self, new: NewTransition) -> Result<Option<Event>, StoreError> {
-        let Some(kind) = new.transition.event_type() else {
-            return Ok(None);
+        let kind = if new.previous.is_some() {
+            EventType::ListingChanged
+        } else {
+            let Some(kind) = new.transition.event_type() else {
+                return Ok(None);
+            };
+            kind
         };
         let labels: BTreeSet<String> = self
             .ctx
@@ -441,11 +504,14 @@ impl<D: Deps> Writer<D> {
             severity: new.severity,
             meanings: definition.meanings_of(&codes),
             codes,
+            previous_codes: new.previous.as_ref().and_then(|p| p.codes.clone()),
+            previous_severity: new.previous.as_ref().and_then(|p| p.severity),
             txt,
             labels: labels.into_iter().collect(),
         };
         let body = match kind {
-            crate::domain::EventType::ListingCleared => EventBody::ListingCleared(change),
+            EventType::ListingCleared => EventBody::ListingCleared(change),
+            EventType::ListingChanged => EventBody::ListingChanged(change),
             _ => EventBody::ListingListed(change),
         };
         Ok(Some(Event {
@@ -495,6 +561,7 @@ impl<D: Deps> Writer<D> {
                             transition,
                             observation: clear.observation,
                             severity: row.severity,
+                            previous: None,
                         });
                     }
                 } else {
@@ -552,6 +619,14 @@ impl<D: Deps> Writer<D> {
             }
             Ok(()) => Ok(()),
         }
+    }
+}
+
+/// The recognized codes of the last answer of a listed pair, if that answer was a listing.
+fn listed_codes(last_answer: Option<&Observation>) -> Option<Vec<Ipv4Addr>> {
+    match last_answer {
+        Some(Observation::Listed { codes, .. }) => Some(codes.clone()),
+        _ => None,
     }
 }
 

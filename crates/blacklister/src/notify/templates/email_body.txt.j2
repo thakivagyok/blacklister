@@ -6,6 +6,9 @@
 {% if c.meanings %}
     meaning: {{ c.meanings|join("; ") }}
 {% endif %}
+{% if c.previous_codes or c.previous_severity %}
+    previously: {{ c.previous_codes|join(", ") if c.previous_codes else "unknown codes" }}{{ " (" ~ c.previous_severity ~ ")" if c.previous_severity else "" }}
+{% endif %}
 {% for txt in c.txt %}
     TXT: {{ txt }}
 {% endfor %}
@@ -19,12 +22,15 @@ Scan digest
 Scan {{ digest.scan.id }} ({{ digest.scan.trigger }}) {{ digest.scan.status }}.
 Started {{ digest.scan.started_at }}, finished {{ digest.scan.finished_at }}.
 {{ digest.scan.counters.ips_total }} addresses, {{ digest.scan.counters.checks_done }} of {{ digest.scan.counters.checks_total }} checks, {{ digest.scan.counters.errors }} errors.
-{{ digest.listed_count }} new listing(s), {{ digest.cleared_count }} cleared.
+{{ digest.listed_count }} new listing(s), {{ digest.cleared_count }} cleared{{ ", " ~ digest.changed_count ~ " changed" if digest.changed_count else "" }}.
 {% for group in digest.groups %}
 
 == Severity: {{ group.severity }} ==
 {% for c in group.listed %}
 [LISTED]  {{ change(c) }}
+{%- endfor %}
+{% for c in group.changed %}
+[CHANGED] {{ change(c) }}
 {%- endfor %}
 {% for c in group.cleared %}
 [CLEARED] {{ change(c) }}
@@ -47,6 +53,12 @@ Started {{ digest.scan.started_at }}, finished {{ digest.scan.finished_at }}.
 New listing{{ " (" ~ data.severity ~ ")" if data.severity else "" }}
 
 {{ change(data) }}
+Detected at {{ data.occurred_at }}.
+{% elif type == "listing.changed" %}
+Listing changed{{ " (" ~ (data.previous_severity or "unknown") ~ " -> " ~ data.severity ~ ")" if data.severity else "" }}
+
+{{ change(data) }}
+The address is still listed; its return codes or severity changed.
 Detected at {{ data.occurred_at }}.
 {% elif type == "listing.cleared" %}
 Listing cleared

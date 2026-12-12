@@ -1,11 +1,11 @@
 //! The per (IP, RBL) listing state machine with asymmetric flap damping.
 
-use std::{num::NonZeroU8, time::Duration};
+use std::{net::Ipv4Addr, num::NonZeroU8, time::Duration};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
-use super::{event::EventType, observation::Observation, rbl::RblDefinition};
+use super::{event::EventType, observation::Observation, rbl::RblDefinition, severity::Severity};
 
 /// Delay before a pending change is re-checked, instead of waiting for the next scan.
 pub const DEFAULT_RECHECK_DELAY: Duration = Duration::from_mins(1);
@@ -251,6 +251,51 @@ pub fn step(
             }),
         }
     }
+}
+
+/// A confirmed listing as far as change detection is concerned.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ListingDetail<'a> {
+    /// The recognized return codes; `None` when unknown (the last successful answer of a
+    /// listed pair can be a clean answer that did not clear it yet).
+    pub codes: Option<&'a [Ipv4Addr]>,
+    /// The severity of the listing.
+    pub severity: Option<Severity>,
+}
+
+/// Whether a listing that stays listed changed enough to be reported as `listing.changed`.
+///
+/// Reported: the set of return codes changed (also when it shrank, for example SBL dropped
+/// while PBL stays), or the severity rose (an unknown severity counts as lowest). Not
+/// reported: identical codes (TXT or unknown extra codes changing alone is noise), and a
+/// severity that fell without a code change (a catalog edit, not a change of the listing).
+/// When the previous codes are unknown only a rise in severity counts.
+///
+/// Changes are not damped: a new code is as urgent as a new listing (`confirm_listed`
+/// defaults to 1), and a shrinking code set is still a listing.
+///
+/// ```
+/// use std::net::Ipv4Addr;
+/// use blacklister_core::domain::{ListingDetail, Severity, listing_changed};
+///
+/// let pbl = [Ipv4Addr::new(127, 0, 0, 10)];
+/// let sbl_pbl = [Ipv4Addr::new(127, 0, 0, 2), Ipv4Addr::new(127, 0, 0, 10)];
+/// let before = ListingDetail { codes: Some(&pbl), severity: Some(Severity::Info) };
+/// let after = ListingDetail { codes: Some(&sbl_pbl), severity: Some(Severity::Critical) };
+/// assert!(listing_changed(&before, &after));
+/// assert!(!listing_changed(&before, &before));
+/// ```
+pub fn listing_changed(previous: &ListingDetail<'_>, current: &ListingDetail<'_>) -> bool {
+    let severity_rose = current.severity > previous.severity;
+    let codes_changed = match (previous.codes, current.codes) {
+        (Some(before), Some(after)) => code_set(before) != code_set(after),
+        _ => false,
+    };
+    severity_rose || codes_changed
+}
+
+fn code_set(codes: &[Ipv4Addr]) -> std::collections::BTreeSet<Ipv4Addr> {
+    codes.iter().copied().collect()
 }
 
 /// Derives the overall status of an IP from its per-RBL states: `listed` if any RBL lists it,
@@ -752,6 +797,89 @@ mod tests {
                 overall_status(statuses.iter().copied()),
                 expected,
                 "{statuses:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn listing_change_detection() {
+        use Severity::{Critical, High, Info};
+        const ONLY_PBL: &[Ipv4Addr] = &[Ipv4Addr::new(127, 0, 0, 10)];
+        const WORSE: &[Ipv4Addr] = &[
+            Ipv4Addr::new(127, 0, 0, 2),
+            Ipv4Addr::new(127, 0, 0, 4),
+            Ipv4Addr::new(127, 0, 0, 10),
+        ];
+        const REORDERED: &[Ipv4Addr] = &[
+            Ipv4Addr::new(127, 0, 0, 10),
+            Ipv4Addr::new(127, 0, 0, 4),
+            Ipv4Addr::new(127, 0, 0, 2),
+            Ipv4Addr::new(127, 0, 0, 2),
+        ];
+
+        let detail =
+            |codes: Option<&'static [Ipv4Addr]>, severity| ListingDetail { codes, severity };
+
+        // (previous, current, reported)
+        let table = [
+            // PBL (info) -> PBL + SBL + XBL (critical): the finding that motivated the event.
+            (
+                detail(Some(ONLY_PBL), Some(Info)),
+                detail(Some(WORSE), Some(Critical)),
+                true,
+            ),
+            // The code set shrinks back: reported too.
+            (
+                detail(Some(WORSE), Some(Critical)),
+                detail(Some(ONLY_PBL), Some(Info)),
+                true,
+            ),
+            // Same set, different order and duplicates: nothing.
+            (
+                detail(Some(WORSE), Some(Critical)),
+                detail(Some(REORDERED), Some(Critical)),
+                false,
+            ),
+            // Same codes, severity raised by a catalog edit: reported.
+            (
+                detail(Some(ONLY_PBL), Some(Info)),
+                detail(Some(ONLY_PBL), Some(High)),
+                true,
+            ),
+            // Same codes, severity lowered by a catalog edit: not a change of the listing.
+            (
+                detail(Some(ONLY_PBL), Some(High)),
+                detail(Some(ONLY_PBL), Some(Info)),
+                false,
+            ),
+            // Previous codes unknown: only a severity rise counts.
+            (
+                detail(None, Some(Info)),
+                detail(Some(WORSE), Some(Critical)),
+                true,
+            ),
+            (
+                detail(None, Some(Critical)),
+                detail(Some(ONLY_PBL), Some(Info)),
+                false,
+            ),
+            (
+                detail(None, Some(Info)),
+                detail(Some(ONLY_PBL), Some(Info)),
+                false,
+            ),
+            // Unknown severity counts as lowest.
+            (
+                detail(Some(ONLY_PBL), None),
+                detail(Some(ONLY_PBL), Some(Info)),
+                true,
+            ),
+        ];
+        for (previous, current, reported) in table {
+            assert_eq!(
+                listing_changed(&previous, &current),
+                reported,
+                "{previous:?} -> {current:?}"
             );
         }
     }

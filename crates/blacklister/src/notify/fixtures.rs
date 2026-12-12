@@ -101,6 +101,8 @@ fn listing(n: u128, ip: &str, rbl: RblRef, severity: Option<Severity>) -> Listin
         codes: vec![Ipv4Addr::new(127, 0, 0, 2)],
         meanings: vec!["SBL (Spamhaus Block List)".into()],
         txt: vec!["https://check.spamhaus.org/listed/?searchterm=198.41.0.4".into()],
+        previous_codes: None,
+        previous_severity: None,
         labels: vec!["mail".into()],
     }
 }
@@ -113,6 +115,27 @@ fn cleared(n: u128, ip: &str, rbl: RblRef, severity: Option<Severity>) -> Listin
         meanings: Vec::new(),
         txt: Vec::new(),
         ..listing(n, ip, rbl, severity)
+    }
+}
+
+/// PBL (info) became SBL + XBL + PBL (critical) while the address stayed listed.
+fn changed(n: u128, ip: &str, rbl: RblRef) -> ListingChange {
+    ListingChange {
+        from: ListingStatus::Listed,
+        to: ListingStatus::Listed,
+        codes: vec![
+            Ipv4Addr::new(127, 0, 0, 2),
+            Ipv4Addr::new(127, 0, 0, 4),
+            Ipv4Addr::new(127, 0, 0, 10),
+        ],
+        meanings: vec![
+            "SBL (Spamhaus Block List)".into(),
+            "XBL (Exploits Block List)".into(),
+            "PBL (Policy Block List, ISP maintained)".into(),
+        ],
+        previous_codes: Some(vec![Ipv4Addr::new(127, 0, 0, 10)]),
+        previous_severity: Some(Severity::Info),
+        ..listing(n, ip, rbl, Some(Severity::Critical))
     }
 }
 
@@ -174,6 +197,7 @@ pub(super) fn digest_data() -> NotificationData {
             rbl(4, "Custom list", "rbl.example.org"),
             None,
         )],
+        changed: vec![changed(4, "198.41.0.4", zen())],
         health_changes: vec![health()],
         failure: None,
     })
@@ -199,6 +223,7 @@ pub(super) fn large_digest(n: u128) -> NotificationData {
         scan: summary(),
         listed,
         cleared: Vec::new(),
+        changed: Vec::new(),
         health_changes: Vec::new(),
         failure: None,
     })
@@ -218,6 +243,10 @@ pub(super) fn listed_with_txt(txt: &str) -> NotificationData {
 
 pub(super) fn cleared_data() -> NotificationData {
     NotificationData::ListingCleared(cleared(3, "198.41.0.4", zen(), Some(Severity::Critical)))
+}
+
+pub(super) fn changed_data() -> NotificationData {
+    NotificationData::ListingChanged(changed(4, "198.41.0.4", zen()))
 }
 
 pub(super) fn health_data() -> NotificationData {

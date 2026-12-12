@@ -13,14 +13,14 @@ expression: message
     },
     {
       "text": {
-        "text": "*2* new listing(s), *1* cleared\nScan `01900000-0000-7000-8000-000000000009` (schedule) completed: 2 addresses, 40/40 checks, 0 errors",
+        "text": "*2* new listing(s), *1* cleared, *1* changed\nScan `01900000-0000-7000-8000-000000000009` (schedule) completed: 2 addresses, 40/40 checks, 0 errors",
         "type": "mrkdwn"
       },
       "type": "section"
     },
     {
       "text": {
-        "text": ":red_circle: *Severity: critical*\n• listed `198.41.0.4` on *Spamhaus ZEN* (`zen.spamhaus.org`)\n      codes: `127.0.0.2` SBL (Spamhaus Block List)\n      TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4",
+        "text": ":red_circle: *Severity: critical*\n• listed `198.41.0.4` on *Spamhaus ZEN* (`zen.spamhaus.org`)\n      codes: `127.0.0.2` SBL (Spamhaus Block List)\n      TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4\n• changed `198.41.0.4` on *Spamhaus ZEN* (`zen.spamhaus.org`)\n      codes: `127.0.0.2, 127.0.0.4, 127.0.0.10` SBL (Spamhaus Block List); XBL (Exploits Block List); PBL (Policy Block List, ISP maintained)\n      previously: `127.0.0.10` (info)\n      TXT: https://check.spamhaus.org/listed/?searchterm=198.41.0.4",
         "type": "mrkdwn"
       },
       "type": "section"
@@ -56,5 +56,5 @@ expression: message
       "type": "context"
     }
   ],
-  "text": "blacklister: 2 new listings, 1 cleared, 1 RBL health change"
+  "text": "blacklister: 2 new listings, 1 cleared, 1 changed, 1 RBL health change"
 }

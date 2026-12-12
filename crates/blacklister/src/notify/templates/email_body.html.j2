@@ -11,6 +11,9 @@
 {% if c.meanings %}
     <br>{{ c.meanings|join("; ") }}
 {% endif %}
+{% if c.previous_codes or c.previous_severity %}
+    <br><span style="color:#6b7280">previously: {% if c.previous_codes %}<span style="font-family:monospace">{{ c.previous_codes|join(", ") }}</span>{% endif %}{% if c.previous_severity %} ({{ c.previous_severity }}){% endif %}</span>
+{% endif %}
 {% for txt in c.txt %}
     <br><span style="color:#6b7280">TXT: {{ txt }}</span>
 {% endfor %}
@@ -36,7 +39,7 @@
 {% if type == "scan.digest" %}
 <h1 style="font-size:20px;margin:0 0 8px">Scan digest</h1>
 <p style="margin:0 0 16px;color:#374151">
-  <strong>{{ digest.listed_count }}</strong> new listing(s), <strong>{{ digest.cleared_count }}</strong> cleared.
+  <strong>{{ digest.listed_count }}</strong> new listing(s), <strong>{{ digest.cleared_count }}</strong> cleared{% if digest.changed_count %}, <strong>{{ digest.changed_count }}</strong> changed{% endif %}.
   Scan <span style="font-family:monospace">{{ digest.scan.id }}</span> ({{ digest.scan.trigger }}) {{ digest.scan.status }};
   {{ digest.scan.counters.ips_total }} addresses, {{ digest.scan.counters.checks_done }} of {{ digest.scan.counters.checks_total }} checks, {{ digest.scan.counters.errors }} errors.
 </p>
@@ -45,6 +48,9 @@
 {{ table_head() }}
 {% for c in group.listed %}
 {{ change(c, "listed") }}
+{% endfor %}
+{% for c in group.changed %}
+{{ change(c, "changed") }}
 {% endfor %}
 {% for c in group.cleared %}
 {{ change(c, "cleared") }}
@@ -70,6 +76,12 @@
 {{ change(data, "listed" if listed else "cleared") }}
 </table>
 <p style="color:#6b7280">{{ "Detected" if listed else "Cleared" }} at {{ data.occurred_at }}.</p>
+{% elif type == "listing.changed" %}
+<h1 style="font-size:20px;margin:0 0 8px;color:{{ colors[data.severity or "unknown"] }}">Listing changed{% if data.severity %} ({{ data.previous_severity or "unknown" }} &rarr; {{ data.severity }}){% endif %}</h1>
+{{ table_head() }}
+{{ change(data, "changed") }}
+</table>
+<p style="color:#6b7280">The address is still listed; its return codes or severity changed. Detected at {{ data.occurred_at }}.</p>
 {% elif type == "rbl.health_changed" %}
 <h1 style="font-size:20px;margin:0 0 8px">RBL health changed</h1>
 <p>{{ data.rbl.name }} (<span style="font-family:monospace">{{ data.rbl.zone }}</span>): {{ data.from }} &rarr; <strong>{{ data.to }}</strong></p>

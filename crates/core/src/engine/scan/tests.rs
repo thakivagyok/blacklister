@@ -730,6 +730,133 @@ async fn first_seen_listing_alerts_in_a_normal_scan() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn worsening_listing_is_reported_as_changed_to_severity_filtered_channels() {
+    let (deps, epoch) = Harness::deps().await;
+    let zen = add_rbl(&deps, spamhaus_zen(None).unwrap()).await;
+    let zone = zen.definition.zone.clone();
+    let target = ip("198.41.0.4");
+    add_target(&deps, "198.41.0.4", &["mail"]).await;
+    // A channel that only wants high and critical listings.
+    let severe = deps
+        .store
+        .create_channel(
+            NewChannel {
+                id: crate::domain::ChannelId::generate(),
+                name: "severe".to_owned(),
+                config: ChannelConfig::Webhook {
+                    url: "https://hooks.example.org/severe".to_owned(),
+                    allow_internal: false,
+                },
+                secret: None,
+                filter: NotificationFilter {
+                    min_severity: Some(Severity::High),
+                    ..NotificationFilter::default()
+                },
+                digest: false,
+                enabled: true,
+            },
+            deps.clock.now(),
+        )
+        .await
+        .unwrap();
+    // First only on the PBL (127.0.0.10, info).
+    deps.resolver.list(target, &zone, [code(10)]);
+    let resolver = deps.resolver.clone();
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+
+    let run = h.scan().await;
+    assert_eq!(kinds(&h.events(run.id).await), [EventType::ListingListed]);
+    assert_eq!(
+        h.notifications().await,
+        Vec::new(),
+        "info is below the filter"
+    );
+
+    // Now also on the SBL and XBL (critical): still listed, but much worse.
+    resolver.list(target, &zone, [code(2), code(4), code(10)]);
+    let run = h.scan().await;
+    let events = h.events(run.id).await;
+    assert_eq!(kinds(&events), [EventType::ListingChanged]);
+    let EventBody::ListingChanged(change) = &events[0].body else {
+        panic!("not a listing change");
+    };
+    assert_eq!(
+        (change.from, change.to),
+        (ListingStatus::Listed, ListingStatus::Listed)
+    );
+    assert_eq!(change.codes, [code(2), code(4), code(10)]);
+    assert_eq!(change.previous_codes.as_deref(), Some(&[code(10)][..]));
+    assert_eq!(
+        (change.previous_severity, change.severity),
+        (Some(Severity::Info), Some(Severity::Critical))
+    );
+    assert_eq!(change.labels, ["mail"]);
+    assert_eq!(run.counters.transitions, 0, "no status transition");
+    let row = h.state(target, &zen).await.unwrap();
+    assert_eq!(row.severity, Some(Severity::Critical));
+    let notifications = h.notifications().await;
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].channel_id, severe.id);
+    assert_eq!(
+        notifications[0].dedupe_key,
+        format!("event:{}", change.event_id)
+    );
+    assert!(matches!(
+        notifications[0].payload.data,
+        NotificationData::ListingChanged(_)
+    ));
+
+    // The same codes again (only the TXT differs): nothing.
+    resolver.set_txt(target, &zone, ["new text".to_owned()]);
+    let run = h.scan().await;
+    assert_eq!(h.events(run.id).await, Vec::new());
+
+    // The SBL and XBL entries expire: reported as a change too, but the new severity (info)
+    // is below the channel's filter.
+    resolver.list(target, &zone, [code(10)]);
+    let run = h.scan().await;
+    let events = h.events(run.id).await;
+    assert_eq!(kinds(&events), [EventType::ListingChanged]);
+    assert_eq!(events[0].severity(), Some(Severity::Info));
+    assert_eq!(h.notifications().await.len(), 1);
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
+async fn listing_changes_are_part_of_the_digest() {
+    let (deps, epoch) = Harness::deps().await;
+    let zen = add_rbl(&deps, spamhaus_zen(None).unwrap()).await;
+    let target = ip("198.41.0.4");
+    add_target(&deps, "198.41.0.4", &[]).await;
+    set_listed(&deps, epoch, target, &zen).await;
+    // The stored listing has no answer yet (codes unknown) and severity high; the SBL is
+    // critical, so the rise in severity alone is reported.
+    deps.resolver.list(target, &zen.definition.zone, [code(2)]);
+    let digest = add_channel(&deps, true).await;
+    let h = Harness::start(deps, epoch, config());
+    h.lead();
+
+    let run = h.scan().await;
+    let events = h.events(run.id).await;
+    assert_eq!(kinds(&events), [EventType::ListingChanged]);
+    let EventBody::ListingChanged(change) = &events[0].body else {
+        panic!("not a listing change");
+    };
+    assert_eq!(change.previous_codes, None);
+    assert_eq!(change.previous_severity, Some(Severity::High));
+    let notifications = h.notifications().await;
+    assert_eq!(notifications.len(), 1);
+    assert_eq!(notifications[0].channel_id, digest.id);
+    let NotificationData::ScanDigest(content) = &notifications[0].payload.data else {
+        panic!("not a digest");
+    };
+    assert_eq!(content.changed.len(), 1);
+    assert_eq!((content.listed.len(), content.cleared.len()), (0, 0));
+    h.shutdown().await;
+}
+
+#[tokio::test(start_paused = true)]
 async fn baseline_scan_records_first_seen_listings_silently() {
     let (deps, epoch) = Harness::deps().await;
     let a = add_rbl(&deps, simple(ZONE_A)).await;
@@ -793,6 +920,8 @@ async fn crash_after_a_committed_batch_still_produces_the_digest() {
         codes: vec![code(2)],
         meanings: vec!["listed".to_owned()],
         txt: Vec::new(),
+        previous_codes: None,
+        previous_severity: None,
         labels: Vec::new(),
     };
     deps.store

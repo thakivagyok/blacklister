@@ -64,8 +64,8 @@ pub use self::{
     scan::{ScanCounters, ScanStatus, ScanTrigger},
     severity::{Severity, SeverityParseError},
     state::{
-        DEFAULT_RECHECK_DELAY, DampingConfig, ImmediateRecheck, ListingStatus, PairState,
-        PendingChange, Step, Transition, overall_status, step,
+        DEFAULT_RECHECK_DELAY, DampingConfig, ImmediateRecheck, ListingDetail, ListingStatus,
+        PairState, PendingChange, Step, Transition, listing_changed, overall_status, step,
     },
     zone::{RblZone, ZoneError},
 };
