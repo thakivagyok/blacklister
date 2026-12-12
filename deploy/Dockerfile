@@ -27,9 +27,16 @@ RUN --mount=type=cache,target=/usr/local/rustup/downloads,sharing=locked \
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
     cargo install --locked cargo-auditable
 
-ARG TARGETARCH
 COPY . .
 
+# Download and unpack every dependency once, for all targets. The per-target builds below
+# run in parallel on the same registry cache; cargo's own lock lives outside the mounted
+# directory, so two builds unpacking at once would collide. They only read it (--frozen).
+RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
+    cargo fetch --locked
+
+ARG TARGETARCH
 # The release version (e.g. 2026.12.0), compiled into the binary; "dev" keeps the crate
 # version with a -dev suffix.
 ARG VERSION=dev
@@ -45,7 +52,7 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
         arm64) target=aarch64-unknown-linux-musl ;; \
         *) echo "unsupported TARGETARCH: ${TARGETARCH}" >&2; exit 1 ;; \
     esac; \
-    cargo auditable zigbuild --locked --release --target "${target}" --package blacklister; \
+    cargo auditable zigbuild --frozen --release --target "${target}" --package blacklister; \
     install -D "target/${target}/release/blacklister" /out/usr/local/bin/blacklister; \
     install -d -m 0750 /out/data
 
