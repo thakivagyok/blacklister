@@ -89,6 +89,7 @@ max_concurrency = 8
 max_attempts = 12
 max_backoff_secs = 21_600
 # Outbound requests (Slack, webhooks) must be https and may only reach public addresses.
+# Their host names are resolved through the [dns] resolvers (never /etc/hosts).
 # Hosts listed here bypass the SSRF guard (internal receivers).
 allowed_internal_hosts = []
 

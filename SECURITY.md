@@ -51,7 +51,8 @@ hops are skipped right to left. This prevents spoofing the client address to byp
 limits or to get another address penalised.
 
 **SSRF.** Notification channels make outbound requests to user-supplied URLs. They are
-https-only, never follow redirects, and resolve through a guard that rejects every
+https-only, never follow redirects, and resolve (through the configured `[dns]` resolvers
+with hickory, never the hosts file) through a guard that rejects every
 non-global address (loopback, RFC 1918, link-local, CGNAT, ULA, multicast, documentation
 ranges, IPv4-mapped forms) at connect time and pins the checked address, which defeats DNS
 rebinding. Internal receivers require an explicit allow-list entry. Targets in private or
