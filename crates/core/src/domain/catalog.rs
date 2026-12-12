@@ -312,8 +312,7 @@ pub fn builtin_catalog(options: &CatalogOptions) -> Result<Vec<CatalogEntry>, Zo
     Ok(catalog)
 }
 
-/// Zones that earlier versions shipped and that are dead, broken or subsets of ZEN. They are
-/// never seeded, and importers skip them.
+/// Well-known zones that are dead, broken or subsets of ZEN. They are never seeded.
 pub const DROPPED_ZONES: &[&str] = &[
     "dnsbl.sorbs.net",
     "blacklist.sci.kun.nl",

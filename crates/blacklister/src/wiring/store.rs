@@ -34,7 +34,7 @@ compile_error!("enable at least one storage backend: the `sqlite` or the `postgr
 
 /// The storage backend of this process, selected once from the scheme of the database URL.
 ///
-/// Enum dispatch at the binary boundary (ADR 0003) keeps `AppState`, handlers and `utoipa`
+/// Enum dispatch at the binary boundary (decision 0003 in `docs/decisions.md`) keeps `AppState`, handlers and `utoipa`
 /// routes concrete (non-generic) types and compiles the application once instead of once per
 /// backend. Every repository trait is implemented by delegating to the variant with a
 /// `match`; [`Store`](blacklister_core::storage::Store) follows from its blanket impl. Cargo

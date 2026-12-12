@@ -3,7 +3,7 @@
 //! document and the unversioned ops endpoints (`/livez`, `/readyz`, `/metrics`, `/docs`).
 //!
 //! Everything is generic over the dependency bundle `D: Deps` (see
-//! `docs/adr/0011-api-generic-over-deps.md`): tests drive the real router against
+//! decision 0011 in `docs/decisions.md`): tests drive the real router against
 //! `TestDeps`, production instantiates it once with `ProdDeps`.
 //!
 //! Entry points: [`state::AppState::new`] (with [`state::ApiConfig`],

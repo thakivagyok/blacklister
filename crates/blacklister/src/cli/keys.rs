@@ -15,9 +15,9 @@ use jiff::{SignedDuration, Timestamp};
 pub(crate) enum ScopeArg {
     /// Read everything except keys and the audit log.
     Read,
-    /// Create and change targets, RBLs, channels and scans.
+    /// Create and change targets, run scans and retry notifications.
     Write,
-    /// Everything, including keys and the audit log.
+    /// Everything, including RBLs, channels, keys, baseline scans and the audit log.
     Admin,
     /// On-demand checks only.
     #[value(name = "checks:run")]

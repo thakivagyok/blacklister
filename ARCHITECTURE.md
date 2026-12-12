@@ -1,6 +1,8 @@
 # Architecture
 
-This is the condensed view. The reasoning behind each decision is in [docs/adr](docs/adr).
+This is the condensed view. The reasoning behind each decision is in the
+[decision log](docs/decisions.md); what the system must do is in
+[requirements](docs/requirements.md); how to run it is in [operations](docs/operations/README.md).
 
 ## Workspace layout
 
@@ -27,7 +29,7 @@ crates/
                            notify/, wiring/ (AnyStore, commands)
 deploy/                    Dockerfile, compose.yaml, unbound.conf, config.example.toml, alerts
 scripts/                   no-coauthor.sh (commit-msg rule), sqlx-prepare.sh (offline metadata)
-docs/                      ADRs, README assets
+docs/                      decisions, requirements, clarifications, go-live, operations/
 ```
 
 `blacklister-core` never compiles sqlx, so domain and engine tests build fast and run

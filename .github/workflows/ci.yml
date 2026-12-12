@@ -21,7 +21,7 @@ permissions: {}
 
 jobs:
   check:
-    name: check (fmt, clippy, typos, tombi, deny)
+    name: check (fmt, clippy, typos, tombi, docs, deny)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -42,6 +42,19 @@ jobs:
         run: typos
       - name: tombi (TOML formatting)
         run: tombi format --check
+      - name: install lychee (pinned release, checksum verified)
+        env:
+          LYCHEE_VERSION: 0.24.2
+          LYCHEE_SHA256: 1f4e0ef7f6554a6ed33dd7ac144fb2e1bbed98598e7af973042fc5cd43951c9a
+        run: |
+          archive="lychee-x86_64-unknown-linux-gnu.tar.gz"
+          curl -fsSLo "$RUNNER_TEMP/$archive" \
+            "https://github.com/lycheeverse/lychee/releases/download/lychee-v${LYCHEE_VERSION}/$archive"
+          echo "$LYCHEE_SHA256  $RUNNER_TEMP/$archive" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/lychee-x86_64-unknown-linux-gnu" >> "$GITHUB_PATH"
+      - name: documentation (links, anchors, requirement citations, runbooks)
+        run: scripts/check-docs.sh
       - name: cargo-deny
         uses: EmbarkStudios/cargo-deny-action@bf6969bd3a28ab1842040f7b8c52369e73543eba # v2.1.5
         with:

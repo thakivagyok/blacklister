@@ -17,6 +17,7 @@ groups:
             The last successful scan finished more than 8 hours ago (or never). Listings
             are not being refreshed and no alerts will fire. Check scan status, the
             leader and the resolver.
+          runbook_url: https://github.com/thakivagyok/blacklister/blob/main/docs/operations/runbooks.md#blacklisterscanstale
 
       - alert: BlacklisterRblDown
         expr: blacklister_rbl_up == 0
@@ -29,6 +30,7 @@ groups:
             RFC 5782 test points are failing for {{ $labels.rbl }}. Its results count as
             errors, so listings there are not being monitored. Common causes: resolver
             blocked by the operator, a missing DQS key, or a retired zone.
+          runbook_url: https://github.com/thakivagyok/blacklister/blob/main/docs/operations/runbooks.md#blacklisterrbldown
 
       - alert: BlacklisterOutboxDead
         expr: blacklister_outbox_dead > 0
@@ -41,6 +43,7 @@ groups:
             {{ $value }} notification(s) are dead-lettered and will not be retried
             automatically. Inspect them with GET /api/v1/notifications?status=dead and
             revive with POST /api/v1/notifications/{id}/retry after fixing the channel.
+          runbook_url: https://github.com/thakivagyok/blacklister/blob/main/docs/operations/runbooks.md#blacklisteroutboxdead
 
       - alert: BlacklisterNoLeader
         expr: sum(blacklister_leader) < 1 or absent(blacklister_leader)
@@ -52,6 +55,7 @@ groups:
           description: >-
             Scheduling and notification dispatch only run on the leader. Check that at
             least one replica is up and that the database is reachable.
+          runbook_url: https://github.com/thakivagyok/blacklister/blob/main/docs/operations/runbooks.md#blacklisternoleader
 
       - alert: BlacklisterDown
         expr: up{job="blacklister"} == 0
@@ -60,3 +64,4 @@ groups:
           severity: critical
         annotations:
           summary: blacklister instance {{ $labels.instance }} is not scrapeable
+          runbook_url: https://github.com/thakivagyok/blacklister/blob/main/docs/operations/runbooks.md#blacklisterdown

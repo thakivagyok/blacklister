@@ -174,9 +174,9 @@ mirror_enum! {
     Scope mirrors DomainScope {
         /// Read everything except keys and the audit log.
         Read = "read",
-        /// Create and change targets, RBLs, channels and scans.
+        /// Create and change targets, run scans and retry notifications.
         Write = "write",
-        /// Everything, including keys and the audit log.
+        /// Everything, including RBLs, channels, keys, baseline scans and the audit log.
         Admin = "admin",
         /// On-demand checks only.
         ChecksRun = "checks:run",

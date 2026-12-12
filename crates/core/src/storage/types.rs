@@ -844,10 +844,10 @@ pub enum Scope {
     /// Read everything except keys and the audit log.
     #[serde(rename = "read")]
     Read,
-    /// Create and change targets, RBLs, channels and scans.
+    /// Create and change targets, run scans and retry notifications.
     #[serde(rename = "write")]
     Write,
-    /// Everything, including keys and the audit log.
+    /// Everything, including RBLs, channels, keys, baseline scans and the audit log.
     #[serde(rename = "admin")]
     Admin,
     /// Run on-demand checks only.

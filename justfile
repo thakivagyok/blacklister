@@ -67,12 +67,16 @@ config-check:
     BLACKLISTER_SECURITY__ENCRYPTION_KEY_FILES__K1="$dir/encryption_key" \
         cargo run --quiet -p blacklister -- config check --config deploy/config.example.toml
 
+# Check documentation links, anchors, requirement citations and alert runbooks (lychee).
+docs-check:
+    scripts/check-docs.sh
+
 # Install the git hooks (pre-commit, commit-msg, pre-push) with prek.
 hooks:
     prek install --install-hooks
 
 # Reproduce the CI pipeline locally.
-ci: lint doc deny sqlx-check test config-check
+ci: lint doc docs-check deny sqlx-check test config-check
 
 # Build the container image for the host platform.
 docker:

@@ -29,8 +29,8 @@ Options:
 
           Possible values:
           - read:       Read everything except keys and the audit log
-          - write:      Create and change targets, RBLs, channels and scans
-          - admin:      Everything, including keys and the audit log
+          - write:      Create and change targets, run scans and retry notifications
+          - admin:      Everything, including RBLs, channels, keys, baseline scans and the audit log
           - checks:run: On-demand checks only
 
       --expires-in-days <DAYS>

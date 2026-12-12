@@ -1,0 +1,67 @@
+# Go-live tracker
+
+Everything standing between this repository and its first release. A living list, edited in
+place as items close. The decisions it rests on are in the [decision log](decisions.md); open
+questions are in [clarifications](clarifications.md); what the system must do is in
+[requirements](requirements.md).
+
+## How to read this
+
+**Priority**: how much it matters.
+
+| | Meaning |
+|---|---|
+| **P0** | Blocker. Releasing without it is broken or impossible. |
+| **P1** | Must close before the affected part carries real traffic. |
+| **P2** | Hardening. Survivable at release, wanted within weeks. |
+| **P3** | Backlog. Real, but survivable indefinitely. |
+
+**When**: the moment it needs doing.
+
+| Tag | Meaning |
+|---|---|
+| `NOW` | Can be done in the repository today. |
+| `DECIDE-FIRST` | A decision has to be made before any work can start. Usually also a clarification. |
+| `PRE-RELEASE` | Before the first tagged release. |
+| `AT-DEPLOY` | On a live environment: infrastructure, DNS, secrets, configuration. |
+| `POST-RELEASE` | After the first release, ongoing. |
+
+**Status**
+
+| Mark | Meaning |
+|---|---|
+| ✅ | Done. Change landed, tests cover it. |
+| 🟡 | Partly done. The item says what is left. |
+| ⬜ | Not started. |
+
+## Items
+
+| # | Item | Priority | When | Status | Notes |
+|---|---|---|---|---|---|
+| 1 | Push `feat/rust-rewrite` and open the pull request to `main` | P0 | `DECIDE-FIRST` | ⬜ | Waits on the owner's go-ahead. |
+| 2 | First green run of `ci.yml` on GitHub Actions | P0 | `PRE-RELEASE` | ⬜ | Every gate passes locally with `just ci`; the hosted runners, caches and tool installs are untested. |
+| 3 | Release credentials and squash-merge setting | P0 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Release automation credentials). |
+| 4 | First release pull request from release-plz, tag and signed multi-arch image | P0 | `PRE-RELEASE` | ⬜ | Depends on 2 and 3. Then run the cosign command from the README against the published image. |
+| 5 | Deliver email through a real SMTP server | P1 | `PRE-RELEASE` | ⬜ | Email delivery is covered by tests against a fake SMTP server only. Check STARTTLS and implicit TLS, authentication, and a permanent 5xx becoming `dead`. |
+| 6 | Run the compose stack on a Linux host | P1 | `PRE-RELEASE` | ⬜ | Smoke-tested on macOS (OrbStack) only, for SQLite and Postgres. Check secret file permissions and the unbound container on a real Linux Docker host. |
+| 7 | Check that `/docs` renders in a browser | P2 | `NOW` | ⬜ | The Scalar page is served with a pinned script, SRI and a strict CSP; a CSP mistake would show an empty page. |
+| 8 | Decide how metrics are exposed in compose | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Publishing the metrics port in compose). |
+| 9 | Align the channels API and delivery on plain-http internal receivers | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Plain-http webhooks to internal hosts). |
+| 10 | Classify DroneBL's testing class outside the health probe | P3 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (DroneBL's answer for the 127.0.0.2 test point). |
+| 11 | Licensing note for Spamhaus | P2 | `DECIDE-FIRST` | ⬜ | See clarification [2026-12-12] (Spamhaus licensing for commercial monitoring). |
+| 12 | Upgrade to axum 0.9 once released | P3 | `POST-RELEASE` | ⬜ | Decision [0001](decisions.md#0001-write-the-service-in-rust-on-plain-axum) keeps the `serve` wiring in one module for this. |
+| 13 | Give `blacklister check` an exit code that clap does not use | P2 | `NOW` | ⬜ | `check` exits 2 when nothing is listed but a lookup failed, the same code clap uses for usage errors. |
+| 14 | Pause email notifications while SMTP is not configured | P2 | `NOW` | ⬜ | With `notify.email.enabled = false`, enabled email channels still get notifications, which fail permanently and go `dead` instead of waiting like disabled channels. |
+| 15 | Test the global and per-RBL concurrency limits directly | P3 | `NOW` | ⬜ | Only `rate_limiter_spaces_slots_evenly` covers that requirement today. |
+| 16 | Count lease release, metrics listener and pool close in the shutdown budget | P3 | `NOW` | ⬜ | The configuration check covers HTTP drain, DNS, writer and outbox only. |
+| 17 | Keep the Spamhaus DQS key out of zone names | P1 | `NOW` | ⬜ | The key becomes part of the zen zone name, so it appears in API responses, events, notifications, logs and the `rbl` metric label. Changing the key leaves the old zone row enabled. |
+| 18 | Reset gauges that no longer apply | P2 | `NOW` | ⬜ | A disabled RBL keeps `blacklister_rbl_up 0`, and a replica that lost leadership keeps exporting its last outbox and RBL values, so their alerts keep firing until a restart. |
+| 19 | Let operators discard dead notifications | P2 | `NOW` | ⬜ | The janitor never prunes `dead` rows and the API cannot discard one, so `BlacklisterOutboxDead` clears only after a successful retry or by deleting the channel. |
+| 20 | Show each API key's pepper id | P3 | `NOW` | ⬜ | Neither the API nor `keys list` shows it, so pepper rotation has to infer affected keys from creation time. |
+| 21 | Prune old SQLite backups | P3 | `NOW` | ⬜ | Pre-migration backups and `db backup` files accumulate in `/data`; the image has no shell to remove them. |
+
+## Blocked on someone else
+
+- **Release credentials (item 3)**: waiting on the owner. See clarification [2026-12-12]
+  (Release automation credentials).
+- **Pushing the branch (item 1)**: waiting on the owner's go-ahead.

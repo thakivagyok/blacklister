@@ -13,6 +13,7 @@ You need:
 | [prek](https://prek.j178.dev) | git hooks | `brew install prek` |
 | [cocogitto](https://docs.cocogitto.io) (`cog`) | Conventional Commit check | `brew install cocogitto` |
 | [typos](https://github.com/crate-ci/typos), [tombi](https://tombi-toml.github.io/tombi/) | spell and TOML format checks | `brew install typos-cli tombi` |
+| [lychee](https://lychee.cli.rs) | documentation link and anchor check (`just docs-check`) | `brew install lychee` |
 | [cargo-nextest](https://nexte.st), [cargo-llvm-cov](https://github.com/taiki-e/cargo-llvm-cov), [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) | tests, coverage, supply chain | `cargo install --locked cargo-nextest cargo-llvm-cov cargo-deny` |
 | [sqlx-cli](https://crates.io/crates/sqlx-cli) | refresh offline query metadata | `cargo install --locked sqlx-cli@0.9.1 --no-default-features --features rustls,sqlite,postgres,sqlx-toml` |
 | Docker | Postgres tests (testcontainers), `just sqlx-prepare`, image build, compose | Docker Desktop, OrbStack or Engine |
@@ -33,10 +34,10 @@ just hooks
 
 ### Useful recipes
 
-`just fmt`, `just lint`, `just doc`, `just test` (both backends), `just test-sqlite`,
-`just test-postgres`, `just cov`, `just deny`, `just sqlx-prepare` / `just sqlx-check`,
-`just config-check` (validates `deploy/config.example.toml`), `just docker`, `just up` /
-`just down`. Run `just` for the list.
+`just fmt`, `just lint`, `just doc`, `just docs-check`, `just test` (both backends),
+`just test-sqlite`, `just test-postgres`, `just cov`, `just deny`, `just sqlx-prepare` /
+`just sqlx-check`, `just config-check` (validates `deploy/config.example.toml`),
+`just docker`, `just up` / `just down`. Run `just` for the list.
 
 Postgres is version 19 everywhere (`postgres:19-alpine` in the tests, CI and compose). The
 Postgres tests start it with testcontainers; set `DATABASE_URL=postgres://...` to reuse a
@@ -86,7 +87,9 @@ The same checks run locally (`prek`) and in CI, so a green hook run predicts a g
 - Long-running tasks go on the `TaskTracker` with a `CancellationToken`; no detached
   `tokio::spawn`.
 - Public items in `blacklister-core` are documented.
-- Design changes that affect the architecture get an ADR in `docs/adr`.
+- Documentation goes where [AGENTS.md](AGENTS.md#where-a-piece-of-writing-belongs) says:
+  a design choice gets an entry in `docs/decisions.md`, a behaviour change updates
+  `docs/requirements.md`, and a new alert gets a runbook section.
 
 ## Reporting security issues
 

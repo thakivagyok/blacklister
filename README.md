@@ -21,9 +21,10 @@
   <a href="#-quick-start">Quick start</a> ·
   <a href="#-how-it-works">How it works</a> ·
   <a href="#-api">API</a> ·
-  <a href="#%EF%B8%8F-configuration">Configuration</a> ·
+  <a href="#-configuration">Configuration</a> ·
   <a href="ARCHITECTURE.md">Architecture</a> ·
-  <a href="docs/adr">Decisions</a>
+  <a href="docs/operations/README.md">Operations</a> ·
+  <a href="docs/decisions.md">Decisions</a>
 </p>
 
 ---
@@ -164,7 +165,9 @@ instead of pretending everything is clean.
 
 ### One-off checks, no server needed
 
-`blacklister check` looks an address up on every catalog zone and exits `1` if it is listed:
+`blacklister check` looks an address up on every catalog zone without a running server (it
+still reads the configuration, keyrings included). It exits `1` if the address is listed and
+`2` if nothing is listed but a lookup failed:
 
 ```console
 $ blacklister check 127.0.0.2
@@ -325,7 +328,7 @@ With Postgres, every replica serves the whole API, but only the lease holder sca
 leader hands over within seconds; its in-flight run is finalized as `interrupted`.
 </details>
 
-## ⚙️ Configuration
+## 🔧 Configuration
 
 One TOML file (`--config` or `BLACKLISTER_CONFIG`) plus `BLACKLISTER_*` environment
 overrides such as `BLACKLISTER_DNS__TIMEOUT_MS=3000`. Every problem is reported at once,
@@ -351,7 +354,7 @@ Targets, zones, channels and API keys are runtime data, managed through the API 
 
 ```text
 blacklister serve              run the API, scheduler and notifier
-blacklister check <ip>         one-off lookup on every zone (exit 1 = listed)
+blacklister check <ip>         one-off lookup on every zone (exit 1 = listed, 2 = lookup failed)
 blacklister config check       validate the configuration and print a summary
 blacklister migrate            apply database migrations
 blacklister db backup <path>   consistent SQLite backup while running
@@ -400,8 +403,10 @@ just test     # every test on both backends
 just ci       # everything CI runs
 ```
 
-Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, [docs/adr](docs/adr) for the
-decisions behind it, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR.
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, the [decision log](docs/decisions.md)
+for the reasoning behind it, [requirements](docs/requirements.md) for what must hold, and
+[CONTRIBUTING.md](CONTRIBUTING.md) before opening a PR. Operators start at
+[docs/operations](docs/operations/README.md).
 
 ## License
 

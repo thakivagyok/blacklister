@@ -1,6 +1,6 @@
 //! Outbound HTTP for Slack and webhook channels, hardened against SSRF.
 //!
-//! Channel URLs are user input (anyone with `write` scope can create a webhook), so every
+//! Channel URLs are user input (anyone with `admin` scope can create a webhook), so every
 //! request goes through these checks:
 //!
 //! - `https` only; plain `http` only for allowlisted hosts;
