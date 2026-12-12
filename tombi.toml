@@ -1,0 +1,9 @@
+toml-version = "v1.0.0"
+
+[files]
+exclude = ["target/**", "node_modules/**"]
+
+[format.rules]
+indent-style = "space"
+indent-width = 2
+line-width = 100

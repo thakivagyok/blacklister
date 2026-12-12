@@ -1,0 +1,20 @@
+# cocogitto: Conventional Commits enforcement only.
+# Versioning, tagging, changelog and GitHub releases belong to release-plz
+# (see release-plz.toml); do not add bump hooks or a changelog section here,
+# they would conflict with it.
+
+ignore_merge_commits = true
+from_latest_tag = false
+
+[commit_types]
+feat = { changelog_title = "Features" }
+fix = { changelog_title = "Bug Fixes" }
+perf = { changelog_title = "Performance" }
+refactor = { changelog_title = "Refactoring" }
+docs = { changelog_title = "Documentation" }
+test = { changelog_title = "Tests" }
+build = { changelog_title = "Build" }
+ci = { changelog_title = "CI" }
+chore = { changelog_title = "Chores" }
+style = { changelog_title = "Style" }
+revert = { changelog_title = "Reverts" }

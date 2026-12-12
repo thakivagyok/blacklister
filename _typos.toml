@@ -1,0 +1,17 @@
+[files]
+extend-exclude = [
+  "pnpm-lock.yaml",
+  "Cargo.lock",
+  "**/.sqlx/*.json",
+  "prisma/migrations/**",
+  "CHANGELOG.md",
+  "*.svg",
+]
+
+[default]
+extend-ignore-re = [
+  # base64 / hex blobs and key material in examples
+  "[A-Za-z0-9+/]{32,}={0,2}",
+  "blk_[A-Za-z0-9_]+",
+]
+
