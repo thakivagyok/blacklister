@@ -1,0 +1,68 @@
+---
+source: crates/blacklister/src/api/resources/listings/tests.rs
+expression: "redact(body, &[\"id\", \"created_at\", \"updated_at\"])"
+---
+{
+  "ip": "203.0.113.1",
+  "listed_count": 1,
+  "listings": [
+    {
+      "a_records": [
+        "127.0.0.2",
+        "127.0.0.9"
+      ],
+      "consecutive_errors": 0,
+      "ip": "203.0.113.1",
+      "last_checked_at": "2026-12-12T00:01:40Z",
+      "last_error": null,
+      "last_scan_id": null,
+      "last_success_at": "2026-12-12T00:01:40Z",
+      "pending": null,
+      "rbl": {
+        "id": "[id]",
+        "name": "bl.example.org",
+        "zone": "bl.example.org"
+      },
+      "severity": "high",
+      "since": "2026-12-12T00:01:40Z",
+      "status": "listed",
+      "txt": [
+        "see https://bl.example.org/lookup"
+      ]
+    },
+    {
+      "a_records": [],
+      "consecutive_errors": 2,
+      "ip": "203.0.113.1",
+      "last_checked_at": "2026-12-12T00:00:50Z",
+      "last_error": "DNS server failure (SERVFAIL)",
+      "last_scan_id": null,
+      "last_success_at": "2026-12-12T00:00:50Z",
+      "pending": null,
+      "rbl": {
+        "id": "[id]",
+        "name": "dnsbl.example.net",
+        "zone": "dnsbl.example.net"
+      },
+      "severity": null,
+      "since": "2026-12-12T00:00:50Z",
+      "status": "not_listed",
+      "txt": null
+    }
+  ],
+  "status": "listed",
+  "targets": [
+    {
+      "cidr": "203.0.113.0/28",
+      "created_at": "[created_at]",
+      "description": null,
+      "enabled": true,
+      "family": "ipv4",
+      "id": "[id]",
+      "labels": [
+        "mail"
+      ],
+      "updated_at": "[updated_at]"
+    }
+  ]
+}

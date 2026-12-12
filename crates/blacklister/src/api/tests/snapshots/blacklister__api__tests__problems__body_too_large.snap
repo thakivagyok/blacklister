@@ -1,0 +1,14 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "the request body exceeds the limit",
+    "status": 413,
+    "title": "Request body too large",
+    "type": "urn:blacklister:problem:payload-too-large"
+  },
+  "content_type": "application/problem+json",
+  "status": 413
+}

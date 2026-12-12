@@ -1,0 +1,17 @@
+---
+source: crates/blacklister/src/api/resources/targets/tests.rs
+expression: "redact(target.clone(), &[\"id\", \"created_at\", \"updated_at\"])"
+---
+{
+  "cidr": "198.41.0.0/24",
+  "created_at": "[created_at]",
+  "description": "outbound relays",
+  "enabled": true,
+  "family": "ipv4",
+  "id": "[id]",
+  "labels": [
+    "mail",
+    "eu-1"
+  ],
+  "updated_at": "[updated_at]"
+}

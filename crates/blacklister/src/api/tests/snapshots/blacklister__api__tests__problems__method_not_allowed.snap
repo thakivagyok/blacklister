@@ -1,0 +1,14 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "method not allowed",
+    "status": 405,
+    "title": "Method not allowed",
+    "type": "urn:blacklister:problem:method-not-allowed"
+  },
+  "content_type": "application/problem+json",
+  "status": 405
+}

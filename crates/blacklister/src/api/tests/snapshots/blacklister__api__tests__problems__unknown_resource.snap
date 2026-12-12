@@ -1,0 +1,14 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "target `0190a5b4-0000-7000-8000-000000000000` not found",
+    "status": 404,
+    "title": "Resource not found",
+    "type": "urn:blacklister:problem:not-found"
+  },
+  "content_type": "application/problem+json",
+  "status": 404
+}

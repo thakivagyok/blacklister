@@ -1,0 +1,15 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "this operation requires the `write` scope",
+    "required_scope": "write",
+    "status": 403,
+    "title": "Insufficient scope",
+    "type": "urn:blacklister:problem:forbidden"
+  },
+  "content_type": "application/problem+json",
+  "status": 403
+}

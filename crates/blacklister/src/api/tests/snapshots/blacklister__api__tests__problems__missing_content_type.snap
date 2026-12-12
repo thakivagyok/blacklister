@@ -1,0 +1,14 @@
+---
+source: crates/blacklister/src/api/tests/problems.rs
+expression: snapshot(&response)
+---
+{
+  "body": {
+    "detail": "expected a request body with `Content-Type: application/json`",
+    "status": 415,
+    "title": "Unsupported media type",
+    "type": "urn:blacklister:problem:unsupported-media-type"
+  },
+  "content_type": "application/problem+json",
+  "status": 415
+}
